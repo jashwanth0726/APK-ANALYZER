@@ -1,0 +1,269 @@
+"""Phase 3: resolve registry signatures against typed instructions.
+
+The compiler emits the *static* receiver type, so a call written inside
+``Lcom/evil/Svc;`` that extends ``AccessibilityService`` references
+``Lcom/evil/Svc;->getRootInActiveWindow()``.  Every lookup therefore walks the
+app hierarchy and reports which ancestor matched.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+from typing import Iterable, Iterator
+
+from ..androguard_compat import ResolvedInstruction
+from ..logging_util import get_logger
+from ..models import ApiHit, Location
+from ..registry.api_index import ApiIndex
+from ..registry.loader import ApiEntry, Registries
+
+log = get_logger(__name__)
+
+INVOKE_PREFIX = "invoke-"
+FIELD_READ_PREFIXES = ("sget", "iget")
+CLASS_REF_OPS = {"new-instance", "const-class", "check-cast", "instance-of"}
+FRAMEWORK_NAMESPACES = (
+    "Landroid/",
+    "Ljava/",
+    "Ljavax/",
+    "Ldalvik/",
+    "Lsun/",
+    "Ljunit/",
+    "Lorg/json/",
+    "Lorg/xml/",
+    "Lorg/w3c/",
+)
+
+
+class Hierarchy:
+    """App class -> superclass/interfaces, with transitive ancestor lookup."""
+
+    def __init__(self, classes: Iterable[tuple[str, str | None, list[str]]] | None = None) -> None:
+        self.parents: dict[str, list[str]] = {}
+        self._cache: dict[str, list[str]] = {}
+        if classes:
+            for name, superclass, interfaces in classes:
+                self.add(name, superclass, interfaces)
+
+    def add(self, name: str, superclass: str | None, interfaces: list[str]) -> None:
+        parents = [value for value in (superclass, *interfaces) if value]
+        if parents:
+            self.parents[name] = parents
+        self._cache.pop(name, None)
+
+    def ancestors(self, descriptor: str, depth: int = 32) -> list[str]:
+        """Return the class and all app-known ancestors, breadth first."""
+        if descriptor in self._cache:
+            return self._cache[descriptor]
+        result: list[str] = []
+        queue = [descriptor]
+        seen: set[str] = set()
+        while queue and len(result) < depth:
+            current = queue.pop(0)
+            if current in seen:
+                continue
+            seen.add(current)
+            result.append(current)
+            queue.extend(self.parents.get(current, []))
+        self._cache[descriptor] = result
+        return result
+
+    def is_app_class(self, descriptor: str) -> bool:
+        return descriptor in self.parents
+
+    def framework_ancestor(self, descriptor: str, framework_classes: set[str]) -> str | None:
+        for ancestor in self.ancestors(descriptor)[1:]:
+            if ancestor in framework_classes:
+                return ancestor
+        return None
+
+
+class OriginClassifier:
+    """Classify the *calling* class: app, library (exact prefix) or unknown."""
+
+    def __init__(self, registries: Registries, package: str | None) -> None:
+        self.prefixes = registries.library_prefixes
+        self.package_prefix = f"L{package.replace('.', '/')}/" if package else None
+
+    def is_library(self, descriptor: str) -> bool:
+        return any(descriptor.startswith(prefix) for prefix in self.prefixes)
+
+    def classify(self, descriptor: str) -> str:
+        if self.is_library(descriptor):
+            return "library"
+        if self.package_prefix:
+            if descriptor.startswith(self.package_prefix):
+                return "app"
+            if descriptor.startswith(FRAMEWORK_NAMESPACES):
+                return "unknown"
+            return "unknown"
+        if descriptor.startswith(FRAMEWORK_NAMESPACES):
+            return "unknown"
+        return "app"
+
+
+class Matcher:
+    def __init__(
+        self,
+        registries: Registries,
+        api_index: ApiIndex,
+        hierarchy: Hierarchy,
+        origins: OriginClassifier,
+    ) -> None:
+        self.registries = registries
+        self.api_index = api_index
+        self.hierarchy = hierarchy
+        self.origins = origins
+        self.framework_classes = set(registries.framework_ancestors)
+
+    # -- signature checks -------------------------------------------------
+    @staticmethod
+    def _exact_ok(entry: ApiEntry, descriptor: str | None) -> bool:
+        if entry.match_mode != "exact":
+            return True
+        if not entry.descriptors:
+            return True
+        return bool(descriptor) and descriptor == entry.descriptors[0]
+
+    def _candidates(self, descriptor: str | None) -> Iterator[tuple[str, str]]:
+        if not descriptor:
+            return iter(())
+        first = self.hierarchy.ancestors(descriptor)[0]
+        chain = self.hierarchy.ancestors(descriptor)
+        return iter(
+            (candidate, "direct" if index == 0 else f"ancestor:{candidate}")
+            for index, candidate in enumerate(chain)
+            if candidate
+        )
+
+    def match_instruction(
+        self, insn: ResolvedInstruction, caller: str, location: Location
+    ) -> list[ApiHit]:
+        hits: list[ApiHit] = []
+        seen: set[tuple[str, str]] = set()
+        name = insn.name
+        kind = insn.kind
+        if kind is None:
+            if name.startswith(INVOKE_PREFIX) and insn.member_name:
+                kind = "method"
+            elif name.startswith(FIELD_READ_PREFIXES):
+                kind = "field"
+            elif name in CLASS_REF_OPS:
+                kind = "type"
+        if kind == "method" and name.startswith(INVOKE_PREFIX) and insn.member_name:
+            match_type = (
+                "constructor_invocation"
+                if insn.member_name == "<init>"
+                else "method_invocation"
+            )
+            for candidate, via in self._candidates(insn.class_descriptor):
+                for entry in self.api_index.for_member(candidate, insn.member_name):
+                    if entry.match_type != match_type:
+                        continue
+                    if not self._exact_ok(entry, insn.descriptor):
+                        continue
+                    key = (entry.api_id, via)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    hits.append(self._hit(entry, location, caller, via, match_type, insn.text))
+        elif kind == "field" and name.startswith(FIELD_READ_PREFIXES) and insn.member_name:
+            for candidate, via in self._candidates(insn.class_descriptor):
+                for entry in self.api_index.for_member(candidate, insn.member_name):
+                    if entry.match_type != "field_read":
+                        continue
+                    if not self._exact_ok(entry, insn.descriptor):
+                        continue
+                    key = (entry.api_id, via)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    hits.append(
+                        self._hit(entry, location, caller, via, "field_read", insn.text)
+                    )
+        elif kind == "type" and name in CLASS_REF_OPS and insn.class_descriptor:
+            for entry in self.api_index.for_class_reference(insn.class_descriptor):
+                if entry.match_type != "class_reference":
+                    continue
+                key = (entry.api_id, "direct")
+                if key in seen:
+                    continue
+                seen.add(key)
+                hits.append(
+                    self._hit(entry, location, caller, "direct", "class_reference", insn.text)
+                )
+        return hits
+
+    def match_callback(
+        self,
+        owner: str,
+        method_name: str,
+        location: Location,
+        instruction_text: str,
+    ) -> list[ApiHit]:
+        hits: list[ApiHit] = []
+        for entry in self.api_index.for_callback(method_name):
+            if entry.match_type != "callback_override":
+                continue
+            if owner == entry.class_descriptor:
+                continue
+            for ancestor in self.hierarchy.ancestors(owner)[1:]:
+                if ancestor != entry.class_descriptor:
+                    continue
+                hits.append(
+                    self._hit(
+                        entry,
+                        location,
+                        owner,
+                        f"ancestor:{ancestor}",
+                        "callback_override",
+                        instruction_text,
+                    )
+                )
+                break
+        return hits
+
+    def match_class_header(
+        self, owner: str, superclass: str | None, interfaces: list[str], line: int, smali_file: str, dex: str
+    ) -> list[ApiHit]:
+        hits: list[ApiHit] = []
+        for descriptor in [value for value in (superclass, *interfaces) if value]:
+            for entry in self.api_index.for_class_reference(descriptor):
+                location = Location(
+                    dex=dex,
+                    class_name=owner,
+                    method="<class>",
+                    descriptor=descriptor,
+                    offset=0,
+                    smali_file=smali_file,
+                    line=line,
+                )
+                hits.append(
+                    self._hit(
+                        entry,
+                        location,
+                        owner,
+                        "direct",
+                        "class_reference",
+                        f".super/.implements {descriptor}",
+                    )
+                )
+        return hits
+
+    def _hit(
+        self,
+        entry: ApiEntry,
+        location: Location,
+        caller: str,
+        via: str,
+        match_type: str,
+        text: str,
+    ) -> ApiHit:
+        return ApiHit(
+            api_id=entry.api_id,
+            location=location,
+            origin=self.origins.classify(caller),  # type: ignore[arg-type]
+            calling_class=caller,
+            matched_via=via,
+            match_type=match_type,
+            instruction_text=text,
+        )

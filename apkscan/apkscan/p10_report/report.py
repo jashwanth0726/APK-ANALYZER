@@ -1,0 +1,320 @@
+"""Phase 10: assemble report.json, render report.html, emit an offline viewer."""
+from __future__ import annotations
+
+import html
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterable
+
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+
+from .. import __version__
+from ..config import Config
+from ..logging_util import get_logger
+from ..models import (
+    AnalysisStats,
+    ApiHit,
+    FeatureResult,
+    Limitation,
+    Report,
+    RegistryIssue,
+    TechniqueResult,
+)
+from ..p1_extract.extract import Extracted
+from ..p2_disasm.disasm import DisasmResult
+from ..p4_mapping.mapping import PreliminaryMapping
+from ..p5_manifest.manifest import ManifestInfo
+from ..p6_indicators.indicators import IndicatorResult
+from ..p7_args.args import ArgAnalysis
+from ..p8_primitives.primitives import PrimitiveResult
+from ..registry.loader import Registries
+
+log = get_logger(__name__)
+
+SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
+TEMPLATE_DIR = Path(__file__).parent / "templates"
+_VIEWER_FILE_LIMIT = 300
+
+
+def _distinct_api_ids(mapping: PreliminaryMapping) -> set[str]:
+    ids: set[str] = set(mapping.by_api)
+    for technique in mapping.techniques.values():
+        for hits in technique.tiers.values():
+            ids.update(hit.api_id for hit in hits)
+    return ids
+
+
+def _limitations(
+    extracted: Extracted,
+    disasm: DisasmResult,
+    arguments: ArgAnalysis,
+    techniques: list[TechniqueResult],
+    mapping: PreliminaryMapping,
+) -> list[Limitation]:
+    limitations = [
+        Limitation(
+            kind="no_dynamic_analysis",
+            message=(
+                "Static analysis only: code is never executed, installed or emulated. "
+                "Runtime behaviour, reflective dispatch and decrypted payloads are invisible."
+            ),
+        ),
+        Limitation(
+            kind="intra_procedural_arguments",
+            message=(
+                "Argument tracking is intra-procedural: values flowing through fields, "
+                "method returns or inter-procedural helpers stay unresolved."
+            ),
+            count=arguments.unresolved,
+        ),
+    ]
+    if arguments.partial:
+        limitations.append(
+            Limitation(
+                kind="partial_arguments",
+                message="Some call-site arguments resolved only partially.",
+                count=arguments.partial,
+            )
+        )
+    if disasm.errors:
+        limitations.append(
+            Limitation(
+                kind="class_parse_errors",
+                message="Classes or methods that failed to disassemble are skipped (see disasm_errors.json).",
+                count=len(disasm.errors),
+            )
+        )
+    packed = [finding for finding in extracted.findings if finding.code == "possible_packed_payload"]
+    if packed:
+        limitations.append(
+            Limitation(
+                kind="packed_payload",
+                message="High-entropy or mislabelled payloads found; encrypted/packed code is not unpacked.",
+                count=len(packed),
+            )
+        )
+    not_evaluated = [item.technique_id for item in techniques if item.status == "not_evaluated"]
+    if not_evaluated:
+        limitations.append(
+            Limitation(
+                kind="not_evaluated",
+                message="Techniques whose detection layer was unavailable: " + ", ".join(not_evaluated),
+                count=len(not_evaluated),
+            )
+        )
+    generic_only = [item.technique_id for item in techniques if item.status == "context_required"]
+    if generic_only:
+        limitations.append(
+            Limitation(
+                kind="generic_only",
+                message="Techniques with generic (library/weak) evidence only: " + ", ".join(generic_only),
+                count=len(generic_only),
+            )
+        )
+    if mapping.unmapped_hits:
+        limitations.append(
+            Limitation(
+                kind="unmapped_api_hits",
+                message="API hits that no technique references: " + str(mapping.unmapped_hits),
+                count=mapping.unmapped_hits,
+            )
+        )
+    return limitations
+
+
+def build_report(
+    extracted: Extracted,
+    manifest: ManifestInfo,
+    disasm: DisasmResult,
+    mapping: PreliminaryMapping,
+    indicators: IndicatorResult,
+    arguments: ArgAnalysis,
+    primitives: PrimitiveResult,
+    features: list[FeatureResult],
+    techniques: list[TechniqueResult],
+    issues: list[RegistryIssue],
+    registries: Registries,
+    config: Config,
+) -> Report:
+    hits: list[ApiHit] = []
+    for api_hits in mapping.by_api.values():
+        for hit in api_hits:
+            if hit not in hits:
+                hits.append(hit)
+    for technique_hits in mapping.techniques.values():
+        for tier_hits in technique_hits.tiers.values():
+            for hit in tier_hits:
+                if hit not in hits:
+                    hits.append(hit)
+    hits.sort(key=lambda hit: (hit.location.smali_file, hit.location.line, hit.api_id))
+
+    stats = AnalysisStats(
+        dex_files=len(extracted.dex_files),
+        classes=disasm.classes,
+        methods=disasm.methods,
+        instructions=disasm.instructions,
+        api_hits=disasm.hits,
+        distinct_api_ids=len(_distinct_api_ids(mapping)),
+        indicator_hits=len(indicators.hits),
+        class_errors=len(disasm.errors),
+        app_origin_hits=sum(1 for hit in hits if hit.origin == "app"),
+        library_origin_hits=sum(1 for hit in hits if hit.origin == "library"),
+        unknown_origin_hits=sum(1 for hit in hits if hit.origin == "unknown"),
+        generic_only_techniques=sum(1 for item in techniques if item.status == "context_required"),
+        not_evaluated_techniques=sum(1 for item in techniques if item.status == "not_evaluated"),
+        unresolved_args=arguments.unresolved,
+    )
+    sample = extracted.sample.model_copy(
+        update={
+            "package": manifest.package or "",
+            "version_name": manifest.version_name,
+            "version_code": manifest.version_code,
+            "min_sdk": manifest.min_sdk,
+            "target_sdk": manifest.target_sdk,
+        }
+    )
+    report = Report(
+        tool_version=__version__,
+        generated_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        registry={
+            "api_catalog": registries.api_meta.get("catalog_version", ""),
+            "feature_catalog": registries.meta.get("catalog_version", ""),
+            "api_entries": len(registries.api_entries),
+            "features": len(registries.features),
+            "techniques": len(registries.techniques),
+            "indicator_sets": len(registries.indicator_sets),
+            "primitives": len(registries.primitives),
+        },
+        sample=sample,
+        extraction={
+            "entry_count": extracted.entry_count,
+            "dex_files": [name for name, _ in extracted.dex_files],
+            "assets": len(extracted.assets),
+            "libraries": len(extracted.libraries),
+            "findings": [finding.model_dump() for finding in extracted.findings],
+            "manifest_available": manifest.available,
+        },
+        manifest=manifest.to_json(),
+        features=features,
+        techniques=techniques,
+        api_matches=hits,
+        api_matches_truncated=False,
+        indicator_hits=indicators.hits,
+        argument_results=arguments.results[:5000],
+        primitives=primitives.primitives,
+        registry_issues=issues,
+        limitations=_limitations(extracted, disasm, arguments, techniques, mapping),
+        stats=stats,
+        scope="full" if config.full_report else "matched_technique_only",
+    )
+    return report
+
+
+def _escape(value: Any) -> str:
+    return html.escape(str(value), quote=True)
+
+
+def write_smali_viewer(outdir: Path, disasm_dir: Path, hits: Iterable[ApiHit]) -> str:
+    """Render HTML copies of the smali files that have hits, with line anchors."""
+    files = sorted({hit.location.smali_file for hit in hits if hit.location.smali_file})
+    viewer_dir = outdir / "viewer"
+    for rel in files[:_VIEWER_FILE_LIMIT]:
+        source = disasm_dir / rel
+        if not source.is_file():
+            continue
+        try:
+            lines = source.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        target = viewer_dir / (rel + ".html")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        body = [
+            "<!doctype html><meta charset='utf-8'>",
+            f"<title>{_escape(rel)}</title>",
+            "<style>body{font:13px/1.45 ui-monospace,Consolas,monospace;background:#101418;color:#d7e0e8;margin:0;padding:16px}"
+            "a{color:#7cc4ff;text-decoration:none}span.ln{display:inline-block;width:4.5em;color:#5d7184;text-align:right;margin-right:1em}"
+            ":target{background:#2b3a48}</style>",
+            f"<h1 style='font-size:14px'>{_escape(rel)}</h1><pre>",
+        ]
+        for number, line in enumerate(lines, start=1):
+            body.append(
+                f"<span id='L{number}'><span class='ln'>{number}</span>{_escape(line)}</span>"
+            )
+        body.append("</pre>")
+        target.write_text("\n".join(body) + "\n", encoding="utf-8")
+    return "viewer/<smali path>.html#L<line>"
+
+
+def write_reports(
+    outdir: Path,
+    report: Report,
+    disasm: DisasmResult,
+    config: Config,
+    json_only: bool = False,
+) -> None:
+    (outdir / "evaluation.json").write_text(
+        json.dumps(
+            {
+                "features": [feature.model_dump() for feature in report.features],
+                "techniques": [technique.model_dump() for technique in report.techniques],
+            },
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    hits_path = outdir / "api_matches.jsonl"
+    if hits_path.is_file() and hits_path.stat().st_size <= config.json_array_max_bytes:
+        entries = []
+        with hits_path.open("r", encoding="utf-8") as handle:
+            for line in handle:
+                line = line.strip()
+                if line:
+                    entries.append(json.loads(line))
+        (outdir / "api_matches.json").write_text(
+            json.dumps(entries, indent=1, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        report.api_matches_truncated = False
+    else:
+        report.api_matches_truncated = True
+
+    (outdir / "report.json").write_text(
+        json.dumps(report.model_dump(), indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    if json_only:
+        return
+    viewer_note = write_smali_viewer(outdir, disasm.disasm_dir, report.api_matches)
+    if config.full_report:
+        features = report.features
+    else:
+        features = [
+            feature
+            for feature in report.features
+            if feature.status in ("detected", "partial_evidence", "context_required")
+        ]
+    features = sorted(
+        features, key=lambda feature: (SEVERITY_ORDER.get(feature.severity, 9), feature.feature_id)
+    )
+    techniques = {feature.feature_id: feature.techniques for feature in features}
+    for technique_list in techniques.values():
+        technique_list.sort(
+            key=lambda item: (SEVERITY_ORDER.get(item.severity, 9), item.technique_id)
+        )
+
+    environment = Environment(
+        loader=FileSystemLoader(str(TEMPLATE_DIR)),
+        autoescape=select_autoescape(["html"]),
+    )
+    template = environment.get_template("report.html.j2")
+    rendered = template.render(
+        report=report,
+        features=features,
+        techniques=techniques,
+        viewer_note=viewer_note,
+        status_order=["detected", "partial_evidence", "context_required"],
+    )
+    (outdir / "report.html").write_text(rendered, encoding="utf-8")
+    log.info("reports written to %s", outdir)

@@ -1,0 +1,50 @@
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+sys.path.insert(0, str(FIXTURES))
+os.environ.setdefault("APKSCAN_REGISTRY_DIR", str(ROOT / "registries"))
+
+
+@pytest.fixture(scope="session")
+def registry_dir() -> Path:
+    return ROOT / "registries"
+
+
+@pytest.fixture(scope="session")
+def registries(registry_dir):
+    from apkscan.registry.loader import load_registries
+
+    return load_registries(registry_dir)
+
+
+@pytest.fixture()
+def tmp_apks(tmp_path):
+    import build
+
+    return {
+        "sms": build.sms_apk(tmp_path),
+        "benign": build.benign_apk(tmp_path),
+        "multidex": build.multidex_apk(tmp_path),
+        "encrypted": build.encrypted_flag_apk(tmp_path),
+    }
+
+
+def run_cli(*arguments: str):
+    from click.testing import CliRunner
+
+    from apkscan.cli import main
+
+    return CliRunner().invoke(main, list(arguments))
+
+
+def sample_dir(outdir: Path) -> Path:
+    directories = [path for path in outdir.iterdir() if path.is_dir()]
+    assert len(directories) == 1
+    return directories[0]

@@ -1,0 +1,565 @@
+"""Phase 9: generic rule evaluation for all 55 features / 162 techniques.
+
+Evidence strength: only app-origin API hits, strong indicators, satisfied
+manifest evidence and satisfied primitives can produce ``detected``.  Library
+and unknown-origin hits are generic, and ``allow_generic_only_detection`` is
+false in the registry.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from ..config import Config
+from ..logging_util import get_logger
+from ..models import (
+    ApiHit,
+    EvidenceItem,
+    FeatureResult,
+    IndicatorHit,
+    ManifestEvidence,
+    TechniqueResult,
+)
+from ..p4_mapping.mapping import PreliminaryMapping, TechniqueHits
+from ..p5_manifest.manifest import ManifestInfo
+from ..p6_indicators.indicators import IndicatorResult
+from ..p7_args.args import ArgAnalysis
+from ..p8_primitives.primitives import PrimitiveResult
+from ..registry.feature_index import FeatureIndex
+from ..registry.loader import Registries, TechniqueDef
+from ..registry.validator import topo_order
+
+log = get_logger(__name__)
+
+STATUS_RANK = {
+    "not_detected": 0,
+    "context_required": 1,
+    "partial_evidence": 2,
+    "detected": 3,
+    "not_evaluated": -1,
+}
+
+
+@dataclass
+class ClauseOutcome:
+    clause: dict[str, Any]
+    src: str
+    satisfied: bool
+    detail: str
+    non_generic: int = 0
+    generic: int = 0
+    values: list[str] = field(default_factory=list)
+
+    def describe(self) -> str:
+        mark = "PASS" if self.satisfied else "FAIL"
+        return f"[{mark}] {self.src}: {self.detail}"
+
+
+class Engine:
+    def __init__(
+        self,
+        registries: Registries,
+        feature_index: FeatureIndex,
+        mapping: PreliminaryMapping,
+        manifest: ManifestInfo,
+        indicators: IndicatorResult,
+        primitives: PrimitiveResult,
+        arguments: ArgAnalysis,
+        config: Config,
+    ) -> None:
+        self.registries = registries
+        self.feature_index = feature_index
+        self.mapping = mapping
+        self.manifest = manifest
+        self.indicators = indicators
+        self.primitives = primitives
+        self.arguments = arguments
+        self.config = config
+        self.results: dict[str, TechniqueResult] = {}
+
+    # -- evidence access ---------------------------------------------------
+    def _technique_hits(self, technique_id: str) -> TechniqueHits:
+        return self.mapping.techniques.get(technique_id, TechniqueHits())
+
+    @staticmethod
+    def _is_non_generic(hit: ApiHit) -> bool:
+        return hit.origin == "app"
+
+    def _hits_for_ids(self, technique_id: str, ids: list[str]) -> tuple[list[ApiHit], int, int]:
+        wanted = set(ids)
+        bucket = self._technique_hits(technique_id)
+        non_generic: dict[str, ApiHit] = {}
+        generic: dict[str, ApiHit] = {}
+        candidates: list[ApiHit] = [
+            hit for hits in bucket.tiers.values() for hit in hits
+        ]
+        for api_id in wanted:
+            candidates.extend(self.mapping.by_api.get(api_id, []))
+        for hit in candidates:
+            if hit.api_id not in wanted:
+                continue
+            if self._is_non_generic(hit):
+                non_generic.setdefault(hit.api_id, hit)
+            else:
+                generic.setdefault(hit.api_id, hit)
+        return (
+            list(non_generic.values()),
+            len(non_generic),
+            len(set(generic) - set(non_generic)),
+        )
+
+    def _tier_hits(self, technique_id: str, tier: str) -> tuple[list[ApiHit], int, int]:
+        bucket = self._technique_hits(technique_id)
+        hits = bucket.tiers.get(tier, [])
+        non_generic: dict[str, ApiHit] = {}
+        generic: dict[str, ApiHit] = {}
+        for hit in hits:
+            if self._is_non_generic(hit):
+                non_generic.setdefault(hit.api_id, hit)
+            else:
+                generic.setdefault(hit.api_id, hit)
+        return list(non_generic.values()), len(non_generic), len(set(generic) - set(non_generic))
+
+    def _clause_ids(self, technique: TechniqueDef, clause: dict[str, Any]) -> list[str]:
+        return self.feature_index.clause_ids(technique.technique_id, clause)
+
+    # -- clause evaluation -------------------------------------------------
+    def _eval_clause(self, technique: TechniqueDef, clause: dict[str, Any]) -> ClauseOutcome:
+        src = str(clause.get("src") or "")
+        minimum = int(clause.get("min") or 1)
+        if src.startswith("apis."):
+            ids = self._clause_ids(technique, clause)
+            hits, non_generic, generic = self._hits_for_ids(technique.technique_id, ids)
+            if not ids:
+                return ClauseOutcome(clause, src, False, "no API ids in clause")
+            satisfied = non_generic >= minimum
+            return ClauseOutcome(
+                clause,
+                src,
+                satisfied,
+                f"{non_generic} app-origin distinct API id(s) of {len(ids)} candidate(s), min {minimum} (generic {generic})",
+                non_generic,
+                generic,
+                sorted({hit.api_id for hit in hits}),
+            )
+        if src == "indicators":
+            hits = self._indicator_hits(technique.technique_id)
+            strong = {hit.value for hit in hits if hit.strength == "strong"}
+            weak = {hit.value for hit in hits if hit.strength != "strong"}
+            minimum = int(clause.get("min") or 1)
+            satisfied = len(strong) >= minimum
+            return ClauseOutcome(
+                clause,
+                src,
+                satisfied,
+                f"{len(strong)} strong technique indicator(s), min {minimum} (weak {len(weak)})",
+                len(strong),
+                len(weak),
+                sorted(strong),
+            )
+        if src == "indicator_set":
+            set_id = str(clause.get("id") or "")
+            hits = self.indicators.by_set.get(set_id, [])
+            strong = {hit.value for hit in hits if hit.strength == "strong"}
+            weak = {hit.value for hit in hits if hit.strength != "strong"}
+            minimum = int(clause.get("min") or 1)
+            satisfied = len(strong) >= minimum
+            return ClauseOutcome(
+                clause,
+                src,
+                satisfied,
+                f"{set_id}: {len(strong)} strong value(s), min {minimum} (weak {len(weak)})",
+                len(strong),
+                len(weak),
+                sorted(strong),
+            )
+        if src == "primitive":
+            primitive_id = str(clause.get("id") or "")
+            primitive = self.primitives.get(primitive_id)
+            required = int(clause.get("min_distinct") or primitive.get("min_distinct") or 1)
+            distinct = int(primitive.get("distinct_count") or 0)
+            satisfied = (
+                primitive.get("status") == "satisfied"
+                and distinct >= required
+            )
+            return ClauseOutcome(
+                clause,
+                src,
+                satisfied,
+                f"{primitive_id}: {primitive.get('status', 'missing')}, {distinct} distinct (min {required}), requires: {primitive.get('requires_detail', '')}",
+                distinct,
+            )
+        if src == "manifest.permissions":
+            evidence = [e for e in self.manifest.evidence.get(technique.technique_id, []) if e.kind == "permission"]
+            values = [value for item in evidence if item.satisfied for value in item.values]
+            satisfied = bool(values)
+            return ClauseOutcome(
+                clause,
+                src,
+                satisfied,
+                f"{len(values)} permission(s) held" if satisfied else "required permissions missing",
+                len(values),
+                0,
+                values,
+            )
+        if src in ("manifest.components", "manifest.accessibility_config"):
+            kind = "component" if src.endswith("components") else "accessibility_config"
+            evidence = [
+                e for e in self.manifest.evidence.get(technique.technique_id, []) if e.kind == kind
+            ]
+            values = [value for item in evidence if item.satisfied for value in item.values]
+            satisfied = bool(values)
+            return ClauseOutcome(
+                clause,
+                src,
+                satisfied,
+                f"{len(values)} {kind} match(es)" if satisfied else f"no {kind} match",
+                len(values),
+                0,
+                values,
+            )
+        if src == "technique":
+            ids = [str(value) for value in clause.get("ids") or []]
+            detected = [
+                technique_id
+                for technique_id in ids
+                if self.results.get(technique_id)
+                and self.results[technique_id].status == "detected"
+            ]
+            satisfied = len(detected) >= minimum
+            return ClauseOutcome(
+                clause,
+                src,
+                satisfied,
+                f"{len(detected)}/{len(ids)} prerequisite technique(s) detected, min {minimum}",
+                len(detected),
+                0,
+                detected,
+            )
+        return ClauseOutcome(clause, src, False, f"unsupported clause src {src!r}")
+
+    def _indicator_hits(self, technique_id: str) -> list[IndicatorHit]:
+        return self.indicators.by_technique.get(technique_id, [])
+
+    # -- rule evaluation ---------------------------------------------------
+    def _evaluate_rule(self, technique: TechniqueDef) -> tuple[bool, list[ClauseOutcome]]:
+        rule = technique.evidence_rule
+        outcomes: list[ClauseOutcome] = []
+        all_ok = True
+        for clause in rule.get("all_of") or []:
+            outcome = self._eval_clause(technique, clause)
+            outcomes.append(outcome)
+            if not outcome.satisfied:
+                all_ok = False
+        any_of = rule.get("any_of") or []
+        if any_of:
+            any_outcomes = [self._eval_clause(technique, clause) for clause in any_of]
+            outcomes.extend(any_outcomes)
+            if not any(outcome.satisfied for outcome in any_outcomes):
+                all_ok = False
+        total = sum(outcome.non_generic for outcome in outcomes if outcome.src.startswith("apis."))
+        min_total = rule.get("min_distinct_total")
+        if min_total is not None and total < int(min_total):
+            all_ok = False
+            outcomes.append(
+                ClauseOutcome(
+                    {"src": "min_distinct_total", "min": int(min_total)},
+                    "min_distinct_total",
+                    False,
+                    f"{total} non-generic API id(s), need {min_total}",
+                    total,
+                )
+            )
+        for clause in rule.get("apis_corroboration") or []:
+            outcomes.append(self._eval_clause(technique, clause))
+        return all_ok, outcomes
+
+    # -- status ------------------------------------------------------------
+    def _layer_available(self, technique: TechniqueDef) -> tuple[bool, str]:
+        rule_srcs = {
+            str(clause.get("src"))
+            for key in ("all_of", "any_of")
+            for clause in technique.evidence_rule.get(key) or []
+        }
+        needs_manifest = technique.detection_layer in ("manifest_only", "api+manifest") or any(
+            src.startswith("manifest.") for src in rule_srcs
+        )
+        if technique.detection_layer == "manifest_only" and not self.manifest.available:
+            return False, "manifest layer unavailable"
+        if needs_manifest and not self.manifest.available and any(
+            src.startswith("manifest.") for src in rule_srcs
+        ):
+            return False, "rule needs manifest evidence but the manifest is unavailable"
+        return True, ""
+
+    def _required_manifest_ok(self, technique: TechniqueDef) -> tuple[bool, list[str]]:
+        missing = [
+            item.detail
+            for item in self.manifest.evidence.get(technique.technique_id, [])
+            if item.strength == "required" and not item.satisfied
+        ]
+        return not missing, missing
+
+    def evaluate_technique(self, technique: TechniqueDef) -> TechniqueResult:
+        result = TechniqueResult(
+            technique_id=technique.technique_id,
+            feature_id=technique.feature_id,
+            technique_name=technique.name,
+            status="not_detected",
+            severity=technique.severity,
+            confidence=float(technique.data.get("confidence_weight") or 0.0),
+            manifest=[
+                item.model_copy(update={"technique_id": technique.technique_id})
+                for item in self.manifest.evidence.get(technique.technique_id, [])
+            ],
+        )
+        available, unavailable_reason = self._layer_available(technique)
+        if not available:
+            result.status = "not_evaluated"
+            result.reasons.append(unavailable_reason)
+            return result
+
+        rule_ok, outcomes = self._evaluate_rule(technique)
+        result.reasons.extend(outcome.describe() for outcome in outcomes)
+        non_generic = sum(
+            outcome.non_generic
+            for outcome in outcomes
+            if outcome.src.startswith(("apis.", "indicators", "indicator_set", "primitive", "manifest."))
+        )
+        generic = sum(outcome.generic for outcome in outcomes)
+        required_ok, missing = self._required_manifest_ok(technique)
+        if missing:
+            result.reasons.append("[FAIL] required manifest evidence: " + "; ".join(missing))
+
+        corroboration = [
+            outcome
+            for outcome in outcomes
+            if outcome.src in {"apis.generic"} and outcome.clause.get("_corroboration")
+        ]
+        # apis_corroboration clauses are optional: flag only.
+        rule_corroboration = technique.evidence_rule.get("apis_corroboration") or []
+        if rule_corroboration:
+            corroborated = any(
+                self._eval_clause(technique, clause).satisfied for clause in rule_corroboration
+            )
+            result.corroborated = corroborated
+            result.reasons.append(
+                f"[{'PASS' if corroborated else 'FAIL'}] optional apis_corroboration "
+                "(never required for detected)"
+            )
+            if corroborated and result.confidence is not None:
+                result.confidence = min(1.0, result.confidence + 0.1)
+
+        layer = technique.detection_layer
+        if rule_ok and required_ok and non_generic > 0:
+            status = "detected"
+            if layer == "supporting_only":
+                status = "partial_evidence"
+                result.reasons.append(
+                    "[CAP] detection_layer supporting_only cannot reach detected"
+                )
+        elif non_generic > 0 or (rule_ok and layer == "supporting_only"):
+            status = "partial_evidence"
+        elif generic > 0 or result.corroborated:
+            status = "context_required"
+        else:
+            status = "not_detected"
+
+        if technique.max_status:
+            cap = technique.max_status
+            if STATUS_RANK.get(status, 0) > STATUS_RANK.get(cap, 3):
+                result.reasons.append(f"[CAP] max_status={cap} lowers {status}")
+                status = cap
+
+        if technique.requires_arg_tracking:
+            constraint_status = self.arguments.constraint_status.get(technique.technique_id)
+            if constraint_status == "violated":
+                result.arg_gate_unresolved = False
+                if status == "detected":
+                    status = "partial_evidence"
+                result.reasons.append(
+                    "[GATE] argument constraint violated; manual review required"
+                )
+            elif constraint_status in (None, "unresolved"):
+                if constraint_status is None and technique.technique_id not in self.arguments.constraint_details:
+                    result.reasons.append("[GATE] no constant argument could be analyzed")
+                if status == "detected":
+                    status = "partial_evidence"
+                    result.arg_gate_unresolved = True
+                    result.reasons.append(
+                        "[GATE] argument gate unresolved; downgraded to partial_evidence "
+                        "and flagged for manual review"
+                    )
+
+        if technique.exclusive_with:
+            suppressed = [
+                other
+                for other in technique.exclusive_with
+                if self.results.get(other) and self.results[other].status == "detected"
+            ]
+            if suppressed:
+                result.suppressed_by = suppressed
+                result.reasons.append(
+                    "[SUPPRESS] exclusive_with detected: " + ", ".join(suppressed)
+                )
+                status = "not_detected"
+
+        result.status = status  # type: ignore[assignment]
+        result.evidence = self._collect_evidence(technique, outcomes)
+        return result
+
+    def _collect_evidence(
+        self, technique: TechniqueDef, outcomes: list[ClauseOutcome]
+    ) -> list[EvidenceItem]:
+        items: list[EvidenceItem] = []
+        bucket = self._technique_hits(technique.technique_id)
+        for tier, hits in bucket.tiers.items():
+            for hit in hits[:10]:
+                if hit.origin != "app" and tier != "generic":
+                    continue
+                items.append(
+                    EvidenceItem(kind=f"api.{tier}", detail=f"{hit.api_id} {hit.match_type}", location=hit.location)
+                )
+                break
+        for hit in self._indicator_hits(technique.technique_id)[:5]:
+            items.append(
+                EvidenceItem(kind="indicator", detail=f"{hit.value} ({hit.strength})", location=hit.location)
+            )
+        for item in self.manifest.evidence.get(technique.technique_id, []):
+            if item.satisfied:
+                items.append(EvidenceItem(kind=f"manifest.{item.kind}", detail=item.detail))
+        for outcome in outcomes:
+            if outcome.satisfied and outcome.src == "primitive":
+                items.append(EvidenceItem(kind="primitive", detail=outcome.detail))
+        return items
+
+    def _related_hits(self, technique: TechniqueDef) -> list[ApiHit]:
+        bucket = self._technique_hits(technique.technique_id)
+        hits: list[ApiHit] = []
+        for tier_hits in bucket.tiers.values():
+            hits.extend(tier_hits)
+        rule_ids = {
+            str(api_id)
+            for key in ("all_of", "any_of")
+            for clause in technique.evidence_rule.get(key) or []
+            for api_id in clause.get("ids") or []
+        }
+        if rule_ids:
+            for tier_hits in bucket.tiers.values():
+                for hit in tier_hits:
+                    if hit.api_id in rule_ids and hit not in hits:
+                        hits.append(hit)
+        return hits
+
+    # -- orchestration -----------------------------------------------------
+    def run(self) -> tuple[list[FeatureResult], list[TechniqueResult]]:
+        dependencies = {
+            technique_id: {
+                str(dep)
+                for key in ("all_of", "any_of")
+                for clause in technique.evidence_rule.get(key) or []
+                if clause.get("src") == "technique"
+                for dep in clause.get("ids") or []
+            }
+            for technique_id, technique in self.registries.techniques.items()
+        }
+        pass1 = sorted(
+            technique_id
+            for technique_id, deps in dependencies.items()
+            if not deps
+        )
+        for technique_id in pass1:
+            technique = self.registries.techniques[technique_id]
+            self.results[technique_id] = self.evaluate_technique(technique)
+        order, cycles = topo_order(self.registries)
+        for technique_id in order:
+            if technique_id in self.results:
+                continue
+            technique = self.registries.techniques[technique_id]
+            self.results[technique_id] = self.evaluate_technique(technique)
+        for cycle in cycles:
+            for technique_id in cycle:
+                technique = self.registries.techniques.get(technique_id)
+                if technique is None or technique_id in self.results:
+                    continue
+                result = self.evaluate_technique(technique)
+                result.status = "not_evaluated"
+                result.reasons.append("technique dependency cycle: " + ", ".join(cycle))
+                self.results[technique_id] = result
+
+        features: list[FeatureResult] = []
+        techniques: list[TechniqueResult] = []
+        for feature in self.registries.features:
+            results = [
+                self.results[technique.technique_id]
+                for technique in feature.techniques
+                if technique.technique_id in self.results
+            ]
+            for result in results:
+                result.hits = self._related_hits(self.registries.techniques[result.technique_id])
+                result.indicator_hits = self._indicator_hits(result.technique_id)
+                techniques.append(result)
+            if feature.composite_rule:
+                status, reasons = self._composite_status(feature.composite_rule, results)
+            else:
+                status, reasons = self._highest_status(results)
+            features.append(
+                FeatureResult(
+                    feature_id=feature.feature_id,
+                    feature_name=feature.name,
+                    category=feature.category,
+                    severity=feature.severity,
+                    status=status,  # type: ignore[arg-type]
+                    composite=bool(feature.composite_rule),
+                    reasons=reasons,
+                    techniques=results,
+                )
+            )
+        log.info(
+            "evaluated %d techniques across %d features",
+            len(techniques),
+            len(features),
+        )
+        return features, techniques
+
+    @staticmethod
+    def _highest_status(results: list[TechniqueResult]) -> tuple[str, list[str]]:
+        ranked = [result for result in results if result.status != "not_evaluated"]
+        if not ranked:
+            return "not_evaluated", ["all techniques unavailable"]
+        best = max(ranked, key=lambda item: STATUS_RANK.get(item.status, 0))
+        return best.status, [f"highest technique status from {best.technique_id}"]
+
+    def _composite_status(
+        self, rule: dict[str, Any], results: list[TechniqueResult]
+    ) -> tuple[str, list[str]]:
+        by_id = {result.technique_id: result for result in results}
+        conditions = (rule.get("detected_when") or {}).get("all_of") or []
+        reasons: list[str] = []
+        all_ok = True
+        for condition in conditions:
+            if "techniques" in condition:
+                for technique_id in condition["techniques"]:
+                    ok = by_id.get(technique_id) is not None and by_id[technique_id].status == "detected"
+                    all_ok = all_ok and ok
+                    reasons.append(
+                        f"[{'PASS' if ok else 'FAIL'}] composite requires {technique_id} detected"
+                    )
+            elif "any_of_techniques" in condition:
+                ids = list(condition["any_of_techniques"])
+                detected = [
+                    technique_id
+                    for technique_id in ids
+                    if by_id.get(technique_id) is not None
+                    and by_id[technique_id].status == "detected"
+                ]
+                all_ok = all_ok and bool(detected)
+                reasons.append(
+                    f"[{'PASS' if detected else 'FAIL'}] composite needs one of {', '.join(ids)}"
+                )
+        if all_ok:
+            return "detected", reasons + ["composite rule satisfied"]
+        status, extra = self._highest_status(results)
+        if status == "detected":
+            status = "partial_evidence"
+        return status, reasons + extra

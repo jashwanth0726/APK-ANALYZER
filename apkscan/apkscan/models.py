@@ -1,0 +1,184 @@
+"""Pydantic models shared by every phase and by the report schema."""
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+Status = Literal[
+    "detected",
+    "partial_evidence",
+    "context_required",
+    "not_detected",
+    "not_evaluated",
+]
+Origin = Literal["app", "library", "unknown"]
+MatchVia = str
+ArgState = Literal["resolved", "partial", "unresolved"]
+
+
+class Location(BaseModel):
+    """Where an observation was made. Offsets are in 16-bit code units."""
+
+    dex: str
+    class_name: str
+    method: str = ""
+    descriptor: str = ""
+    offset: int = 0
+    absolute_offset: int | None = None
+    smali_file: str = ""
+    line: int = 0
+    source: str = "dex"
+
+
+class ArgResolution(BaseModel):
+    index: int
+    state: ArgState
+    value: str | int | None = None
+    detail: str = ""
+
+
+class ApiHit(BaseModel):
+    api_id: str
+    location: Location
+    origin: Origin
+    calling_class: str
+    matched_via: MatchVia = "direct"
+    match_type: str = ""
+    instruction_text: str = ""
+    args: list[ArgResolution] = Field(default_factory=list)
+
+
+class IndicatorHit(BaseModel):
+    set_id: str = ""
+    technique_id: str = ""
+    value: str = ""
+    strength: Literal["strong", "weak"] = "weak"
+    location: Location
+    origin: Origin = "unknown"
+    kind: str = "indicator_set"
+
+
+class ManifestEvidence(BaseModel):
+    technique_id: str
+    kind: str
+    strength: Literal["required", "corroborating"] = "required"
+    satisfied: bool
+    detail: str = ""
+    values: list[str] = Field(default_factory=list)
+
+
+class EvidenceItem(BaseModel):
+    kind: str
+    detail: str
+    location: Location | None = None
+
+
+class TechniqueResult(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    technique_id: str
+    feature_id: str
+    technique_name: str = ""
+    status: Status
+    severity: str = "low"
+    confidence: float | None = None
+    evidence: list[EvidenceItem] = Field(default_factory=list)
+    reasons: list[str] = Field(default_factory=list)
+    hits: list[ApiHit] = Field(default_factory=list)
+    indicator_hits: list[IndicatorHit] = Field(default_factory=list)
+    manifest: list[ManifestEvidence] = Field(default_factory=list)
+    primitive: str | None = None
+    arg_gate_unresolved: bool = False
+    corroborated: bool = False
+    suppressed_by: list[str] = Field(default_factory=list)
+
+
+class FeatureResult(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    feature_id: str
+    feature_name: str
+    category: str = ""
+    severity: str = "low"
+    status: Status
+    composite: bool = False
+    reasons: list[str] = Field(default_factory=list)
+    techniques: list[TechniqueResult] = Field(default_factory=list)
+
+
+class RegistryIssue(BaseModel):
+    code: str
+    severity: Literal["info", "warning", "error"] = "info"
+    message: str
+    context: dict[str, Any] = Field(default_factory=dict)
+
+
+class ExtractionFinding(BaseModel):
+    code: str
+    message: str
+    path: str = ""
+    severity: Literal["info", "low", "medium", "high"] = "info"
+    detail: dict[str, Any] = Field(default_factory=dict)
+
+
+class SampleInfo(BaseModel):
+    path: str = ""
+    file_name: str = ""
+    size: int = 0
+    sha256: str = ""
+    sha1: str = ""
+    md5: str = ""
+    mode: Literal["apk", "dex"] = "apk"
+    package: str = ""
+    version_name: str = ""
+    version_code: str = ""
+    min_sdk: str = ""
+    target_sdk: str = ""
+
+
+class Limitation(BaseModel):
+    kind: str
+    message: str
+    count: int = 0
+
+
+class AnalysisStats(BaseModel):
+    dex_files: int = 0
+    classes: int = 0
+    methods: int = 0
+    instructions: int = 0
+    api_hits: int = 0
+    distinct_api_ids: int = 0
+    indicator_hits: int = 0
+    class_errors: int = 0
+    unknown_origin_hits: int = 0
+    app_origin_hits: int = 0
+    library_origin_hits: int = 0
+    generic_only_techniques: int = 0
+    not_evaluated_techniques: int = 0
+    unresolved_args: int = 0
+
+
+class Report(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    tool: str = "apkscan"
+    tool_version: str = ""
+    generated_at: str = ""
+    registry: dict[str, Any] = Field(default_factory=dict)
+    sample: SampleInfo = Field(default_factory=SampleInfo)
+    extraction: dict[str, Any] = Field(default_factory=dict)
+    manifest: dict[str, Any] = Field(default_factory=dict)
+    features: list[FeatureResult] = Field(default_factory=list)
+    techniques: list[TechniqueResult] = Field(default_factory=list)
+    api_matches: list[ApiHit] = Field(default_factory=list)
+    api_matches_truncated: bool = False
+    api_matches_file: str = "api_matches.jsonl"
+    indicator_hits: list[IndicatorHit] = Field(default_factory=list)
+    argument_results: list[dict[str, Any]] = Field(default_factory=list)
+    primitives: dict[str, Any] = Field(default_factory=dict)
+    registry_issues: list[RegistryIssue] = Field(default_factory=list)
+    limitations: list[Limitation] = Field(default_factory=list)
+    stats: AnalysisStats = Field(default_factory=AnalysisStats)
+    scope: Literal["matched_technique_only", "full"] = "matched_technique_only"

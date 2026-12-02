@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>apkscan report - {{ report.sample.file_name }}</title>
+<style>
+  :root { color-scheme: dark; --bg:#0f1419; --panel:#161d25; --line:#26323d; --text:#dae3ec; --muted:#8fa3b6; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  header { padding:28px 32px 18px; border-bottom:1px solid var(--line); background:linear-gradient(180deg,#151d27,#10161d); }
+  h1 { margin:0 0 6px; font-size:22px; letter-spacing:.2px; }
+  h2 { margin:32px 0 12px; font-size:17px; }
+  .mono { font-family: ui-monospace,Consolas,monospace; }
+  .muted { color:var(--muted); }
+  .wrap { padding:0 32px 48px; max-width:1200px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-top:18px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .card .k { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.08em; }
+  .card .v { font-size:19px; margin-top:4px; }
+  .badge { display:inline-block; padding:1px 9px; border-radius:999px; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; }
+  .detected { background:#7f1d1d; color:#fecaca; }
+  .partial_evidence { background:#78350f; color:#fde68a; }
+  .context_required { background:#1e3a5f; color:#bfdbfe; }
+  .not_detected { background:#1f2937; color:#9ca3af; }
+  .not_evaluated { background:#312e81; color:#c7d2fe; }
+  .sev { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.08em; }
+  details { background:var(--panel); border:1px solid var(--line); border-radius:10px; margin:10px 0; overflow:hidden; }
+  details > summary { cursor:pointer; padding:10px 14px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  details > summary::-webkit-details-marker { display:none; }
+  details[open] > summary { border-bottom:1px solid var(--line); background:#1a232d; }
+  .body { padding:12px 16px 16px; }
+  table { border-collapse:collapse; width:100%; margin:8px 0 14px; font-size:12.5px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; text-transform:uppercase; font-size:10.5px; letter-spacing:.06em; }
+  a { color:#7cc4ff; text-decoration:none; }
+  a:hover { text-decoration:underline; }
+  ul.reasons { margin:6px 0 12px; padding-left:18px; }
+  ul.reasons li { margin:2px 0; }
+  .pass { color:#86efac; } .fail { color:#fca5a5; }
+  code { background:#0b1015; padding:1px 5px; border-radius:4px; font-size:12px; }
+  .issues li { margin:3px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>apkscan static capability report</h1>
+  <div class="muted mono">{{ report.sample.file_name }} &middot; {{ report.sample.package or "no package" }} &middot; {{ report.generated_at }}</div>
+  <div class="grid">
+    <div class="card"><div class="k">SHA-256</div><div class="v mono" style="font-size:11px;word-break:break-all">{{ report.sample.sha256 }}</div></div>
+    <div class="card"><div class="k">Size</div><div class="v">{{ report.sample.size }} B</div></div>
+    <div class="card"><div class="k">DEX files</div><div class="v">{{ report.stats.dex_files }}</div></div>
+    <div class="card"><div class="k">Classes</div><div class="v">{{ report.stats.classes }}</div></div>
+    <div class="card"><div class="k">Instructions</div><div class="v">{{ report.stats.instructions }}</div></div>
+    <div class="card"><div class="k">API hits</div><div class="v">{{ report.stats.api_hits }}</div></div>
+    <div class="card"><div class="k">Features detected</div><div class="v">{{ features | selectattr("status", "equalto", "detected") | list | length }}</div></div>
+    <div class="card"><div class="k">Scope</div><div class="v" style="font-size:13px">{{ report.scope }}</div></div>
+  </div>
+</header>
+<div class="wrap">
+
+<h2>Features ({{ features|length }})</h2>
+{% if not features %}<p class="muted">No matched features at this report scope.</p>{% endif %}
+{% for feature in features %}
+<details {% if feature.status == "detected" %}open{% endif %}>
+  <summary>
+    <span class="badge {{ feature.status }}">{{ feature.status }}</span>
+    <strong>{{ feature.feature_id }} {{ feature.feature_name }}</strong>
+    <span class="sev">{{ feature.severity }}</span>
+    <span class="muted">{{ feature.category }}{% if feature.composite %} &middot; composite{% endif %}</span>
+  </summary>
+  <div class="body">
+    <ul class="reasons">
+      {% for reason in feature.reasons %}<li class="{{ 'pass' if reason.startswith('[PASS]') else ('fail' if reason.startswith('[FAIL]') else 'muted') }}">{{ reason }}</li>{% endfor %}
+    </ul>
+    {% for technique in techniques[feature.feature_id] %}
+    <details>
+      <summary>
+        <span class="badge {{ technique.status }}">{{ technique.status }}</span>
+        <strong>{{ technique.technique_id }}</strong> {{ technique.technique_name }}
+        <span class="sev">{{ technique.severity }}</span>
+      </summary>
+      <div class="body">
+        <ul class="reasons">
+          {% for reason in technique.reasons %}<li class="{{ 'pass' if reason.startswith('[PASS]') else ('fail' if reason.startswith('[FAIL]') else 'muted') }}">{{ reason }}</li>{% endfor %}
+        </ul>
+        {% if technique.manifest %}
+        <table>
+          <tr><th>Manifest evidence</th><th>Strength</th><th>State</th><th>Detail</th></tr>
+          {% for item in technique.manifest %}
+          <tr><td>{{ item.kind }}</td><td>{{ item.strength }}</td><td>{{ "yes" if item.satisfied else "no" }}</td><td class="muted">{{ item.detail }}</td></tr>
+          {% endfor %}
+        </table>
+        {% endif %}
+        {% if technique.hits %}
+        <table>
+          <tr><th>API</th><th>Class &rarr; method</th><th>Match</th><th>Origin</th><th>Location</th></tr>
+          {% for hit in technique.hits[:60] %}
+          <tr>
+            <td class="mono">{{ hit.api_id }}</td>
+            <td class="mono">{{ hit.calling_class }}<br><span class="muted">{{ hit.location.method }}{{ hit.location.descriptor }}</span></td>
+            <td>{{ hit.match_type }}<br><span class="muted">{{ hit.matched_via }}</span></td>
+            <td>{{ hit.origin }}</td>
+            <td><a href="viewer/{{ hit.location.smali_file }}.html#L{{ hit.location.line }}">{{ hit.location.dex }}:{{ hit.location.line }}</a></td>
+          </tr>
+          {% endfor %}
+        </table>
+        {% endif %}
+        {% if technique.indicator_hits %}
+        <table>
+          <tr><th>Indicator</th><th>Value</th><th>Strength</th><th>Location</th></tr>
+          {% for hit in technique.indicator_hits[:40] %}
+          <tr><td class="mono">{{ hit.set_id or "technique" }}</td><td>{{ hit.value }}</td><td>{{ hit.strength }}</td><td class="mono muted">{{ hit.location.smali_file }}:{{ hit.location.line }}</td></tr>
+          {% endfor %}
+        </table>
+        {% endif %}
+      </div>
+    </details>
+    {% endfor %}
+  </div>
+</details>
+{% endfor %}
+
+<h2>Limitations</h2>
+<ul class="issues">
+  {% for limitation in report.limitations %}<li><strong>{{ limitation.kind }}</strong>{% if limitation.count %} ({{ limitation.count }}){% endif %} &mdash; <span class="muted">{{ limitation.message }}</span></li>{% endfor %}
+</ul>
+
+<h2>Registry issues</h2>
+<ul class="issues">
+  {% for issue in report.registry_issues %}
+  <li><code>{{ issue.severity }}</code> <strong>{{ issue.code }}</strong> &mdash; <span class="muted">{{ issue.message }}</span></li>
+  {% endfor %}
+</ul>
+
+<h2>Extraction findings</h2>
+<ul class="issues">
+  {% for finding in report.extraction.findings %}
+  <li><code>{{ finding.code }}</code> <span class="muted">{{ finding.message }}</span></li>
+  {% else %}
+  <li class="muted">No extraction findings.</li>
+  {% endfor %}
+</ul>
+
+<p class="muted">Hit links open {{ viewer_note }}, a static HTML copy of the smali line. Raw files live under <code>disasm/</code>.</p>
+</div>
+</body>
+</html>
