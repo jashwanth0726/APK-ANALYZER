@@ -339,6 +339,50 @@ def decode_axml(data: bytes) -> bytes | None:
     return None
 
 
+def resolve_resource_path(arsc_data: bytes | None, resource_id: int) -> str | None:
+    """Map a numeric ``@7F...`` resource ID to its file path via resources.arsc.
+
+    Returns a path such as ``res/xml/serviceconfig.xml`` when the resource table
+    resolves the ID to a string value; otherwise ``None`` so the caller can fall
+    back to scanning ``res/xml``.  Never raises: a malformed table is only a
+    failed resolution.
+    """
+    if not arsc_data:
+        return None
+    try:
+        from androguard.core.apk import ARSCParser  # type: ignore
+    except Exception:  # pragma: no cover - depends on environment
+        return None
+    try:
+        parser = ARSCParser(arsc_data)
+    except Exception as exc:  # pragma: no cover - malformed table
+        log.debug("resources.arsc parse failed: %s", exc)
+        return None
+    candidates: list[str] = []
+    try:
+        for _config, value in parser.get_resolved_res_configs(resource_id):
+            if isinstance(value, str):
+                candidates.append(value)
+    except Exception as exc:  # pragma: no cover - defensive
+        log.debug("resource %#x resolution failed: %s", resource_id, exc)
+    if not candidates:
+        try:
+            name = parser.get_resource_xml_name(resource_id)
+            if isinstance(name, str):
+                candidates.append(name)
+        except Exception:  # pragma: no cover
+            pass
+    for value in candidates:
+        cleaned = value.strip()
+        if cleaned.startswith("@"):
+            # ``@xml/serviceconfig`` style names are not paths; let the caller
+            # resolve them against the decoded res/xml entries.
+            continue
+        if ".xml" in cleaned.lower() or cleaned.startswith("res/"):
+            return cleaned.lstrip("/")
+    return None
+
+
 def parse_dex(data: bytes, name: str) -> DexFile:
     return DexFile(data, name)
 

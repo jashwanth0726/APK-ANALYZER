@@ -107,3 +107,35 @@ def test_clause_ids_may_reference_registry_wide_api(registries):
     clause = technique.evidence_rule["any_of"][1]
     assert index.clause_ids("F10_T01", clause) == ["API000201"]
     assert index.tier_of("F10_T01", "API000201") is None
+
+
+def test_manifest_signal_overlay_validates_cleanly(registries):
+    assert len(registries.manifest_signals) == 10
+    issues = validate(registries, FeatureIndex(registries))
+    signal_issues = [
+        issue
+        for issue in issues
+        if issue.code.startswith("unknown_manifest_signal")
+        or issue.code.startswith("duplicate_manifest_signal")
+        or issue.code == "manifest_signal_missing_id"
+    ]
+    assert signal_issues == []
+
+
+def test_unknown_manifest_signal_match_key_fails_loudly(registries):
+    import copy
+
+    from apkscan.registry.validator import validate
+
+    regs = copy.copy(registries)
+    regs.manifest_signals = list(registries.manifest_signals) + [
+        {"signal_id": "SIG_BROKEN", "name": "broken", "match": {"bogus_key": True}}
+    ]
+    issues = validate(regs, FeatureIndex(regs))
+    errors = [
+        issue
+        for issue in issues
+        if issue.code == "unknown_manifest_signal_match_key" and issue.severity == "error"
+    ]
+    assert errors
+    assert "bogus_key" in errors[0].message

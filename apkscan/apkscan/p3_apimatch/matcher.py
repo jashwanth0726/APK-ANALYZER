@@ -11,6 +11,7 @@ from collections import defaultdict
 from typing import Iterable, Iterator
 
 from ..androguard_compat import ResolvedInstruction
+from ..config import LOADER_API_MIN_DISTINCT, LOADER_API_SIGNATURES
 from ..logging_util import get_logger
 from ..models import ApiHit, Location
 from ..registry.api_index import ApiIndex
@@ -82,6 +83,12 @@ def _package_prefix(package: str | None) -> str | None:
     if not package:
         return None
     return f"L{package.replace('.', '/')}/"
+
+
+def _class_package(descriptor: str) -> str:
+    """The package directory of a descriptor (``Lx/y/Z;`` -> ``Lx/y/``)."""
+    index = descriptor.rfind("/")
+    return descriptor[: index + 1] if index >= 0 else descriptor
 
 
 def _well_formed(descriptor: str) -> bool:
@@ -157,6 +164,8 @@ class Matcher:
         self.hierarchy = hierarchy
         self.origins = origins
         self.framework_classes = set(registries.framework_ancestors)
+        # Calling class -> distinct loader/unpacker API signatures it invokes.
+        self.loader_calls: dict[str, set[str]] = defaultdict(set)
 
     # -- signature checks -------------------------------------------------
     @staticmethod
@@ -178,11 +187,32 @@ class Matcher:
             if candidate
         )
 
+    def note_loader_invocation(self, insn: ResolvedInstruction, caller: str) -> None:
+        """Record direct loader/unpacker API use by the calling class."""
+        descriptor = insn.class_descriptor
+        if not descriptor:
+            return
+        for class_descriptor, member in LOADER_API_SIGNATURES:
+            if descriptor != class_descriptor:
+                continue
+            if member != "*" and insn.member_name != member:
+                continue
+            self.loader_calls[caller].add(f"{class_descriptor}->{insn.member_name or member}")
+
+    def loader_context_packages(self) -> set[str]:
+        """Packages whose classes invoke at least two distinct loader APIs."""
+        return {
+            _class_package(caller)
+            for caller, calls in self.loader_calls.items()
+            if len(calls) >= LOADER_API_MIN_DISTINCT
+        }
+
     def match_instruction(
         self, insn: ResolvedInstruction, caller: str, location: Location
     ) -> list[ApiHit]:
         hits: list[ApiHit] = []
         seen: set[tuple[str, str]] = set()
+        self.note_loader_invocation(insn, caller)
         name = insn.name
         kind = insn.kind
         if kind is None:

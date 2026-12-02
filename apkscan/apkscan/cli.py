@@ -13,15 +13,22 @@ from .p1_extract.extract import (
     ScanError,
     extract_apk,
     load_dex_only,
+    load_extra_dex,
     write_extraction_report,
 )
 from .p2_disasm.disasm import Disassembly
 from .p4_mapping.mapping import map_hits
+from .p5_manifest.consistency import (
+    completeness,
+    compute_consistency,
+    declared_unverified,
+)
 from .p5_manifest.manifest import (
     component_package_prefixes,
     parse_manifest,
     read_package,
 )
+from .p5_manifest.signals import evaluate_signals
 from .p6_indicators.indicators import evaluate_indicators
 from .p7_args.args import analyze_arguments
 from .p8_primitives.primitives import evaluate_primitives
@@ -101,6 +108,18 @@ def _pipelines(
         extracted.sample.target_sdk = manifest.target_sdk or None
         write_extraction_report(extracted, outdir)
 
+    # CHANGE 4/5/6: manifest-versus-DEX consistency, completeness and overlay
+    # signals.  None of these changes a technique status.
+    consistency = compute_consistency(manifest, disasm.class_names)
+    verdict, verdict_reasons = completeness(
+        consistency, extracted.findings, analyst_supplied=bool(extracted.extra_dex)
+    )
+    signals = evaluate_signals(registries.manifest_signals, manifest)
+    click.echo(
+        f"  consistency: {len(consistency.present)}/{len(consistency.declared)} declared "
+        f"classes present, analysis completeness={verdict}, {len(signals)} manifest signal(s)"
+    )
+
     click.echo("phase 6: string indicators")
     origins = OriginClassifier(registries, package, origin_prefixes)
     indicators = evaluate_indicators(
@@ -163,6 +182,11 @@ def _pipelines(
         issues,
         registries,
         config,
+        consistency=consistency,
+        manifest_signals=signals,
+        analysis_completeness=verdict,
+        completeness_reasons=verdict_reasons,
+        declared_unverified=declared_unverified(techniques, manifest),
     )
     write_reports(outdir, report, disasm, config, json_only=json_only)
     click.echo(f"report: {outdir / 'report.json'}")
@@ -195,9 +219,15 @@ def main(verbose: bool) -> None:
     show_default=True,
     help="Disassembly index granularity: full, or only instructions with hits.",
 )
+@click.option(
+    "--extra-dex",
+    multiple=True,
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    help="Add an analyst-supplied unpacked DEX to the analysis (repeatable).",
+)
 @click.option("--registry-dir", type=click.Path(path_type=Path), default=None)
 @click.option("--verbose", is_flag=True, help="Debug logging.")
-def analyze(apk, outdir, no_manifest, max_class_errors, json_only, full_report, index_mode, registry_dir, verbose):
+def analyze(apk, outdir, no_manifest, max_class_errors, json_only, full_report, index_mode, registry_dir, extra_dex, verbose):
     """Analyze an APK and write per-sample output under OUTDIR/<sha256>/."""
     configure(verbose)
     config = Config.from_cli(
@@ -214,6 +244,7 @@ def analyze(apk, outdir, no_manifest, max_class_errors, json_only, full_report, 
         directory = outdir / sha256
         directory.mkdir(parents=True, exist_ok=True)
         extracted = extract_apk(apk, directory, config)
+        load_extra_dex(list(extra_dex), extracted, directory, config)
         raise SystemExit(_pipelines(extracted, directory, config, find_registry_dir(registry_dir), json_only) or 0)
     except ScanError as exc:
         click.echo(f"apkscan: error: {exc}", err=True)

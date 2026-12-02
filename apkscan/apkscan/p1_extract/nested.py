@@ -1,0 +1,340 @@
+"""Bounded inspection of packed payloads found inside an APK.
+
+The analyzer never executes or decrypts anything.  This module peels nested
+ZIP/APK containers and zlib streams (including stored-block and truncated
+streams) only far enough to recognise a DEX payload, an ELF file or an opaque
+high-entropy blob.  All limits come from :class:`~apkscan.config.Config`.
+"""
+from __future__ import annotations
+
+import hashlib
+import io
+import re
+import zipfile
+import zlib
+from dataclasses import dataclass, field
+from typing import Any
+
+from ..config import Config
+from ..logging_util import get_logger
+from ..models import ExtractionFinding
+from .extract import entropy, validate_dex
+
+log = get_logger(__name__)
+
+_DEX_NAME = re.compile(r"^classes(\d*)\.dex$", re.IGNORECASE)
+_ZIP_MAGIC = (b"PK\x03\x04", b"PK\x05\x06")
+_ZLIB_HEADERS = (b"\x78\x01", b"\x78\x5e", b"\x78\x9c", b"\x78\xda")
+_ENCRYPTED_ENTROPY = 7.9
+
+
+@dataclass
+class NestedDex:
+    """A valid DEX found inside a nested container."""
+
+    name: str
+    data: bytes
+    source: str
+
+
+@dataclass
+class NestedBudget:
+    remaining_bytes: int
+    remaining_entries: int
+
+
+@dataclass
+class NestedReport:
+    dexes: list[NestedDex] = field(default_factory=list)
+    findings: list[ExtractionFinding] = field(default_factory=list)
+    entries: list[dict[str, Any]] = field(default_factory=list)
+
+    def finding(
+        self, code: str, message: str, path: str = "", severity: str = "info", **detail: Any
+    ) -> None:
+        self.findings.append(
+            ExtractionFinding(
+                code=code, message=message, path=path, severity=severity, detail=detail
+            )
+        )
+
+
+def is_zip(data: bytes) -> bool:
+    return data.startswith(_ZIP_MAGIC)
+
+
+def is_zlib(data: bytes) -> bool:
+    return len(data) >= 2 and data[:2] in _ZLIB_HEADERS
+
+
+def looks_packed(data: bytes) -> bool:
+    """True when a payload is worth inspecting recursively."""
+    return (
+        is_zip(data)
+        or is_zlib(data)
+        or data[:4] == b"dex\n"
+        or data.startswith(b"\x7fELF")
+    )
+
+
+def _kind(data: bytes) -> str:
+    if is_zip(data):
+        return "zip"
+    if is_zlib(data):
+        return "zlib"
+    if data[:4] == b"dex\n":
+        return "dex"
+    if data.startswith(b"\x7fELF"):
+        return "elf"
+    return "unknown"
+
+
+def _read_zip_entry(zf: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
+    if info.flag_bits & 0x1:
+        info.flag_bits &= ~0x1
+    with zf.open(info) as handle:
+        return handle.read()
+
+
+def _decompress_zlib(data: bytes, limit: int) -> tuple[bytes, bool]:
+    """Decompress a zlib stream; tolerate stored blocks and truncation."""
+    try:
+        decompressor = zlib.decompressobj()
+        out = decompressor.decompress(data, limit)
+        out += decompressor.flush()
+        return out, decompressor.eof
+    except zlib.error as exc:
+        log.debug("zlib payload failed: %s", exc)
+        return b"", False
+
+
+def inspect_payload(
+    path: str,
+    data: bytes,
+    config: Config,
+    depth: int = 0,
+    budget: NestedBudget | None = None,
+    report: NestedReport | None = None,
+) -> NestedReport:
+    """Inspect one payload recursively, appending to ``report``."""
+    report = report if report is not None else NestedReport()
+    budget = budget if budget is not None else NestedBudget(
+        remaining_bytes=config.nested_max_unpacked_bytes,
+        remaining_entries=config.nested_max_entries,
+    )
+    if depth > config.nested_max_depth:
+        report.finding(
+            "nested_depth_exceeded",
+            f"{path}: nesting deeper than {config.nested_max_depth} levels was not inspected",
+            path=path,
+            severity="medium",
+            depth=depth,
+        )
+        return report
+
+    if is_zip(data):
+        _inspect_zip(path, data, config, depth, budget, report)
+    elif is_zlib(data):
+        _inspect_zlib(path, data, config, depth, budget, report)
+    elif data[:4] == b"dex\n":
+        _inspect_dex_candidate(path, path, data, report)
+    else:
+        report.entries.append(
+            {
+                "path": path,
+                "kind": _kind(data),
+                "size": len(data),
+                "entropy": round(entropy(data[:65536]), 2),
+            }
+        )
+    return report
+
+
+def _inspect_zip(
+    path: str,
+    data: bytes,
+    config: Config,
+    depth: int,
+    budget: NestedBudget,
+    report: NestedReport,
+) -> None:
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(data))
+    except (zipfile.BadZipFile, OSError) as exc:
+        report.finding(
+            "nested_extraction_failed",
+            f"{path}: nested ZIP could not be opened: {exc}",
+            path=path,
+            severity="medium",
+        )
+        return
+    with archive:
+        try:
+            infos = archive.infolist()
+        except (zipfile.BadZipFile, OSError) as exc:
+            report.finding(
+                "nested_extraction_failed",
+                f"{path}: nested ZIP directory failed: {exc}",
+                path=path,
+                severity="medium",
+            )
+            return
+        for info in infos:
+            name = info.filename.replace("\\", "/")
+            if info.is_dir() or not name:
+                continue
+            if budget.remaining_entries <= 0:
+                report.finding(
+                    "nested_entry_limit",
+                    f"{path}: nested entry limit ({config.nested_max_entries}) reached",
+                    path=path,
+                    severity="medium",
+                )
+                return
+            budget.remaining_entries -= 1
+            inner_path = f"{path}!{name}"
+            ratio = info.file_size / max(info.compress_size, 1)
+            if ratio > config.nested_max_compression_ratio:
+                report.finding(
+                    "nested_compression_ratio_exceeded",
+                    f"{inner_path}: {ratio:.0f}x compression ratio, skipped",
+                    path=inner_path,
+                    severity="medium",
+                    ratio=round(ratio, 2),
+                )
+                continue
+            if info.file_size > budget.remaining_bytes:
+                report.finding(
+                    "nested_size_limit",
+                    f"{inner_path}: nested payload exceeds the remaining unpacked-byte budget",
+                    path=inner_path,
+                    severity="medium",
+                )
+                continue
+            try:
+                inner = _read_zip_entry(archive, info)
+            except (RuntimeError, zlib.error, zipfile.BadZipFile, OSError) as exc:
+                report.finding(
+                    "nested_extraction_failed",
+                    f"{inner_path}: could not read nested entry: {exc}",
+                    path=inner_path,
+                    severity="medium",
+                )
+                continue
+            budget.remaining_bytes -= len(inner)
+            _inspect_inner(inner_path, name, inner, config, depth, budget, report)
+
+
+def _inspect_zlib(
+    path: str,
+    data: bytes,
+    config: Config,
+    depth: int,
+    budget: NestedBudget,
+    report: NestedReport,
+) -> None:
+    limit = min(config.max_uncompressed_bytes, budget.remaining_bytes)
+    payload, complete = _decompress_zlib(data, limit)
+    if not payload:
+        report.finding(
+            "nested_decompress_failed",
+            f"{path}: zlib stream could not be decompressed",
+            path=path,
+            severity="low",
+        )
+        return
+    if not complete:
+        report.finding(
+            "nested_truncated_stream",
+            f"{path}: zlib stream ended before its check value; inspected the partial output",
+            path=path,
+            severity="low",
+            decompressed=len(payload),
+        )
+    budget.remaining_bytes -= len(payload)
+    _inspect_inner(f"{path}#inflated", path.rsplit("!", 1)[-1], payload, config, depth, budget, report)
+
+
+def _inspect_inner(
+    inner_path: str,
+    name: str,
+    data: bytes,
+    config: Config,
+    depth: int,
+    budget: NestedBudget,
+    report: NestedReport,
+) -> None:
+    report.entries.append(
+        {
+            "path": inner_path,
+            "kind": _kind(data),
+            "size": len(data),
+            "entropy": round(entropy(data[:65536]), 2),
+        }
+    )
+    is_dex_name = bool(name and _DEX_NAME.match(name))
+    if data[:4] == b"dex\n":
+        if validate_dex(data)[0]:
+            _inspect_dex_candidate(name or inner_path, inner_path, data, report)
+            return
+        if is_dex_name:
+            _encrypted_payload(inner_path, data, report)
+        return
+    if is_dex_name:
+        score = entropy(data[:65536])
+        if score > _ENCRYPTED_ENTROPY:
+            _encrypted_payload(inner_path, data, report, score)
+            return
+    if looks_packed(data) and depth < config.nested_max_depth:
+        inspect_payload(inner_path, data, config, depth + 1, budget, report)
+    elif depth >= config.nested_max_depth and looks_packed(data):
+        report.finding(
+            "nested_depth_exceeded",
+            f"{inner_path}: nesting deeper than {config.nested_max_depth} levels was not inspected",
+            path=inner_path,
+            severity="medium",
+            depth=depth + 1,
+        )
+
+
+def _encrypted_payload(
+    path: str, data: bytes, report: NestedReport, score: float | None = None
+) -> None:
+    entropy_value = entropy(data[:65536]) if score is None else score
+    report.finding(
+        "encrypted_payload",
+        (
+            f"{path}: named like a DEX but invalid, entropy {entropy_value:.2f} "
+            "bits/byte; the payload is encrypted or packed (not decrypted by this tool)"
+        ),
+        path=path,
+        severity="high",
+        size=len(data),
+        entropy=round(entropy_value, 2),
+        first_16_bytes=data[:16].hex(),
+        reason="invalid dex name with high entropy",
+    )
+
+
+def _inspect_dex_candidate(name: str, path: str, data: bytes, report: NestedReport) -> None:
+    valid, reason = validate_dex(data)
+    if not valid:
+        report.finding(
+            "nested_invalid_dex",
+            f"{path}: DEX-like payload is not a valid DEX ({reason})",
+            path=path,
+            severity="medium",
+            reason=reason,
+        )
+        return
+    report.dexes.append(
+        NestedDex(
+            name=name,
+            data=data,
+            source=f"nested:{path}",
+        )
+    )
+
+
+def nested_sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()

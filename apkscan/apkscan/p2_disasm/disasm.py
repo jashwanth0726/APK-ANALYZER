@@ -16,6 +16,7 @@ from ..androguard_compat import ClassInfo, DexFile, MethodInfo, parse_dex
 from ..config import Config
 from ..logging_util import get_logger
 from ..models import ApiHit, Location
+from ..p1_extract.extract import DexInput
 from ..p3_apimatch.matcher import Hierarchy, Matcher, OriginClassifier
 from ..registry.api_index import ApiIndex
 from ..registry.loader import Registries
@@ -74,6 +75,8 @@ class DisasmResult:
     hits: int = 0
     strings: int = 0
     error_limit_reached: bool = False
+    all_hits: list[ApiHit] = field(default_factory=list)
+    class_names: set[str] = field(default_factory=set)
 
 
 class Disassembly:
@@ -93,7 +96,7 @@ class Disassembly:
 
     def run(
         self,
-        dex_files: list[tuple[str, bytes]],
+        dex_files: list[DexInput],
         package: str | None,
         component_prefixes: list[str] | None = None,
     ) -> DisasmResult:
@@ -104,24 +107,33 @@ class Disassembly:
             strings_path=self.outdir / "strings.jsonl",
             hierarchy=Hierarchy(),
         )
-        parsed: list[tuple[str, DexFile]] = []
-        for name, data in dex_files:
+        parsed: list[tuple[DexInput, DexFile]] = []
+        for dex_input in dex_files:
             try:
-                parsed.append((name, parse_dex(data, name)))
+                parsed.append((dex_input, parse_dex(dex_input.data, dex_input.name)))
             except Exception as exc:
                 result.errors.append(
-                    {"stage": "dex_parse", "dex": name, "error": f"{type(exc).__name__}: {exc}"}
+                    {
+                        "stage": "dex_parse",
+                        "dex": dex_input.name,
+                        "error": f"{type(exc).__name__}: {exc}",
+                    }
                 )
-                log.warning("cannot parse %s: %s", name, exc)
+                log.warning("cannot parse %s: %s", dex_input.name, exc)
 
         # Global hierarchy before matching: a subclass may live in a later DEX.
-        for name, dex in parsed:
+        for _dex_input, dex in parsed:
             try:
                 for klass in dex.classes():
                     result.hierarchy.add(klass.name, klass.superclass, klass.interfaces)
+                    result.class_names.add(klass.name)
             except Exception as exc:
                 result.errors.append(
-                    {"stage": "hierarchy", "dex": name, "error": f"{type(exc).__name__}: {exc}"}
+                    {
+                        "stage": "hierarchy",
+                        "dex": dex.name,
+                        "error": f"{type(exc).__name__}: {exc}",
+                    }
                 )
 
         matcher = Matcher(
@@ -136,29 +148,38 @@ class Disassembly:
             result.hits_path.open("w", encoding="utf-8", newline="\n") as hits_fh,
             result.strings_path.open("w", encoding="utf-8", newline="\n") as strings_fh,
         ):
-            for dex_name, dex in parsed:
-                log.info("disassembling %s", dex_name)
+            for dex_input, dex in parsed:
+                log.info("disassembling %s (%s)", dex_input.name, dex_input.source)
                 try:
                     self._process_dex(
-                        dex_name, dex, matcher, result, index_fh, hits_fh, strings_fh
+                        dex_input, dex, matcher, result, index_fh, strings_fh
                     )
                 except Exception as exc:
                     result.errors.append(
                         {
                             "stage": "dex",
-                            "dex": dex_name,
+                            "dex": dex_input.name,
                             "error": f"{type(exc).__name__}: {exc}",
                         }
                     )
-                    log.error("dex %s failed: %s", dex_name, exc)
+                    log.error("dex %s failed: %s", dex_input.name, exc)
                 log.info(
                     "%s: %d classes, %d methods, %d instructions, %d hits",
-                    dex_name,
+                    dex_input.name,
                     result.classes,
                     result.methods,
                     result.instructions,
                     result.hits,
                 )
+
+            # Loader context is package-wide and may span DEX files, so hits are
+            # buffered until every class has been seen (CHANGE 7).
+            loader_packages = matcher.loader_context_packages()
+            for hit in result.all_hits:
+                hit.loader_context = any(
+                    hit.calling_class.startswith(prefix) for prefix in loader_packages
+                )
+                self._write_hit(hit, result, hits_fh)
 
         result.stats = {
             "classes": result.classes,
@@ -174,21 +195,22 @@ class Disassembly:
 
     def _process_dex(
         self,
-        dex_name: str,
+        dex_input: DexInput,
         dex: DexFile,
         matcher: Matcher,
         result: DisasmResult,
         index_fh: Any,
-        hits_fh: Any,
         strings_fh: Any,
     ) -> None:
+        dex_name = dex_input.name
+        source = dex_input.source
         for klass in dex.classes():
             if result.errors and len(result.errors) > self.config.max_class_errors:
                 result.error_limit_reached = True
                 return
             try:
                 self._process_class(
-                    dex_name, klass, matcher, result, index_fh, hits_fh, strings_fh
+                    dex_name, source, klass, matcher, result, index_fh, strings_fh
                 )
             except Exception as exc:
                 result.errors.append(
@@ -204,11 +226,11 @@ class Disassembly:
     def _process_class(
         self,
         dex_name: str,
+        source: str,
         klass: ClassInfo,
         matcher: Matcher,
         result: DisasmResult,
         index_fh: Any,
-        hits_fh: Any,
         strings_fh: Any,
     ) -> None:
         owner = klass.name
@@ -217,6 +239,7 @@ class Disassembly:
         class_hits: list[ApiHit] = []
         try:
             buffer.emit(f"# dex: {dex_name}")
+            buffer.emit(f"# source: {source}")
             access = klass.access_flags
             buffer.emit(f".class {access} {owner}".replace("  ", " ").rstrip())
             super_line = 0
@@ -239,8 +262,8 @@ class Disassembly:
 
             for method in klass.methods():
                 self._process_method(
-                    dex_name, owner, rel, method, buffer, matcher, result, index_fh,
-                    class_hits, strings_fh,
+                    dex_name, source, owner, rel, method, buffer, matcher, result,
+                    index_fh, class_hits, strings_fh,
                 )
 
             # Class-reference evidence from the .super / .implements headers.
@@ -260,13 +283,13 @@ class Disassembly:
             path = self.disasm_dir / rel
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(buffer.text(), encoding="utf-8", newline="\n")
-            for hit in class_hits:
-                self._write_hit(hit, result, hits_fh)
+            result.all_hits.extend(class_hits)
         result.classes += 1
 
     def _process_method(
         self,
         dex_name: str,
+        source: str,
         owner: str,
         rel: str,
         method: MethodInfo,
@@ -298,6 +321,7 @@ class Disassembly:
                 "smali_file": rel,
                 "line": header,
                 "opcode": ".method",
+                "source": source,
             },
         )
         method_location = Location(
@@ -308,6 +332,7 @@ class Disassembly:
             offset=0,
             smali_file=rel,
             line=header,
+            source=source,
         )
         class_hits.extend(
             matcher.match_callback(owner, name, method_location, f".method {name}")
@@ -329,6 +354,7 @@ class Disassembly:
                     absolute_offset=insn.absolute_offset,
                     smali_file=rel,
                     line=line,
+                    source=source,
                 )
                 hits = matcher.match_instruction(insn, owner, location)
                 string_hit = False
@@ -349,7 +375,7 @@ class Disassembly:
                                     "smali_file": rel,
                                     "line": line,
                                     "value": value,
-                                    "source": "dex",
+                                    "source": source,
                                 },
                                 sort_keys=True,
                                 ensure_ascii=True,
@@ -368,6 +394,7 @@ class Disassembly:
                             "smali_file": rel,
                             "line": line,
                             "opcode": insn.name,
+                            "source": source,
                         },
                     )
                 class_hits.extend(hits)

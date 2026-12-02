@@ -44,6 +44,7 @@ class ApiHit(BaseModel):
     location: Location
     origin: Origin
     origin_confidence: OriginConfidence = "low"
+    loader_context: bool = False
     calling_class: str
     matched_via: MatchVia = "direct"
     match_type: str = ""
@@ -93,6 +94,7 @@ class TechniqueResult(BaseModel):
     primitive: str | None = None
     arg_gate_unresolved: bool = False
     corroborated: bool = False
+    loader_context_capped: bool = False
     suppressed_by: list[str] = Field(default_factory=list)
 
 
@@ -172,6 +174,11 @@ class Report(BaseModel):
     generated_at: str = ""
     registry: dict[str, Any] = Field(default_factory=dict)
     sample: SampleInfo = Field(default_factory=SampleInfo)
+    analysis_completeness: Literal["complete", "partial", "incomplete"] = "complete"
+    analysis_completeness_reasons: list[str] = Field(default_factory=list)
+    consistency: dict[str, Any] = Field(default_factory=dict)
+    declared_unverified: list[dict[str, Any]] = Field(default_factory=list)
+    manifest_signals: list[dict[str, Any]] = Field(default_factory=list)
     extraction: dict[str, Any] = Field(default_factory=dict)
     manifest: dict[str, Any] = Field(default_factory=dict)
     features: list[FeatureResult] = Field(default_factory=list)

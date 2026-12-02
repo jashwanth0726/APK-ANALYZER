@@ -42,6 +42,7 @@ apkscan analyze sample.apk -o out/
 apkscan analyze sample.apk -o out/ --no-manifest --max-class-errors 10
 apkscan analyze sample.apk -o out/ --json-only --full
 apkscan analyze sample.apk -o out/ --index-mode full
+apkscan analyze sample.apk -o out/ --extra-dex unpacked/classes.dex
 apkscan analyze-dex classes.dex -o out/ --json-only
 ```
 
@@ -55,7 +56,8 @@ Per-sample output is written to `<outdir>/<sha256>/`.
 | `--json-only` | Skip `report.html` and the smali viewer. |
 | `--full` | Report every technique; the default scope is `matched_technique_only`. |
 | `--index-mode {hits-only,full}` | `hits-only` (default) indexes method headers plus only the instructions that produced an API or string hit; `full` indexes every instruction. |
-| `--registry-dir` | Directory holding the two registry JSON files. |
+| `--extra-dex PATH` | Add an analyst-supplied unpacked DEX (repeatable). It must be a valid DEX (magic and header checksum); its sha256 is reported and it participates in the consistency verdict. |
+| `--registry-dir` | Directory holding the registry JSON files (`api_registry_*.json`, `feature_registry_*.json`, optional `manifest_signals.json`). |
 | `--verbose` | Debug logging. |
 
 `api_matches.jsonl` records each hit's `origin` (`app`/`library`/`unknown`) and
@@ -66,6 +68,73 @@ counts it in `stats.low_confidence_app_hits`.
 
 `analyze-dex` accepts a single `classes.dex`; there is no manifest, so every
 manifest-dependent technique is reported `not_evaluated`.
+
+### Packed samples, completeness and provenance
+
+Phase 1 inspects files under `assets/`, `res/raw/` and `lib/` recursively to a
+bounded depth (`nested_max_depth`, default 3) when their magic is ZIP/JAR/APK,
+DEX or a zlib stream. Limits for unpacked bytes, entry count and compression
+ratio live in `config.py` and stop zip bombs cleanly. Nothing is decrypted and
+nothing is executed. Every DEX carries a `source`:
+
+* `dex` for an archive `classes*.dex`;
+* `nested:<outer path>!<inner path>` for a DEX found inside a payload;
+* `analyst-supplied:<file name>` for `--extra-dex`.
+
+The source appears on each hit (`location.source`), in `strings.jsonl`, in the
+disassembly index and in the smali header, so the report can show where code
+came from.
+
+Unpacking encrypted or protected payloads happens **outside** the tool (for
+example in an isolated sandbox). `apkscan` never executes, decrypts or
+installs anything; `--extra-dex` only adds a DEX the analyst already recovered.
+
+`report.json` gains three top-level keys:
+
+* `analysis_completeness` (`complete` / `partial` / `incomplete`) with
+  `analysis_completeness_reasons`. Declared components are compared with every
+  analyzed DEX (including nested and analyst-supplied ones): `>= 90 %` present
+  is complete, `>= 30 %` partial, below that incomplete; an `encrypted_payload`
+  finding also makes it incomplete unless the analyst supplied the unpacked DEX.
+* `consistency` with `declared`, `present`, `missing` and `present_ratio`.
+* `declared_unverified`: techniques whose required manifest evidence is
+  satisfied but whose code was not found (grouped by feature in the HTML).
+
+The HTML report opens with a banner when completeness is not `complete`, then
+shows `declared_unverified` and the manifest-signal overlay before the normal
+feature sections.
+
+### Manifest-signal overlay format
+
+`registries/manifest_signals.json` is independent of the technique registry and
+never changes a status. Each signal is:
+
+```json
+{
+  "signal_id": "SIG_USAGE_STATS",
+  "name": "Usage-access permission",
+  "severity": "medium",
+  "mitre": ["T1430"],
+  "description": "...",
+  "match": {"permissions_any_of": ["android.permission.PACKAGE_USAGE_STATS"]}
+}
+```
+
+`match` keys (all in one object are ANDed; `any_of` is an OR list of match
+objects):
+
+| Key | Meaning |
+| --- | --- |
+| `permissions_any_of` | At least one listed permission is held. |
+| `component_action` | `component_types` (`activity`/`service`/`receiver`/`provider`), `actions_any_of`, `exported` (bool), and `foreign_action_prefix` (an action from a package that is not the app's, `android.*` or `com.google.*`). |
+| `service_attr` | `foreground_service_type_any_of` on a service (for example `mediaProjection`). |
+| `meta` | A component `meta-data` `name`/`value` pair. |
+| `application_attr` | An application attribute such as `usesCleartextTraffic`. |
+| `accessibility_config` | `any_of` config flags (`can_take_screenshot`, `can_perform_gestures`, ...). |
+| `launcher_absent` / `launcher_present` | Launcher activity condition. |
+
+Unknown keys are reported as `unknown_manifest_signal_match_key` errors in
+`registry_issues.json`; the signal is never silently ignored.
 
 ---
 
@@ -214,7 +283,7 @@ The suite builds its own network-free fixtures: a minimal DEX writer
 const strings, SMS calls, callbacks and `/range` invokes, then packs them into
 APKs. No malware is downloaded or executed.
 
-Result at the time of writing: **36 passed** (see the table below for what they
+Result at the time of writing: **88 passed** (see the table below for what they
 cover).
 
 | Area | Tests |
@@ -225,7 +294,13 @@ cover).
 | Disassembly | smali ↔ `api_matches.jsonl` line consistency, index consistency |
 | Arguments | `const`, `move` chains, `move-result`, `/range` registers |
 | Engine | every status value, arg-gate downgrade, F28/F44/F45 composites |
-| End to end | `F20_T01` and `F05_T02` detected; benign fixture yields no `detected`; DEX-only marks manifest techniques `not_evaluated` |
+| End to end | `F20_T01` and `F05_T02` detected; benign fixture yields no `detected` and is `complete`; DEX-only marks manifest techniques `not_evaluated` |
+| Manifest resources | numeric `@7F...` ID via ARSC, root-tag fallback, ambiguity, full accessibility config decoding |
+| Nested payloads | nested DEX extraction and provenance, encrypted `classes.dex`, stored-block zlib, truncation, zip bomb, depth/entry limits |
+| Consistency and signals | packed sample is `incomplete` with 34/34 missing components, all ten overlay signals fire, declared-but-unverified rows for SMS/contacts/accessibility |
+| Loader context | loader-only F08 evidence is capped; a storage permission keeps it `detected` |
+| `--extra-dex` | supplied payload completes the analysis, its sha256/source are reported, invalid input exits 2 |
+| Overlay validation | all ten signals validate; an unknown `match` key is an error in `registry_issues.json` |
 
 ---
 
@@ -239,8 +314,10 @@ cover).
 * Heavily obfuscated code, reflection, dynamic `DexClassLoader` loading and
   string encryption hide evidence; absence of a feature is not proof of
   absence of the capability.
-* Manifest `@xml/...` config resolution matches by resource file name; a
-  compiled-resource ID table is not decoded.
+* Manifest `@xml/...` references resolve by file name; numeric `@7F...` IDs use
+  Androguard's `resources.arsc` parser and otherwise fall back to scanning
+  `res/xml` for the expected root tag. Obfuscated attribute values outside the
+  resource table are still not decoded.
 * Cross-DEX behaviour is handled through one global hierarchy, but a call whose
   static receiver type is only an interface (`invoke-interface`) is matched
   against that interface and its app subclasses, not against all implementors.

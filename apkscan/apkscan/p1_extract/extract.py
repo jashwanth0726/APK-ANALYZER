@@ -2,7 +2,9 @@
 
 Nothing is executed.  Zip entries are read with size and ratio limits, a
 "fake" encryption flag is cleared in memory and its payload validated, and
-every failure is recorded instead of raised.
+every failure is recorded instead of raised.  Nested ZIP/zlib payloads under
+``assets/``, ``res/raw/`` and ``lib/`` are inspected to a bounded depth so a
+packed DEX can still be analyzed (never decrypted).
 """
 from __future__ import annotations
 
@@ -16,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from ..androguard_compat import decode_axml, dex_magic_ok
-from ..config import EXEMPT_MEDIA_FORMATS, Config
+from ..config import EXEMPT_MEDIA_FORMATS, FAKE_ENCRYPTION_RATIO, Config
 from ..logging_util import get_logger
 from ..models import ExtractionFinding, SampleInfo
 
@@ -26,7 +28,7 @@ _DEX_NAME = re.compile(r"^classes(\d*)\.dex$")
 _DEX_HEADER_SIZE = 0x70
 _ELF = b"\x7fELF"
 _ZIP_MAGICS = (b"PK\x03\x04", b"PK\x05\x06")
-_PAYLOAD_DIRS = ("assets/", "res/raw/")
+_PAYLOAD_DIRS = ("assets/", "res/raw/", "lib/")
 _PAYLOAD_EXT = {".so", ".dex", ".jar", ".apk", ".zip", ".bin", ".dat", ".img"}
 
 
@@ -35,17 +37,47 @@ class ScanError(RuntimeError):
 
 
 @dataclass
+class DexInput:
+    """One DEX handed to phase 2, with provenance for the report."""
+
+    name: str
+    data: bytes
+    source: str = "dex"
+    file_name: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.file_name:
+            self.file_name = _safe_dex_filename(self.name, self.source)
+
+
+def _safe_dex_filename(name: str, source: str) -> str:
+    if source == "dex" and _DEX_NAME.match(name):
+        return name
+    stem = Path(name.replace("!", "_")).name
+    stem = re.sub(r"[^A-Za-z0-9_.-]", "_", stem) or "payload.dex"
+    if not stem.lower().endswith(".dex"):
+        stem += ".dex"
+    digest = hashlib.sha1(f"{name}|{source}".encode("utf-8", "surrogatepass")).hexdigest()[:8]
+    return f"{stem[:-4]}_{digest}.dex"
+
+
+@dataclass
 class Extracted:
     sample: SampleInfo
-    dex_files: list[tuple[str, bytes]] = field(default_factory=list)
+    dex_files: list[DexInput] = field(default_factory=list)
     manifest_bytes: bytes | None = None
     manifest_xml: bytes | None = None
+    arsc_bytes: bytes | None = None
     xml_resources: dict[str, bytes] = field(default_factory=dict)
     assets: list[dict[str, Any]] = field(default_factory=list)
     text_assets: dict[str, bytes] = field(default_factory=dict)
     libraries: list[dict[str, Any]] = field(default_factory=list)
     findings: list[ExtractionFinding] = field(default_factory=list)
+    entry_encryption_flags: dict[str, bool] = field(default_factory=dict)
+    extra_dex: list[dict[str, Any]] = field(default_factory=list)
+    nested_entries: list[dict[str, Any]] = field(default_factory=list)
     entry_count: int = 0
+    flagged_entries: int = 0
     report: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -214,6 +246,11 @@ def extract_apk(apk_path: Path, outdir: Path, config: Config) -> Extracted:
     except (zipfile.BadZipFile, OSError) as exc:
         raise ScanError(f"cannot open archive: {exc}") from exc
 
+    # Imported lazily: nested.py needs validate_dex/entropy from this module.
+    from .nested import inspect_payload, looks_packed
+
+    archive_dex_names: list[str] = []
+    nested: list[tuple[str, bytes, str]] = []
     with zf:
         infos = zf.infolist()
         extracted.entry_count = len(infos)
@@ -224,6 +261,7 @@ def extract_apk(apk_path: Path, outdir: Path, config: Config) -> Extracted:
                 severity="medium",
             )
         seen: set[str] = set()
+        flagged_names: list[str] = []
         for info in infos:
             name = info.filename.replace("\\", "/")
             if name in seen:
@@ -236,6 +274,9 @@ def extract_apk(apk_path: Path, outdir: Path, config: Config) -> Extracted:
             seen.add(name)
             if info.is_dir():
                 continue
+            extracted.entry_encryption_flags[name] = bool(info.flag_bits & 0x1)
+            if info.flag_bits & 0x1:
+                flagged_names.append(name)
             if info.compress_size and info.file_size / max(info.compress_size, 1) > config.max_compression_ratio:
                 extracted.finding(
                     "compression_ratio_exceeded",
@@ -271,7 +312,8 @@ def extract_apk(apk_path: Path, outdir: Path, config: Config) -> Extracted:
                         path=name,
                         severity="low",
                     )
-                extracted.dex_files.append((name, data))
+                extracted.dex_files.append(DexInput(name=name, data=data))
+                archive_dex_names.append(name)
                 (dex_dir / name).write_bytes(data)
             elif name == "AndroidManifest.xml":
                 extracted.manifest_bytes = data
@@ -290,43 +332,79 @@ def extract_apk(apk_path: Path, outdir: Path, config: Config) -> Extracted:
                         path=name,
                         severity="high",
                     )
+            elif name == "resources.arsc":
+                extracted.arsc_bytes = data
             elif name.startswith("res/xml/") and name.lower().endswith(".xml"):
                 if len(data) <= config.max_asset_string_bytes:
                     decoded = decode_axml(data)
                     extracted.xml_resources[name] = decoded or data
-            elif name.startswith("lib/"):
-                extracted.libraries.append(
-                    {"path": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
-                )
             elif name.startswith(_PAYLOAD_DIRS) or name.startswith("assets/"):
-                hint, reason, severity = _payload_hint(name, data, config)
-                entry = {
-                    "path": name,
-                    "size": len(data),
-                    "sha256": hashlib.sha256(data).hexdigest(),
-                    "suspicious": hint,
-                    "reason": reason,
-                }
-                extracted.assets.append(entry)
-                if (
-                    config.scan_asset_strings
-                    and name.startswith("assets/")
-                    and len(data) <= config.max_asset_string_bytes
-                    and b"\x00" not in data[:2048]
-                ):
-                    extracted.text_assets[name] = data
-                if hint:
-                    extracted.finding(
-                        "possible_packed_payload",
-                        f"{name}: {reason}",
-                        path=name,
-                        severity=severity,
-                        size=len(data),
+                if name.startswith("lib/"):
+                    extracted.libraries.append(
+                        {"path": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
                     )
+                    self_inspect = True
+                else:
+                    self_inspect = False
+                    hint, reason, severity = _payload_hint(name, data, config)
+                    entry = {
+                        "path": name,
+                        "size": len(data),
+                        "sha256": hashlib.sha256(data).hexdigest(),
+                        "suspicious": hint,
+                        "reason": reason,
+                    }
+                    extracted.assets.append(entry)
+                    if (
+                        config.scan_asset_strings
+                        and name.startswith("assets/")
+                        and len(data) <= config.max_asset_string_bytes
+                        and b"\x00" not in data[:2048]
+                    ):
+                        extracted.text_assets[name] = data
+                    if hint:
+                        extracted.finding(
+                            "possible_packed_payload",
+                            f"{name}: {reason}",
+                            path=name,
+                            severity=severity,
+                            size=len(data),
+                        )
+                # CHANGE 3: peel nested ZIP/zlib payloads within limits.
+                if self_inspect or looks_packed(data):
+                    nested_report = inspect_payload(name, data, config)
+                    extracted.nested_entries.extend(nested_report.entries)
+                    for finding in nested_report.findings:
+                        extracted.findings.append(finding)
+                    for nested_dex in nested_report.dexes:
+                        nested.append((nested_dex.name, nested_dex.data, nested_dex.source))
 
-    extracted.dex_files.sort(key=lambda item: _dex_sort_key(item[0]))
+    for name, data, source in nested:
+        dex = DexInput(name=name, data=data, source=source)
+        extracted.dex_files.append(dex)
+        (dex_dir / dex.file_name).write_bytes(data)
+
+    if flagged_names and extracted.entry_count:
+        ratio = len(flagged_names) / extracted.entry_count
+        if ratio > FAKE_ENCRYPTION_RATIO:
+            extracted.flagged_entries = len(flagged_names)
+            extracted.finding(
+                "fake_encryption_flag_all_entries",
+                (
+                    f"{len(flagged_names)} of {extracted.entry_count} ZIP entries "
+                    f"({ratio:.1%}) set the encryption flag; Android ignores it and "
+                    "the payloads were read with the flag cleared in memory"
+                ),
+                severity="medium",
+                total_entries=extracted.entry_count,
+                flagged_entries=len(flagged_names),
+                flagged_ratio=round(ratio, 4),
+                dex_entries=archive_dex_names,
+            )
+
+    extracted.dex_files.sort(key=lambda item: _dex_sort_key(item.name))
     if not extracted.dex_files:
-        raise ScanError("archive contains no valid classes*.dex")
+        raise ScanError("archive contains no valid classes*.dex (nested inspection found none either)")
     if len(extracted.dex_files) > config.max_dex_files:
         extracted.finding(
             "dex_limit_exceeded",
@@ -337,23 +415,67 @@ def extract_apk(apk_path: Path, outdir: Path, config: Config) -> Extracted:
     if len(extracted.dex_files) > 1:
         extracted.finding(
             "multidex",
-            "multiple DEX files: " + ", ".join(name for name, _ in extracted.dex_files),
+            "multiple DEX files: " + ", ".join(dex.name for dex in extracted.dex_files),
         )
     write_extraction_report(extracted, outdir)
     return extracted
+
+
+def load_extra_dex(paths: list[Path], extracted: Extracted, outdir: Path, config: Config) -> None:
+    """Add analyst-supplied unpacked DEX files (CHANGE 8)."""
+    if not paths:
+        return
+    dex_dir = outdir / "dex"
+    dex_dir.mkdir(parents=True, exist_ok=True)
+    for path in paths:
+        if not path.is_file():
+            raise ScanError(f"--extra-dex: no such file: {path}")
+        data = path.read_bytes()
+        valid, reason = validate_dex(data)
+        if not valid:
+            raise ScanError(f"--extra-dex {path.name}: not a valid DEX ({reason})")
+        source = f"analyst-supplied:{path.name}"
+        dex = DexInput(name=path.name, data=data, source=source)
+        extracted.dex_files.append(dex)
+        (dex_dir / dex.file_name).write_bytes(data)
+        extracted.extra_dex.append(
+            {
+                "name": path.name,
+                "source": source,
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "size": len(data),
+            }
+        )
+        extracted.finding(
+            "analyst_supplied_dex",
+            f"{path.name}: analyst-supplied unpacked DEX added to the analysis set",
+            severity="info",
+            sha256=hashlib.sha256(data).hexdigest(),
+        )
+    extracted.dex_files.sort(key=lambda item: _dex_sort_key(item.name))
+    write_extraction_report(extracted, outdir)
 
 
 def _report(extracted: Extracted) -> dict[str, Any]:
     return {
         "sample": extracted.sample.model_dump(),
         "entry_count": extracted.entry_count,
+        "flagged_entries": extracted.flagged_entries,
+        "entry_encryption_flags": extracted.entry_encryption_flags,
         "dex_files": [
-            {"name": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
-            for name, data in extracted.dex_files
+            {
+                "name": dex.name,
+                "source": dex.source,
+                "size": len(dex.data),
+                "sha256": hashlib.sha256(dex.data).hexdigest(),
+            }
+            for dex in extracted.dex_files
         ],
+        "extra_dex": extracted.extra_dex,
         "manifest_available": extracted.manifest_available,
         "xml_resources": sorted(extracted.xml_resources),
         "assets_count": len(extracted.assets),
+        "nested_entries": extracted.nested_entries,
         "libraries": extracted.libraries,
         "findings": [finding.model_dump() for finding in extracted.findings],
     }
@@ -400,7 +522,7 @@ def load_dex_only(dex_path: Path, outdir: Path, config: Config) -> Extracted:
     dex_dir = outdir / "dex"
     dex_dir.mkdir(parents=True, exist_ok=True)
     name = "classes.dex"
-    extracted.dex_files.append((name, data))
+    extracted.dex_files.append(DexInput(name=name, data=data))
     (dex_dir / name).write_bytes(data)
     extracted.finding(
         "dex_only_mode",

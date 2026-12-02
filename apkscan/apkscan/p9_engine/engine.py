@@ -365,6 +365,32 @@ class Engine:
         else:
             status = "not_detected"
 
+        # CHANGE 7: evidence produced only by an unpacker/loader class is not a
+        # capability of the visible app code unless the manifest backs it up.
+        bucket = self._technique_hits(technique.technique_id)
+        loader_hits = [
+            hit
+            for tier, tier_hits in bucket.tiers.items()
+            if tier != "generic"
+            for hit in tier_hits
+            if hit.origin == "app"
+        ]
+        manifest_any = any(
+            item.satisfied
+            for item in self.manifest.evidence.get(technique.technique_id, [])
+        )
+        if (
+            status == "detected"
+            and loader_hits
+            and all(hit.loader_context for hit in loader_hits)
+            and not manifest_any
+        ):
+            status = "partial_evidence"
+            result.loader_context_capped = True
+            result.reasons.append(
+                "[CAP] evidence only from loader/unpacker classes"
+            )
+
         if technique.max_status:
             cap = technique.max_status
             if STATUS_RANK.get(status, 0) > STATUS_RANK.get(cap, 3):

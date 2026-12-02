@@ -1,0 +1,149 @@
+{
+  "catalog_version": "manifest_signals_1_0",
+  "description": "Manifest-only overlay signals. They annotate the report and never change a technique status.",
+  "signals": [
+    {
+      "signal_id": "SIG_MEDIA_PROJECTION_FGS",
+      "name": "Media projection foreground service",
+      "severity": "high",
+      "mitre": ["T1512"],
+      "description": "A service declares the mediaProjection foreground type, or the app requests the media-projection permissions.",
+      "match": {
+        "any_of": [
+          {"service_attr": {"foreground_service_type_any_of": ["mediaProjection"]}},
+          {
+            "permissions_any_of": [
+              "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
+              "android.permission.CAPTURE_VIDEO_OUTPUT"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "signal_id": "SIG_DEFAULT_SMS_APP",
+      "name": "Default SMS / carrier messaging role",
+      "severity": "high",
+      "mitre": ["T1636.004"],
+      "description": "The app asks for the default-SMS-app actions or the SMS/MMS delivery permissions.",
+      "match": {
+        "any_of": [
+          {
+            "component_action": {
+              "actions_any_of": [
+                "android.provider.Telephony.SMS_DELIVER",
+                "android.provider.Telephony.WAP_PUSH_DELIVER",
+                "android.intent.action.RESPOND_VIA_MESSAGE",
+                "android.telephony.action.CARRIER_MESSAGING_SERVICE"
+              ]
+            }
+          },
+          {
+            "permissions_any_of": [
+              "android.permission.WRITE_SMS",
+              "android.permission.RECEIVE_MMS",
+              "android.permission.RECEIVE_WAP_PUSH"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "signal_id": "SIG_CALL_STATE_MONITOR",
+      "name": "Call-state monitoring receiver",
+      "severity": "medium",
+      "mitre": ["T1636.001"],
+      "description": "A receiver subscribes to PHONE_STATE or NEW_OUTGOING_CALL broadcasts.",
+      "match": {
+        "component_action": {
+          "component_types": ["receiver"],
+          "actions_any_of": [
+            "android.intent.action.PHONE_STATE",
+            "android.intent.action.NEW_OUTGOING_CALL"
+          ]
+        }
+      }
+    },
+    {
+      "signal_id": "SIG_USAGE_STATS",
+      "name": "Usage-access permission",
+      "severity": "medium",
+      "description": "The app requests the special PACKAGE_USAGE_STATS permission.",
+      "match": {
+        "permissions_any_of": ["android.permission.PACKAGE_USAGE_STATS"]
+      }
+    },
+    {
+      "signal_id": "SIG_KEYGUARD_FULLSCREEN",
+      "name": "Keyguard interference / full-screen intent",
+      "severity": "medium",
+      "description": "The app requests DISABLE_KEYGUARD or USE_FULL_SCREEN_INTENT.",
+      "match": {
+        "permissions_any_of": [
+          "android.permission.DISABLE_KEYGUARD",
+          "android.permission.USE_FULL_SCREEN_INTENT"
+        ]
+      }
+    },
+    {
+      "signal_id": "SIG_BATTERY_EXEMPTION",
+      "name": "Battery-optimization exemption requested",
+      "severity": "low",
+      "description": "The app asks to be exempt from battery optimizations, a common persistence request.",
+      "match": {
+        "permissions_any_of": ["android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"]
+      }
+    },
+    {
+      "signal_id": "SIG_FOREIGN_PACKAGE_ACTION",
+      "name": "Exported component listening to a foreign package action",
+      "severity": "medium",
+      "description": "An exported receiver or service registers an intent action from a package that is neither the app's own nor a platform/Google package.",
+      "match": {
+        "component_action": {
+          "component_types": ["receiver", "service"],
+          "exported": true,
+          "foreign_action_prefix": true
+        }
+      }
+    },
+    {
+      "signal_id": "SIG_CLEARTEXT_TRAFFIC",
+      "name": "Cleartext traffic allowed",
+      "severity": "low",
+      "description": "The application enables usesCleartextTraffic.",
+      "match": {
+        "application_attr": {"usesCleartextTraffic": true}
+      }
+    },
+    {
+      "signal_id": "SIG_NO_LAUNCHER",
+      "name": "No launcher with a boot receiver",
+      "severity": "medium",
+      "description": "The app has no MAIN/LAUNCHER activity but registers a BOOT_COMPLETED receiver: it runs without a visible icon.",
+      "match": {
+        "launcher_absent": true,
+        "component_action": {
+          "component_types": ["receiver"],
+          "actions_any_of": [
+            "android.intent.action.BOOT_COMPLETED",
+            "android.intent.action.LOCKED_BOOT_COMPLETED",
+            "android.intent.action.QUICKBOOT_POWERON"
+          ]
+        }
+      }
+    },
+    {
+      "signal_id": "SIG_ACCESSIBILITY_SCREENSHOT",
+      "name": "Accessibility service with screenshot/gesture capability",
+      "severity": "high",
+      "mitre": ["T1417.001"],
+      "description": "The accessibility configuration enables canTakeScreenshot or canPerformGestures.",
+      "match": {
+        "accessibility_config": {
+          "any_of": ["can_take_screenshot", "can_perform_gestures"]
+        }
+      }
+    }
+  ]
+}

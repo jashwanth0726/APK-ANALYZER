@@ -39,6 +39,12 @@
   .pass { color:#86efac; } .fail { color:#fca5a5; }
   code { background:#0b1015; padding:1px 5px; border-radius:4px; font-size:12px; }
   .issues li { margin:3px 0; }
+  .banner { margin:22px 0 10px; padding:14px 16px; border-radius:10px; border:1px solid; }
+  .banner.incomplete { background:#3f1212; border-color:#7f1d1d; color:#fecaca; }
+  .banner.partial { background:#3a2a0c; border-color:#78350f; color:#fde68a; }
+  .banner h3 { margin:0 0 4px; font-size:15px; } .banner p { margin:4px 0; }
+  .banner ul { margin:6px 0 0; padding-left:18px; }
+  .section-note { margin:4px 0 12px; color:var(--muted); }
 </style>
 </head>
 <body>
@@ -57,6 +63,60 @@
   </div>
 </header>
 <div class="wrap">
+
+{% if report.analysis_completeness != "complete" %}
+<div class="banner {{ report.analysis_completeness }}">
+  <h3>Analysis completeness: {{ report.analysis_completeness }}</h3>
+  <p><strong>Not-detected and partial results cannot be treated as absence of capability.</strong>
+  The analyzed DEX files do not represent the whole app, so a technique that is missing
+  here may still exist in code that was packed, encrypted or simply absent.</p>
+  <ul>
+    {% for reason in report.analysis_completeness_reasons %}<li>{{ reason }}</li>{% endfor %}
+  </ul>
+  {% if report.consistency %}
+  <p class="muted">Declared components present in analyzed DEX: {{ report.consistency.present|length }} of {{ report.consistency.declared|length }}.</p>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if report.declared_unverified %}
+<h2>Declared in manifest, not confirmed in analyzed code</h2>
+<p class="section-note">Required manifest evidence is satisfied, but the capability was not detected in the visible code. This is not a finding of absence.</p>
+{% for feature_id, rows in report.declared_unverified|groupby("feature_id") %}
+<details {% if report.analysis_completeness != "complete" %}open{% endif %}>
+  <summary><strong>{{ feature_id }}</strong> <span class="muted">{{ rows|length }} technique(s)</span></summary>
+  <div class="body">
+    <table>
+      <tr><th>Technique</th><th>Name</th><th>API status</th><th>Manifest evidence satisfied</th></tr>
+      {% for row in rows %}
+      <tr>
+        <td class="mono">{{ row.technique_id }}</td>
+        <td>{{ row.technique_name }}</td>
+        <td><span class="badge {{ row.api_status }}">{{ row.api_status }}</span></td>
+        <td class="muted">{{ row.manifest_evidence_satisfied|join("; ") }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+</details>
+{% endfor %}
+{% endif %}
+
+{% if report.manifest_signals %}
+<h2>Manifest signals</h2>
+<p class="section-note">Manifest-only overlay. These signals annotate the sample and never change a technique status.</p>
+<table>
+  <tr><th>Signal</th><th>Severity</th><th>Description</th><th>Matching manifest items</th></tr>
+  {% for signal in report.manifest_signals %}
+  <tr>
+    <td><strong>{{ signal.name }}</strong><br><span class="mono muted">{{ signal.signal_id }}</span>{% if signal.mitre %}<br><span class="muted">MITRE {{ signal.mitre|join(", ") }}</span>{% endif %}</td>
+    <td>{{ signal.severity }}</td>
+    <td class="muted">{{ signal.description }}</td>
+    <td class="mono muted">{{ signal.matched|join("; ") }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
 
 <h2>Features ({{ features|length }})</h2>
 {% if not features %}<p class="muted">No matched features at this report scope.</p>{% endif %}

@@ -199,5 +199,74 @@ question was asked; each item below is implemented as described.
 ## Not implemented by design
 
 25. No dynamic analysis, no APK installation, no emulation, no decryption of
-    packed payloads, no inter-procedural dataflow, no resource-table decoding
-    for obfuscated attribute values.
+    packed payloads, no inter-procedural dataflow. Resource tables are used for
+    numeric manifest references (see 26); obfuscated attribute values outside
+    the resource table are still not decoded.
+
+## Second review round (packed sample)
+
+26. **Config resolution bookkeeping.** `@xml/name` references resolve directly
+    from `res/xml`; because the specified `config_resolution` enum has no
+    "direct" member, they are recorded as `arsc` (the value comes from the
+    APK's resource namespace). Numeric `@7F120000`/`@0x7f120000` IDs are
+    resolved through `resources.arsc` and also recorded as `arsc`. When ARSC is
+    missing or does not map the ID, `res/xml/*` is scanned for the expected
+    root tag: one match is `root_tag_fallback`, several are `ambiguous` (all
+    are parsed and merged), none is `unresolved`. `@android:...` is ignored.
+
+27. **Merged configs.** For `ambiguous`, the parsed configs are merged
+    (booleans OR, flags OR, event types joined, names unioned) so evidence is
+    not lost; both `config_paths` and the resolution are kept per service in
+    `manifest_evidence.json`.
+
+28. **Nested-payload limits.** Defaults: depth 3, 64 MiB total unpacked,
+    5,000 entries, 100x compression ratio. A `classes*.dex` entry that is not a
+    valid DEX and whose entropy exceeds 7.9 bits/byte is `encrypted_payload`
+    (high) with the first 16 bytes in hex; the tool never decrypts. Stored-block
+    and truncated zlib streams are decompressed with `zlib.decompressobj`; a
+    truncated stream is reported and its partial output inspected.
+
+29. **Fake encryption aggregate.** The flag is counted on every non-directory
+    ZIP entry. When the ratio is greater than 0.5, one
+    `fake_encryption_flag_all_entries` finding records `total_entries`,
+    `flagged_entries`, `flagged_ratio` and the archive DEX names; per-DEX
+    `fake_encryption_flag_bypassed` findings are kept. The limitation uses the
+    same ratio. Entries are read with the flag cleared in memory as before.
+
+30. **Completeness versus `--extra-dex`.** A manifest with no declared
+    component classes is `complete` (there is nothing to verify). Otherwise
+    the ratio decides `complete` (`>= 0.9`), `partial` (`>= 0.3`) or
+    `incomplete`. An `encrypted_payload` finding forces `incomplete` **unless**
+    the analyst supplied a DEX with `--extra-dex`; without that waiver the two
+    requirements ("encrypted payload means incomplete" and "extra DEX can move
+    the verdict to complete") cannot both hold. The waiver is stated in the
+    report reasons.
+
+31. **Loader context.** A class is loader context when it invokes at least two
+    distinct signatures from `LOADER_API_SIGNATURES`; every class in the same
+    package directory (descriptor up to the last `/`) is marked too. The engine
+    cap applies only when every non-generic hit for the technique is
+    loader-context **and no manifest evidence at all is satisfied**. The
+    stronger wording ("no satisfied required evidence") would also cap F08
+    when a storage permission is present, contradicting the required test that
+    the storage-permission fixture stays `detected`; F08's permission is
+    corroborating, so "any satisfied evidence" is the workable rule.
+
+32. **`declared_unverified`.** A technique is listed only when it has required
+    manifest evidence, every required item is satisfied, and its status is
+    `not_detected` or `partial_evidence`. Engine statuses and
+    `evaluation.json` are untouched.
+
+33. **Signal semantics.** Within one `match` object all keys are ANDed;
+    `any_of` is an OR list. `component_action` supports component types,
+    actions, `exported` and `foreign_action_prefix`; a foreign action is one
+    whose prefix is neither the app package nor `android.`/`com.android.`/
+    `com.google.`. Signals are evaluated after phase 5, appear only when
+    matched, and never alter a status. Unknown keys are validator errors.
+
+34. **`--extra-dex` provenance.** Each supplied file must pass the same magic,
+    size and checksum validation as an archive DEX; failure exits 2 with a
+    clear message. Its `source` is `analyst-supplied:<file name>` and its
+    sha256/size are in `extraction.extra_dex`. Supplied DEX files are added
+    after the `max_dex_files` limit is applied to the archive so an analyst can
+    always include the payload they unpacked outside the tool.

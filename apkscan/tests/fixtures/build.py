@@ -1,7 +1,10 @@
 """Build synthetic, benign APK fixtures in a temp directory."""
 from __future__ import annotations
 
+import io
+import os
 import zipfile
+import zlib
 from pathlib import Path
 
 from dexgen import ACC_CONSTRUCTOR, ACC_PUBLIC, ACC_STATIC, DexBuilder
@@ -224,7 +227,13 @@ def surrogate_apk(tmp: Path) -> Path:
     )
 
 
-def _write_apk(path: Path, manifest: str, dex_files: dict[str, bytes], fake_encrypt: bool = False) -> Path:
+def _write_apk(
+    path: Path,
+    manifest: str,
+    dex_files: dict[str, bytes],
+    fake_encrypt: bool = False,
+    extra_files: dict[str, bytes] | None = None,
+) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, data in dex_files.items():
@@ -236,6 +245,8 @@ def _write_apk(path: Path, manifest: str, dex_files: dict[str, bytes], fake_encr
         info = zipfile.ZipInfo("AndroidManifest.xml")
         archive.writestr(info, manifest.encode("utf-8"))
         archive.writestr("assets/notes.txt", "plain text asset")
+        for name, data in (extra_files or {}).items():
+            archive.writestr(name, data)
     if fake_encrypt:
         # zipfile regenerates flag_bits on write, so set bit 0 in both the local
         # headers and the central directory afterwards.
@@ -273,4 +284,270 @@ def benign_apk(tmp: Path) -> Path:
 def encrypted_flag_apk(tmp: Path) -> Path:
     return _write_apk(
         tmp / "encrypted-flag.apk", BENIGN_MANIFEST, {"classes.dex": benign_dex()}, fake_encrypt=True
+    )
+
+
+# ---------------------------------------------------------------------------
+# Packed-sample fixture (regression for the second review round).
+# ---------------------------------------------------------------------------
+
+PACKED_PACKAGE = "com.vrhcgvyct.htvgedetl"
+
+PACKED_PERMISSIONS = [
+    "android.permission.SEND_SMS",
+    "android.permission.RECEIVE_SMS",
+    "android.permission.READ_SMS",
+    "android.permission.READ_CONTACTS",
+    "android.permission.WRITE_CONTACTS",
+    "android.permission.READ_CALL_LOG",
+    "android.permission.WRITE_CALL_LOG",
+    "android.permission.READ_PHONE_STATE",
+    "android.permission.CALL_PHONE",
+    "android.permission.SYSTEM_ALERT_WINDOW",
+    "android.permission.CAMERA",
+    "android.permission.RECORD_AUDIO",
+    "android.permission.ACCESS_FINE_LOCATION",
+    "android.permission.ACCESS_COARSE_LOCATION",
+    "android.permission.INTERNET",
+    "android.permission.ACCESS_NETWORK_STATE",
+    "android.permission.WAKE_LOCK",
+    "android.permission.RECEIVE_BOOT_COMPLETED",
+    "android.permission.QUERY_ALL_PACKAGES",
+    "android.permission.POST_NOTIFICATIONS",
+    "android.permission.VIBRATE",
+    "android.permission.FOREGROUND_SERVICE",
+    "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
+    "android.permission.WRITE_SMS",
+    "android.permission.RECEIVE_MMS",
+    "android.permission.RECEIVE_WAP_PUSH",
+    "android.permission.PACKAGE_USAGE_STATS",
+    "android.permission.DISABLE_KEYGUARD",
+    "android.permission.USE_FULL_SCREEN_INTENT",
+    "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+    "android.permission.BIND_ACCESSIBILITY_SERVICE",
+]
+
+PACKED_COMPONENTS = [f".Decoy{i}" for i in range(20)] + [
+    ".AccessibilitySvc",
+    ".FgSvc",
+    ".DecoySvc0",
+    ".DecoySvc1",
+    ".DecoySvc2",
+    ".SmsDeliver",
+    ".PhoneState",
+    ".Boot",
+    ".Foreign",
+    ".DecoyRcv",
+    ".DecoyProv0",
+    ".DecoyProv1",
+    ".DecoyProv2",
+    ".DecoyProv3",
+]
+
+PACKED_XML_CONFIG = """<?xml version="1.0" encoding="utf-8"?>
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeViewTextChanged|typeAllMask"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="0x13"
+    android:canRetrieveWindowContent="true"
+    android:canPerformGestures="true"
+    android:canTakeScreenshot="true"
+    android:canRequestFilterKeyEvents="true"
+    android:notificationTimeout="100"
+    android:packageNames="com.vrhcgvyct.htvgedetl"
+    android:settingsActivity=".SettingsActivity"/>
+"""
+
+
+def packed_manifest(include_storage: bool = False) -> str:
+    permissions = list(PACKED_PERMISSIONS)
+    if include_storage:
+        permissions += [
+            "android.permission.READ_EXTERNAL_STORAGE",
+            "android.permission.WRITE_EXTERNAL_STORAGE",
+        ]
+    permission_lines = "\n".join(
+        f'  <uses-permission android:name="{name}"/>' for name in permissions
+    )
+    decoys = "\n".join(
+        f'    <activity android:name="{name}" android:exported="false"/>'
+        for name in PACKED_COMPONENTS[:20]
+    )
+    receivers = """
+    <receiver android:name=".SmsDeliver" android:exported="true">
+      <intent-filter>
+        <action android:name="android.provider.Telephony.SMS_DELIVER"/>
+      </intent-filter>
+    </receiver>
+    <receiver android:name=".PhoneState" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.PHONE_STATE"/>
+        <action android:name="android.intent.action.NEW_OUTGOING_CALL"/>
+      </intent-filter>
+    </receiver>
+    <receiver android:name=".Boot" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED"/>
+      </intent-filter>
+    </receiver>
+    <receiver android:name=".Foreign" android:exported="true">
+      <intent-filter>
+        <action android:name="com.othercompany.push.PING"/>
+      </intent-filter>
+    </receiver>
+    <receiver android:name=".DecoyRcv" android:exported="false"/>
+"""
+    services = """
+    <service android:name=".AccessibilitySvc"
+        android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+        android:exported="true">
+      <intent-filter>
+        <action android:name="android.accessibilityservice.AccessibilityService"/>
+      </intent-filter>
+      <meta-data android:name="android.accessibilityservice"
+          android:resource="@7F120000"/>
+    </service>
+    <service android:name=".FgSvc" android:foregroundServiceType="0x20" android:exported="false"/>
+    <service android:name=".DecoySvc0" android:exported="false"/>
+    <service android:name=".DecoySvc1" android:exported="false"/>
+    <service android:name=".DecoySvc2" android:exported="false"/>
+"""
+    providers = "\n".join(
+        f'    <provider android:name="{name}" android:authorities="{PACKED_PACKAGE}.{name[1:].lower()}" android:exported="false"/>'
+        for name in PACKED_COMPONENTS[-4:]
+    )
+    return f"""<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="{PACKED_PACKAGE}"
+    android:versionCode="7"
+    android:versionName="7.0">
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
+{permission_lines}
+  <application android:usesCleartextTraffic="true" android:label="System Update">
+{decoys}
+{services}{receivers}{providers}
+  </application>
+</manifest>
+"""
+
+
+def packed_dex() -> bytes:
+    """Junk-named loader class with file enumeration APIs and loader APIs."""
+    builder = DexBuilder("a.java")
+    klass = builder.add_class("Lw666w0yx/a;")
+    klass.add_method(
+        "<init>",
+        "()V",
+        ACC_PUBLIC | ACC_CONSTRUCTOR,
+        [("invoke-direct", [0], "Ljava/lang/Object;-><init>()V"), ("return-void",)],
+    )
+    klass.add_method(
+        "run",
+        "()V",
+        ACC_PUBLIC | ACC_STATIC,
+        [
+            ("const-string", 1, "/sdcard/"),
+            # F08 contextual APIs: four distinct ids.
+            ("invoke-virtual", [1], "Ljava/io/File;->list()[Ljava/lang/String;"),
+            ("invoke-virtual", [1], "Ljava/io/File;->listFiles()[Ljava/io/File;"),
+            ("invoke-virtual", [1], "Ljava/io/File;->exists()Z"),
+            ("invoke-virtual", [1], "Ljava/io/File;->getAbsolutePath()Ljava/lang/String;"),
+            # Loader APIs: Cipher + DexClassLoader + PathClassLoader (3 distinct).
+            ("invoke-static", [1], "Ljavax/crypto/Cipher;->getInstance(Ljava/lang/String;)Ljavax/crypto/Cipher;"),
+            ("invoke-direct", [0, 1, 1, 1, 1], "Ldalvik/system/DexClassLoader;-><init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/ClassLoader;)V"),
+            ("invoke-direct", [0, 1, 1], "Ldalvik/system/PathClassLoader;-><init>(Ljava/lang/String;Ljava/lang/ClassLoader;)V"),
+            ("return-void",),
+        ],
+    )
+    helper = builder.add_class("Lw666w0yx/b;")
+    helper.add_method(
+        "<init>",
+        "()V",
+        ACC_PUBLIC | ACC_CONSTRUCTOR,
+        [("invoke-direct", [0], "Ljava/lang/Object;-><init>()V"), ("return-void",)],
+    )
+    return builder.build()
+
+
+def packed_nested_dex() -> bytes:
+    builder = DexBuilder("payload.java")
+    klass = builder.add_class("Lx/n;")
+    klass.add_method(
+        "<init>",
+        "()V",
+        ACC_PUBLIC | ACC_CONSTRUCTOR,
+        [("invoke-direct", [0], "Ljava/lang/Object;-><init>()V"), ("return-void",)],
+    )
+    klass.add_method(
+        "run",
+        "()V",
+        ACC_PUBLIC | ACC_STATIC,
+        [
+            ("invoke-virtual/range", [0, 1, 1, 1, 1, 1], "Landroid/telephony/SmsManager;->sendTextMessage(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Landroid/app/PendingIntent;Landroid/app/PendingIntent;)V"),
+            ("return-void",),
+        ],
+    )
+    return builder.build()
+
+
+def packed_components_dex() -> bytes:
+    """A synthetic unpacked payload that contains every declared component."""
+    builder = DexBuilder("real.java")
+    for name in PACKED_COMPONENTS:
+        descriptor = "L" + name.lstrip(".").replace(".", "/") + ";"
+        if not descriptor.startswith("Lcom/"):
+            descriptor = "L" + PACKED_PACKAGE.replace(".", "/") + "/" + descriptor[1:]
+        klass = builder.add_class(descriptor)
+        klass.add_method(
+            "<init>",
+            "()V",
+            ACC_PUBLIC | ACC_CONSTRUCTOR,
+            [("invoke-direct", [0], "Ljava/lang/Object;-><init>()V"), ("return-void",)],
+        )
+        if name == ".Decoy0":
+            klass.add_method(
+                "run",
+                "()V",
+                ACC_PUBLIC | ACC_STATIC,
+                [
+                    ("invoke-virtual/range", [0, 1, 1, 1, 1, 1], "Landroid/telephony/SmsManager;->sendTextMessage(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Landroid/app/PendingIntent;Landroid/app/PendingIntent;)V"),
+                    ("return-void",),
+                ],
+            )
+    return builder.build()
+
+
+def zip_bytes(files: dict[str, bytes]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, data in files.items():
+            archive.writestr(name, data)
+    return buffer.getvalue()
+
+
+def zlib_stored(data: bytes) -> bytes:
+    """A zlib stream that uses stored (uncompressed) blocks."""
+    compressor = zlib.compressobj(level=0)
+    return compressor.compress(data) + compressor.flush()
+
+
+def packed_sample(tmp: Path, include_storage: bool = False) -> Path:
+    payload_zip = zip_bytes(
+        {
+            "classes2.dex": packed_nested_dex(),
+            # Invalid and near-random: simulates an encrypted DEX payload.
+            "classes.dex": os.urandom(4096),
+        }
+    )
+    bomb_zip = zip_bytes({"blob.bin": b"\x00" * (2 * 1024 * 1024)})
+    return _write_apk(
+        tmp / ("packed-storage.apk" if include_storage else "packed.apk"),
+        packed_manifest(include_storage=include_storage),
+        {"classes.dex": packed_dex()},
+        fake_encrypt=True,
+        extra_files={
+            "assets/payload.zip": payload_zip,
+            "assets/bomb.zip": bomb_zip,
+            "res/xml/serviceconfig.xml": PACKED_XML_CONFIG.encode("utf-8"),
+        },
     )

@@ -252,7 +252,7 @@ def analyze_arguments(
         try:
             if dex_name not in dex_cache:
                 data = next(
-                    (payload for name, payload in extracted.dex_files if name == dex_name), None
+                    (dex.data for dex in extracted.dex_files if dex.name == dex_name), None
                 )
                 if data is None:
                     continue

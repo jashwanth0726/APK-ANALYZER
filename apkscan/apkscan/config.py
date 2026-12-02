@@ -8,6 +8,7 @@ from pathlib import Path
 
 API_REGISTRY_NAME = "api_registry_v2_4_smali.json"
 FEATURE_REGISTRY_NAME = "feature_registry_F01_F55_v3_2.json"
+MANIFEST_SIGNALS_NAME = "manifest_signals.json"
 
 #: Extensions that may legitimately carry compressed media, mapped to the
 #: container tags whose magic bytes justify skipping the entropy heuristic.
@@ -33,6 +34,73 @@ EXEMPT_MEDIA_FORMATS: dict[str, tuple[str, ...]] = {
 
 INDEX_MODES = ("full", "hits-only")
 
+#: Thresholds for the manifest-versus-DEX completeness verdict (CHANGE 4).
+COMPLETENESS_COMPLETE_RATIO = 0.9
+COMPLETENESS_PARTIAL_RATIO = 0.3
+
+#: A ZIP entry whose encryption flag is set is only "fake" when most entries
+#: carry it; a single stray flag is an ordinary encryption feature.
+FAKE_ENCRYPTION_RATIO = 0.5
+
+#: Loader/unpacker APIs.  A class that invokes at least two *distinct* entries
+#: from this set is treated as loader context, which caps API-only evidence.
+LOADER_API_SIGNATURES: tuple[tuple[str, str], ...] = (
+    ("Ljavax/crypto/Cipher;", "*"),
+    ("Ldalvik/system/DexClassLoader;", "*"),
+    ("Ldalvik/system/PathClassLoader;", "*"),
+    ("Ljava/util/zip/ZipInputStream;", "*"),
+    ("Ljava/util/zip/Inflater;", "*"),
+    ("Ljava/lang/reflect/Method;", "invoke"),
+    ("Ljava/lang/Class;", "forName"),
+)
+LOADER_API_MIN_DISTINCT = 2
+
+#: ``accessibilityFlags`` bit names (Android AccessibilityServiceInfo).
+ACCESSIBILITY_FLAG_BITS: dict[int, str] = {
+    0x1: "flagDefault",
+    0x2: "flagIncludeNotImportantViews",
+    0x4: "flagRequestTouchExplorationMode",
+    0x8: "flagRequestEnhancedWebAccessibility",
+    0x10: "flagReportViewIds",
+    0x20: "flagRequestFilterKeyEvents",
+    0x40: "flagRetrieveInteractiveWindows",
+    0x80: "flagRequestAccessibilityButton",
+    0x100: "flagRequestFingerprintGestures",
+    0x200: "flagRequestShortcutWarningDialogSpokenFeedback",
+    0x400: "flagRequestAudioCapture",
+    0x800: "flagRequestTakeScreenshot",
+}
+
+#: ``accessibilityEventTypes`` bit names (subset used by evidence rules).
+ACCESSIBILITY_EVENT_BITS: dict[int, str] = {
+    0x1: "typeViewClicked",
+    0x2: "typeViewLongClicked",
+    0x4: "typeViewSelected",
+    0x8: "typeViewFocused",
+    0x10: "typeViewTextChanged",
+    0x20: "typeWindowStateChanged",
+    0x40: "typeWindowContentChanged",
+    0x80: "typeViewScrolled",
+    0x100: "typeViewHoverEnter",
+    0x200: "typeViewHoverExit",
+    0x8000: "typeNotificationStateChanged",
+    0x100000: "typeGestureDetectionStart",
+    0x200000: "typeGestureDetectionEnd",
+}
+ACCESSIBILITY_TYPE_ALL_MASK = 0xFFFFFFFF
+
+#: ``foregroundServiceType`` bit names (subset relevant to manifest signals).
+FOREGROUND_SERVICE_TYPE_BITS: dict[int, str] = {
+    0x1: "dataSync",
+    0x2: "mediaPlayback",
+    0x4: "phoneCall",
+    0x8: "location",
+    0x10: "connectedDevice",
+    0x20: "mediaProjection",
+    0x40: "camera",
+    0x80: "microphone",
+}
+
 
 @dataclass(slots=True)
 class Config:
@@ -53,6 +121,10 @@ class Config:
     entropy_threshold: float = 7.2
     max_hits_in_json: int = 200_000
     index_mode: str = "hits-only"
+    nested_max_depth: int = 3
+    nested_max_unpacked_bytes: int = 64 * 1024 * 1024
+    nested_max_entries: int = 5_000
+    nested_max_compression_ratio: float = 100.0
 
     @classmethod
     def from_cli(cls, **kwargs: object) -> "Config":

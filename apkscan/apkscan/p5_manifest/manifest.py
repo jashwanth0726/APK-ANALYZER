@@ -2,13 +2,21 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from lxml import etree
 
-from ..config import Config
+from ..androguard_compat import resolve_resource_path
+from ..config import (
+    ACCESSIBILITY_EVENT_BITS,
+    ACCESSIBILITY_FLAG_BITS,
+    ACCESSIBILITY_TYPE_ALL_MASK,
+    FOREGROUND_SERVICE_TYPE_BITS,
+    Config,
+)
 from ..logging_util import get_logger
 from ..models import ManifestEvidence
 from ..p1_extract.extract import Extracted
@@ -69,6 +77,8 @@ class ManifestInfo:
     firebase_services: list[dict[str, Any]] = field(default_factory=list)
     launcher_present: bool = False
     application_class: str = ""
+    app_component_factory: str = ""
+    uses_cleartext_traffic: bool | None = None
     shared_user_id: str | None = None
     evidence: dict[str, list[ManifestEvidence]] = field(default_factory=dict)
     error: str = ""
@@ -85,6 +95,8 @@ class ManifestInfo:
             "features": sorted(set(self.features)),
             "launcher_present": self.launcher_present,
             "application_class": self.application_class,
+            "app_component_factory": self.app_component_factory,
+            "uses_cleartext_traffic": self.uses_cleartext_traffic,
             "shared_user_id": self.shared_user_id,
             "components": self.components,
             "accessibility_services": self.accessibility_services,
@@ -154,6 +166,9 @@ def component_package_prefixes(xml: bytes | None) -> list[str]:
         application_name = _qualify(package, _attr(application, "name"))
         if application_name:
             names.append(application_name)
+        factory_name = _qualify(package, _attr(application, "appComponentFactory"))
+        if factory_name:
+            names.append(factory_name)
         for component in application:
             if _local(component.tag) not in COMPONENT_TAGS:
                 continue
@@ -179,15 +194,113 @@ def _resources_by_name(extracted: Extracted) -> dict[str, bytes]:
     return mapping
 
 
-def _resource_for(component: Any, resources: dict[str, bytes]) -> bytes | None:
+_NUMERIC_RESOURCE = re.compile(r"^@?(0x[0-9a-fA-F]+|[0-9a-fA-F]{8})$")
+
+
+def _int_value(raw: str | None) -> int | None:
+    if raw is None:
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    try:
+        return int(text, 0)
+    except ValueError:
+        pass
+    try:
+        return int(text, 16)
+    except ValueError:
+        return None
+
+
+def _bool_attr(raw: str | None) -> bool | None:
+    if raw is None:
+        return None
+    text = raw.strip().lower()
+    if text in ("true", "1", "0x1"):
+        return True
+    if text in ("false", "0", "0x0"):
+        return False
+    return None
+
+
+def _flag_names(raw: str | None, bits: dict[int, str]) -> tuple[int | None, list[str]]:
+    if not raw:
+        return None, []
+    names = [part.strip() for part in re.split(r"[|,]", raw) if part.strip()]
+    value = _int_value(raw)
+    if value is None:
+        decoded = [name for name in names if name in bits.values()]
+        return None, decoded
+    return value, [name for bit, name in bits.items() if value & bit]
+
+
+def _event_type_names(raw: str | None) -> list[str]:
+    if not raw:
+        return []
+    value = _int_value(raw)
+    if value is None:
+        # Already symbolic (typeViewTextChanged|typeAllMask): keep it verbatim.
+        return list(
+            dict.fromkeys(part.strip() for part in re.split(r"[|,]", raw) if part.strip())
+        )
+    names = [name for bit, name in ACCESSIBILITY_EVENT_BITS.items() if value & bit]
+    if value == ACCESSIBILITY_TYPE_ALL_MASK:
+        names.append("typeAllMask")
+    return list(dict.fromkeys(names))
+
+
+def _resource_for(
+    component: Any,
+    resources: dict[str, bytes],
+    arsc: bytes | None,
+    wanted_root: str,
+) -> tuple[list[bytes], str, list[str]]:
+    """Resolve a component's config XML.
+
+    Handles ``@xml/name`` references, numeric ``@7F...`` IDs (resources.arsc),
+    and a root-tag scan over ``res/xml`` when ARSC is unavailable or ambiguous.
+    ``@android:...`` references are ignored because their file is not in the APK.
+    """
+    references: list[str] = []
     for child in component:
         if _local(child.tag) != "meta-data":
             continue
-        raw = _attr(child, "resource") or ""
+        raw = (_attr(child, "resource") or "").strip()
+        if raw:
+            references.append(raw)
+    for raw in references:
+        if raw.startswith("@android:"):
+            return [], "unresolved", [raw]
         if raw.startswith("@xml/"):
             key = raw.split("/", 1)[1]
-            return resources.get(key) or resources.get(f"res/xml/{key}.xml")
-    return None
+            data = resources.get(key) or resources.get(f"res/xml/{key}.xml")
+            if data:
+                return [data], "arsc", [f"res/xml/{key}.xml"]
+        match = _NUMERIC_RESOURCE.match(raw)
+        if match:
+            resource_id = _int_value(match.group(1))
+            path = resolve_resource_path(arsc, resource_id) if resource_id is not None else None
+            if path:
+                data = resources.get(path) or resources.get(Path(path).stem)
+                if data:
+                    return [data], "arsc", [path]
+    # Fallback: the file may simply be the only res/xml document with this root.
+    candidates: list[tuple[str, bytes]] = []
+    for path, data in resources.items():
+        if not path.startswith("res/xml/") or not path.lower().endswith(".xml"):
+            continue
+        try:
+            root = etree.fromstring(data)
+        except etree.XMLSyntaxError:
+            continue
+        if _local(root.tag) == wanted_root:
+            candidates.append((path, data))
+    if len(candidates) == 1:
+        return [candidates[0][1]], "root_tag_fallback", [candidates[0][0]]
+    if len(candidates) > 1:
+        return [data for _, data in candidates], "ambiguous", [path for path, _ in candidates]
+    return [], "unresolved", references
 
 
 def _parse_config(data: bytes | None) -> dict[str, Any]:
@@ -197,13 +310,29 @@ def _parse_config(data: bytes | None) -> dict[str, Any]:
         root = etree.fromstring(data)
     except etree.XMLSyntaxError:
         return {}
+    event_raw = _attr(root, "accessibilityEventTypes") or ""
+    flag_raw = _attr(root, "accessibilityFlags") or ""
+    flag_value, flag_names = _flag_names(flag_raw, ACCESSIBILITY_FLAG_BITS)
+    packages = [
+        value.strip()
+        for value in re.split(r"[:|]", _attr(root, "packageNames") or "")
+        if value.strip()
+    ]
     info: dict[str, Any] = {
         "root": _local(root.tag),
-        "event_types": _attr(root, "accessibilityEventTypes") or "",
+        "event_types": event_raw,
+        "event_type_names": _event_type_names(event_raw),
         "feedback_type": _attr(root, "accessibilityFeedbackType") or "",
-        "flags": _attr(root, "accessibilityFlags") or "",
-        "can_retrieve_window_content": _attr(root, "canRetrieveWindowContent") or "",
-        "package_names": _attr(root, "packageNames") or "",
+        "flags": flag_raw,
+        "accessibility_flags": flag_value,
+        "flag_names": flag_names,
+        "can_retrieve_window_content": _bool_attr(_attr(root, "canRetrieveWindowContent")),
+        "can_perform_gestures": _bool_attr(_attr(root, "canPerformGestures")),
+        "can_take_screenshot": _bool_attr(_attr(root, "canTakeScreenshot")),
+        "can_request_filter_key_events": _bool_attr(_attr(root, "canRequestFilterKeyEvents")),
+        "settings_activity": _attr(root, "settingsActivity") or "",
+        "package_names": packages,
+        "notification_timeout": _int_value(_attr(root, "notificationTimeout")),
     }
     if info["root"] == "device-admin":
         policies = []
@@ -212,6 +341,34 @@ def _parse_config(data: bytes | None) -> dict[str, Any]:
                 policies.extend(_local(child.tag) for child in node)
         info["policies"] = policies
     return info
+
+
+def _merge_configs(configs: list[dict[str, Any]]) -> dict[str, Any]:
+    """Merge several resolved config files (ambiguous resolution) into one view."""
+    if not configs:
+        return {}
+    if len(configs) == 1:
+        return configs[0]
+    merged: dict[str, Any] = dict(configs[0])
+    for config in configs[1:]:
+        for key, value in config.items():
+            if key in ("root", "event_types", "feedback_type", "flags", "settings_activity"):
+                if value and value != merged.get(key):
+                    merged[key] = "|".join(
+                        part for part in (str(merged.get(key) or ""), str(value)) if part
+                    )
+            elif key in ("event_type_names", "flag_names", "package_names", "policies"):
+                merged[key] = sorted(set(merged.get(key) or []) | set(value or []))
+            elif key == "accessibility_flags":
+                if value is not None:
+                    merged[key] = (merged.get(key) or 0) | value
+            elif key == "notification_timeout":
+                if value is not None and merged.get(key) is None:
+                    merged[key] = value
+            elif key.startswith("can_"):
+                if value is True:
+                    merged[key] = True
+    return merged
 
 
 def parse_manifest(
@@ -258,6 +415,10 @@ def parse_manifest(
         info.error = "manifest has no <application> element"
     else:
         info.application_class = _qualify(info.package, _attr(application, "name"))
+        info.app_component_factory = _qualify(
+            info.package, _attr(application, "appComponentFactory")
+        )
+        info.uses_cleartext_traffic = _bool_attr(_attr(application, "usesCleartextTraffic"))
         for component in application:
             tag = _local(component.tag)
             if tag not in COMPONENT_TAGS:
@@ -268,14 +429,33 @@ def parse_manifest(
             filters = _intent_filters(component)
             actions = [action for item in filters for action in item["actions"]]
             categories = [category for item in filters for category in item["categories"]]
+            foreground_raw = _attr(component, "foregroundServiceType") or ""
+            _foreground_value, foreground_names = _flag_names(
+                foreground_raw, FOREGROUND_SERVICE_TYPE_BITS
+            )
+            meta = []
+            for child in component:
+                if _local(child.tag) != "meta-data":
+                    continue
+                meta.append(
+                    {
+                        "name": _attr(child, "name") or "",
+                        "value": _attr(child, "value") or "",
+                        "resource": _attr(child, "resource") or "",
+                    }
+                )
             entry = {
                 "type": tag,
                 "name": name,
                 "permission": _attr(component, "permission") or "",
                 "exported": _attr(component, "exported"),
+                "exported_bool": _bool_attr(_attr(component, "exported")),
                 "actions": actions,
                 "categories": categories,
                 "intent_filters": filters,
+                "foreground_service_type": foreground_raw,
+                "foreground_service_types": foreground_names,
+                "meta": meta,
                 "config": "",
             }
             info.components.append(entry)
@@ -288,13 +468,26 @@ def parse_manifest(
                 if permission == "android.permission.BIND_ACCESSIBILITY_SERVICE" or (
                     "android.accessibilityservice.AccessibilityService" in actions
                 ):
-                    config_data = _resource_for(component, resources)
-                    parsed = _parse_config(config_data)
+                    configs_data, resolution, paths = _resource_for(
+                        component, resources, extracted.arsc_bytes, "accessibility-service"
+                    )
+                    parsed = _merge_configs(
+                        [_parse_config(data) for data in configs_data]
+                    )
                     entry["config"] = parsed
+                    entry["config_resolution"] = resolution
+                    entry["config_paths"] = paths
                     info.accessibility_services.append(entry)
-                if "android.permission.BIND_DEVICE_ADMIN" in permission:
-                    parsed = _parse_config(_resource_for(component, resources))
+                if "BIND_DEVICE_ADMIN" in permission:
+                    configs_data, resolution, paths = _resource_for(
+                        component, resources, extracted.arsc_bytes, "device-admin"
+                    )
+                    parsed = _merge_configs(
+                        [_parse_config(data) for data in configs_data]
+                    )
                     entry["config"] = parsed
+                    entry["config_resolution"] = resolution
+                    entry["config_paths"] = paths
                     info.device_admins.append(entry)
                 if "BIND_NOTIFICATION_LISTENER_SERVICE" in permission:
                     info.notification_listeners.append(entry)
@@ -346,7 +539,11 @@ def _accessibility_satisfied(
     for service in info.accessibility_services:
         config = service.get("config") or {}
         declared = str(config.get("event_types") or "")
-        if any(value in declared for value in wanted):
+        names = [str(value) for value in config.get("event_type_names") or []]
+        if "typeAllMask" in names:
+            matched.append(service["name"])
+            continue
+        if any(value in declared or value in names for value in wanted):
             matched.append(service["name"])
     return bool(matched), matched
 

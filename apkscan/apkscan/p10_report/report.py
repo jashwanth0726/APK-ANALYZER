@@ -24,6 +24,7 @@ from ..models import (
 from ..p1_extract.extract import Extracted
 from ..p2_disasm.disasm import DisasmResult
 from ..p4_mapping.mapping import PreliminaryMapping
+from ..p5_manifest.consistency import ConsistencyResult
 from ..p5_manifest.manifest import ManifestInfo
 from ..p6_indicators.indicators import IndicatorResult
 from ..p7_args.args import ArgAnalysis
@@ -53,6 +54,7 @@ def _limitations(
     techniques: list[TechniqueResult],
     mapping: PreliminaryMapping,
     hits: list[ApiHit],
+    consistency: ConsistencyResult | None = None,
 ) -> list[Limitation]:
     limitations = [
         Limitation(
@@ -96,6 +98,50 @@ def _limitations(
                 count=len(packed),
             )
         )
+    fake_flag = [
+        finding
+        for finding in extracted.findings
+        if finding.code == "fake_encryption_flag_all_entries"
+    ]
+    if fake_flag:
+        ratio = fake_flag[0].detail.get("flagged_ratio")
+        limitations.append(
+            Limitation(
+                kind="fake_encryption_flag",
+                message=(
+                    "Most ZIP entries set the encryption flag, which Android ignores; "
+                    "the flag is not evidence of real encryption and payloads were "
+                    "read with it cleared in memory."
+                ),
+                count=int(fake_flag[0].detail.get("flagged_entries") or 0),
+                value=float(ratio) if ratio is not None else None,
+            )
+        )
+    encrypted = [finding for finding in extracted.findings if finding.code == "encrypted_payload"]
+    if encrypted:
+        limitations.append(
+            Limitation(
+                kind="encrypted_payload",
+                message=(
+                    "Encrypted or packed DEX-like payloads were found but not "
+                    "decrypted; their code is not represented in this report."
+                ),
+                count=len(encrypted),
+            )
+        )
+    capped = [item.technique_id for item in techniques if item.loader_context_capped]
+    if capped:
+        limitations.append(
+            Limitation(
+                kind="loader_context_capped",
+                message=(
+                    "Techniques whose only non-generic evidence comes from loader/"
+                    "unpacker classes and is not backed by manifest evidence: "
+                    + ", ".join(capped)
+                ),
+                count=len(capped),
+            )
+        )
     not_evaluated = [item.technique_id for item in techniques if item.status == "not_evaluated"]
     if not_evaluated:
         limitations.append(
@@ -126,16 +172,26 @@ def _limitations(
     if app_hits:
         low = sum(1 for hit in app_hits if hit.origin_confidence == "low")
         share = low / len(app_hits)
+        if low == len(app_hits) and consistency is not None and consistency.present == 0:
+            message = (
+                f"All {len(app_hits)} app-origin API hits come from classes outside "
+                "the manifest package, and none of the manifest's declared "
+                "component classes are present in the analyzed DEX: these hits "
+                "likely belong to a loader or unpacker rather than the app's "
+                "visible code, so review them as loader context."
+            )
+        else:
+            message = (
+                f"{low} of {len(app_hits)} app-origin API hits ({share:.1%}) come "
+                "from classes outside the manifest package and the declared "
+                "component packages (origin_confidence=low); they count as "
+                "app evidence under the obfuscation-tolerant policy but may "
+                "belong to bundled third-party code, so review them first."
+            )
         limitations.append(
             Limitation(
                 kind="low_confidence_app_share",
-                message=(
-                    f"{low} of {len(app_hits)} app-origin API hits ({share:.1%}) come "
-                    "from classes outside the manifest package and the declared "
-                    "component packages (origin_confidence=low); they count as "
-                    "app evidence under the obfuscation-tolerant policy but may "
-                    "belong to bundled third-party code, so review them first."
-                ),
+                message=message,
                 count=low,
                 value=round(share, 4),
             )
@@ -156,6 +212,11 @@ def build_report(
     issues: list[RegistryIssue],
     registries: Registries,
     config: Config,
+    consistency: ConsistencyResult | None = None,
+    manifest_signals: list[dict[str, Any]] | None = None,
+    analysis_completeness: str = "complete",
+    completeness_reasons: list[str] | None = None,
+    declared_unverified: list[dict[str, Any]] | None = None,
 ) -> Report:
     hits: list[ApiHit] = []
     for api_hits in mapping.by_api.values():
@@ -209,13 +270,23 @@ def build_report(
             "techniques": len(registries.techniques),
             "indicator_sets": len(registries.indicator_sets),
             "primitives": len(registries.primitives),
+            "manifest_signals": len(registries.manifest_signals),
         },
         sample=sample,
+        analysis_completeness=analysis_completeness,  # type: ignore[arg-type]
+        analysis_completeness_reasons=completeness_reasons or [],
+        consistency=consistency.to_json() if consistency is not None else {},
+        declared_unverified=declared_unverified or [],
+        manifest_signals=manifest_signals or [],
         extraction={
             "entry_count": extracted.entry_count,
-            "dex_files": [name for name, _ in extracted.dex_files],
+            "flagged_entries": extracted.flagged_entries,
+            "dex_files": [dex.name for dex in extracted.dex_files],
+            "dex_sources": {dex.name: dex.source for dex in extracted.dex_files},
+            "extra_dex": extracted.extra_dex,
             "assets": len(extracted.assets),
             "libraries": len(extracted.libraries),
+            "nested_entries": extracted.nested_entries[:500],
             "findings": [finding.model_dump() for finding in extracted.findings],
             "manifest_available": manifest.available,
         },
@@ -228,7 +299,9 @@ def build_report(
         argument_results=arguments.results[:5000],
         primitives=primitives.primitives,
         registry_issues=issues,
-        limitations=_limitations(extracted, disasm, arguments, techniques, mapping, hits),
+        limitations=_limitations(
+            extracted, disasm, arguments, techniques, mapping, hits, consistency
+        ),
         stats=stats,
         scope="full" if config.full_report else "matched_technique_only",
     )

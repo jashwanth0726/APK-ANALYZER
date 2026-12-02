@@ -35,6 +35,8 @@ def tmp_apks(tmp_path):
         "encrypted": build.encrypted_flag_apk(tmp_path),
         "obfuscated": build.obfuscated_apk(tmp_path),
         "surrogate": build.surrogate_apk(tmp_path),
+        "packed": build.packed_sample(tmp_path),
+        "packed_storage": build.packed_sample(tmp_path, include_storage=True),
     }
 
 

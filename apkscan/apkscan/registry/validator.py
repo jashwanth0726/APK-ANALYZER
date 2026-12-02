@@ -9,6 +9,7 @@ from typing import Any, Iterable
 from ..logging_util import get_logger
 from ..models import RegistryIssue
 from ..p5_manifest.manifest import MANIFEST_EVIDENCE_KINDS
+from ..p5_manifest.signals import match_key_problems
 from ..p8_primitives.primitives import manifest_condition_problems
 from .feature_index import FeatureIndex
 from .loader import TIERS, Registries
@@ -238,6 +239,41 @@ def validate(registries: Registries, feature_index: FeatureIndex) -> list[Regist
                         context={"technique_id": tid},
                     )
                 )
+
+    # Manifest-signal overlay: the match grammar is validated loudly so a typo
+    # in registries/manifest_signals.json never silently disables a signal.
+    seen_signals: set[str] = set()
+    for signal in registries.manifest_signals:
+        signal_id = str(signal.get("signal_id") or "")
+        if not signal_id:
+            issues.append(
+                RegistryIssue(
+                    code="manifest_signal_missing_id",
+                    severity="error",
+                    message="manifest signal without a signal_id",
+                    context={"name": signal.get("name")},
+                )
+            )
+            continue
+        if signal_id in seen_signals:
+            issues.append(
+                RegistryIssue(
+                    code="duplicate_manifest_signal_id",
+                    severity="error",
+                    message=f"duplicate manifest signal id {signal_id}",
+                    context={"signal_id": signal_id},
+                )
+            )
+        seen_signals.add(signal_id)
+        for problem in match_key_problems(signal.get("match")):
+            issues.append(
+                RegistryIssue(
+                    code="unknown_manifest_signal_match_key",
+                    severity="error",
+                    message=f"{signal_id} has an unusable match expression: {problem}",
+                    context={"signal_id": signal_id, "problem": problem},
+                )
+            )
 
     for primitive_id, definition in sorted(registries.primitives.items()):
         for problem in manifest_condition_problems(definition.get("requires")):

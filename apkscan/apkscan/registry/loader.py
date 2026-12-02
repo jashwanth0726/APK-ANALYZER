@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterator
 
-from ..config import API_REGISTRY_NAME, FEATURE_REGISTRY_NAME
+from ..config import API_REGISTRY_NAME, FEATURE_REGISTRY_NAME, MANIFEST_SIGNALS_NAME
 from ..logging_util import get_logger
 from ..models import RegistryIssue
 
@@ -116,6 +116,8 @@ class Registries:
     meta: dict[str, Any]
     api_meta: dict[str, Any]
     issues: list[RegistryIssue] = field(default_factory=list)
+    manifest_signals: list[dict[str, Any]] = field(default_factory=list)
+    signals_meta: dict[str, Any] = field(default_factory=dict)
 
     @property
     def library_prefixes(self) -> tuple[str, ...]:
@@ -218,6 +220,10 @@ def load_registries(registry_dir: Path | str) -> Registries:
     feature_path = root / FEATURE_REGISTRY_NAME
     api_meta = json.loads(api_path.read_text(encoding="utf-8"))
     feature_meta = json.loads(feature_path.read_text(encoding="utf-8"))
+    signals_path = root / MANIFEST_SIGNALS_NAME
+    signals_meta: dict[str, Any] = {}
+    if signals_path.is_file():
+        signals_meta = json.loads(signals_path.read_text(encoding="utf-8"))
 
     issues: list[RegistryIssue] = []
     entries = [
@@ -301,6 +307,10 @@ def load_registries(registry_dir: Path | str) -> Registries:
         meta=feature_meta,
         api_meta=api_meta,
         issues=issues,
+        manifest_signals=[
+            item for item in signals_meta.get("signals") or [] if isinstance(item, dict)
+        ],
+        signals_meta=signals_meta,
     )
     _seed_framework_ancestors(registries)
     log.debug(
