@@ -45,12 +45,40 @@
   .banner h3 { margin:0 0 4px; font-size:15px; } .banner p { margin:4px 0; }
   .banner ul { margin:6px 0 0; padding-left:18px; }
   .section-note { margin:4px 0 12px; color:var(--muted); }
+  .role-hints { margin-top:14px; padding:10px 14px; background:#13251b; border:1px solid #1f5133; border-radius:9px; color:#bbf7d0; font-size:13px; }
+  .legend { margin:6px 0 14px; color:var(--muted); font-size:13px; }
+  .notice { margin:10px 0; padding:9px 12px; background:#2a2313; border:1px solid #6b551c; border-radius:8px; color:#fde68a; font-size:12.5px; }
+  .subhead { margin:14px 0 4px; font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
+  .basis { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.06em; }
+  h4 { margin:14px 0 2px; font-size:13px; }
 </style>
 </head>
 <body>
+{% macro api_table(title, hits, cap) %}
+<div class="subhead">{{ title }}{% if hits %} ({{ hits|length }}){% endif %}</div>
+{% if hits %}
+<table>
+  <tr><th>API</th><th>Class &rarr; method</th><th>Match</th><th>Origin</th><th>Confidence</th><th>Location</th></tr>
+  {% for hit in hits[:cap] %}
+  <tr>
+    <td class="mono">{{ hit.api_id }}</td>
+    <td class="mono">{{ hit.calling_class }}<br><span class="muted">{{ hit.location.method }}{{ hit.location.descriptor }}</span></td>
+    <td>{{ hit.match_type }}<br><span class="muted">{{ hit.matched_via }}</span></td>
+    <td>{{ hit.origin }}</td>
+    <td>{{ hit.origin_confidence }}</td>
+    <td><a href="viewer/{{ hit.location.smali_file }}.html#L{{ hit.location.line }}">{{ hit.location.dex }}:{{ hit.location.line }}</a></td>
+  </tr>
+  {% endfor %}
+</table>
+{% if hits|length > cap %}<p class="muted">showing {{ cap }} of {{ hits|length }}, full list in report.json</p>{% endif %}
+{% else %}<p class="muted">None.</p>{% endif %}
+{% endmacro %}
 <header>
   <h1>apkscan static capability report</h1>
   <div class="muted mono">{{ report.sample.file_name }} &middot; {{ report.sample.package or "no package" }} &middot; {{ report.generated_at }}</div>
+  {% if report.app_role_hints %}
+  <div class="role-hints"><strong>Role hints:</strong> {{ report.app_role_hints|join(", ") }}. {{ role_hint_note }}</div>
+  {% endif %}
   <div class="grid">
     <div class="card"><div class="k">SHA-256</div><div class="v mono" style="font-size:11px;word-break:break-all">{{ report.sample.sha256 }}</div></div>
     <div class="card"><div class="k">Size</div><div class="v">{{ report.sample.size }} B</div></div>
@@ -112,14 +140,28 @@
     <td><strong>{{ signal.name }}</strong><br><span class="mono muted">{{ signal.signal_id }}</span>{% if signal.mitre %}<br><span class="muted">MITRE {{ signal.mitre|join(", ") }}</span>{% endif %}</td>
     <td>{{ signal.severity }}</td>
     <td class="muted">{{ signal.description }}</td>
-    <td class="mono muted">{{ signal.matched|join("; ") }}</td>
+    <td class="mono muted">{{ signal.matched|join("; ") }}{% if signal.exclusions %}<br><span class="muted">excluded: {{ signal.exclusions|join("; ") }}</span>{% endif %}</td>
   </tr>
   {% endfor %}
 </table>
 {% endif %}
 
 <h2>Features ({{ features|length }})</h2>
+<p class="legend"><span class="badge detected">{{ report.status_legend.detected }}</span> &mdash; {{ report.status_legend_note }}</p>
 {% if not features %}<p class="muted">No matched features at this report scope.</p>{% endif %}
+{% if features %}
+<table>
+  <tr><th>Feature</th><th>Status</th><th>Severity</th><th>Evidence basis</th></tr>
+  {% for feature in features %}
+  <tr>
+    <td>{{ feature.feature_id }} {{ feature.feature_name }}</td>
+    <td><span class="badge {{ feature.status }}">{{ report.status_legend.get(feature.status, feature.status) }}</span></td>
+    <td>{{ feature.severity }}</td>
+    <td class="mono">{{ feature.evidence_basis or "&mdash;" }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
 {% for feature in features %}
 <details {% if feature.status == "detected" %}open{% endif %}>
   <summary>
@@ -127,6 +169,7 @@
     <strong>{{ feature.feature_id }} {{ feature.feature_name }}</strong>
     <span class="sev">{{ feature.severity }}</span>
     <span class="muted">{{ feature.category }}{% if feature.composite %} &middot; composite{% endif %}</span>
+    {% if feature.evidence_basis %}<span class="basis">evidence: {{ feature.evidence_basis }}</span>{% endif %}
   </summary>
   <div class="body">
     <ul class="reasons">
@@ -140,6 +183,22 @@
         <span class="sev">{{ technique.severity }}</span>
       </summary>
       <div class="body">
+        <div class="subhead">Why this status</div>
+        {% if technique.clause_results %}
+        <table>
+          <tr><th>Clause</th><th>Role</th><th>Result</th><th>Detail</th><th>Evidence that satisfied it</th></tr>
+          {% for clause in technique.clause_results %}
+          <tr>
+            <td class="mono">{{ clause.src }}{% if clause.types %}[{{ clause.types|join(",") }}]{% endif %}</td>
+            <td class="muted">{{ clause.role }}</td>
+            <td class="{{ 'pass' if clause.satisfied else 'fail' }}">{{ "PASS" if clause.satisfied else "FAIL" }}</td>
+            <td class="muted">{{ clause.detail }}</td>
+            <td class="mono muted">{{ clause.evidence[:12]|join(", ") }}{% if clause.evidence|length > 12 %} ...{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </table>
+        {% endif %}
+        <p class="muted">Evidence basis: <span class="mono">{{ technique.evidence_basis or "none" }}</span>{% if technique.confirming_apis %} &middot; confirming APIs: <span class="mono">{{ technique.confirming_apis|join(", ") }}</span>{% endif %}{% if technique.corroborating_apis %} &middot; corroborating APIs: <span class="mono">{{ technique.corroborating_apis|join(", ") }}</span>{% endif %}</p>
         <ul class="reasons">
           {% for reason in technique.reasons %}<li class="{{ 'pass' if reason.startswith('[PASS]') else ('fail' if reason.startswith('[FAIL]') else 'muted') }}">{{ reason }}</li>{% endfor %}
         </ul>
@@ -151,29 +210,28 @@
           {% endfor %}
         </table>
         {% endif %}
-        {% if technique.hits %}
+        {% if technique.indicator_hits %}
+        <div class="subhead">Indicator evidence</div>
         <table>
-          <tr><th>API</th><th>Class &rarr; method</th><th>Match</th><th>Origin</th><th>Confidence</th><th>Location</th></tr>
-          {% for hit in technique.hits[:60] %}
+          <tr><th>Indicator</th><th>Value</th><th>Type</th><th>Strength</th><th>Origin</th><th>Location</th></tr>
+          {% for hit in technique.indicator_hits[:40] %}
           <tr>
-            <td class="mono">{{ hit.api_id }}</td>
-            <td class="mono">{{ hit.calling_class }}<br><span class="muted">{{ hit.location.method }}{{ hit.location.descriptor }}</span></td>
-            <td>{{ hit.match_type }}<br><span class="muted">{{ hit.matched_via }}</span></td>
+            <td class="mono">{{ hit.set_id or "technique" }}</td>
+            <td>{{ hit.value }}</td>
+            <td class="mono">{{ hit.type or "&mdash;" }}</td>
+            <td>{{ hit.strength }}</td>
             <td>{{ hit.origin }}</td>
-            <td>{{ hit.origin_confidence }}</td>
-            <td><a href="viewer/{{ hit.location.smali_file }}.html#L{{ hit.location.line }}">{{ hit.location.dex }}:{{ hit.location.line }}</a></td>
+            <td>{% if hit.location.dex == "resources" %}<span class="mono muted">{{ hit.location.smali_file }}:{{ hit.location.line }}</span>{% else %}<a href="viewer/{{ hit.location.smali_file }}.html#L{{ hit.location.line }}">{{ hit.location.dex }}:{{ hit.location.line }}</a>{% endif %}</td>
           </tr>
           {% endfor %}
         </table>
         {% endif %}
-        {% if technique.indicator_hits %}
-        <table>
-          <tr><th>Indicator</th><th>Value</th><th>Strength</th><th>Location</th></tr>
-          {% for hit in technique.indicator_hits[:40] %}
-          <tr><td class="mono">{{ hit.set_id or "technique" }}</td><td>{{ hit.value }}</td><td>{{ hit.strength }}</td><td class="mono muted">{{ hit.location.smali_file }}:{{ hit.location.line }}</td></tr>
-          {% endfor %}
-        </table>
+        {% if technique.evidence_basis in ("indicator_only", "manifest_only") %}
+        <div class="notice">No API call confirms this technique. The status rests on string constants/manifest entries.</div>
         {% endif %}
+        {% set groups = hit_groups.get(technique.technique_id, {}) %}
+        {{ api_table("Confirming APIs", groups.confirming or [], hit_group_cap) }}
+        {{ api_table("Other matched APIs of this technique", groups.other or [], hit_group_cap) }}
       </div>
     </details>
     {% endfor %}

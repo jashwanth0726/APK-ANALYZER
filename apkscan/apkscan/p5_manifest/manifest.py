@@ -26,6 +26,15 @@ log = get_logger(__name__)
 
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
 COMPONENT_TAGS = ("activity", "activity-alias", "service", "receiver", "provider")
+#: Categories that make a MAIN activity a launcher, strongest role first.
+LAUNCHER_CATEGORIES: tuple[tuple[str, str], ...] = (
+    ("android.intent.category.CAR_LAUNCHER", "car"),
+    ("android.intent.category.LEANBACK_LAUNCHER", "tv"),
+    ("android.intent.category.HOME", "home_launcher"),
+    ("android.intent.category.LAUNCHER", "launcher_icon"),
+)
+LAUNCHER_KIND_RANK = {kind: rank for rank, (_category, kind) in enumerate(LAUNCHER_CATEGORIES)}
+LAUNCHER_KIND_RANK["none"] = len(LAUNCHER_CATEGORIES)
 #: Every manifest evidence ``kind`` the phase 5 evaluator understands.
 MANIFEST_EVIDENCE_KINDS = frozenset(
     {
@@ -76,6 +85,7 @@ class ManifestInfo:
     input_methods: list[dict[str, Any]] = field(default_factory=list)
     firebase_services: list[dict[str, Any]] = field(default_factory=list)
     launcher_present: bool = False
+    launcher_kind: str = "none"
     application_class: str = ""
     app_component_factory: str = ""
     uses_cleartext_traffic: bool | None = None
@@ -94,6 +104,7 @@ class ManifestInfo:
             "permissions": sorted(set(self.permissions)),
             "features": sorted(set(self.features)),
             "launcher_present": self.launcher_present,
+            "launcher_kind": self.launcher_kind,
             "application_class": self.application_class,
             "app_component_factory": self.app_component_factory,
             "uses_cleartext_traffic": self.uses_cleartext_traffic,
@@ -459,10 +470,20 @@ def parse_manifest(
                 "config": "",
             }
             info.components.append(entry)
-            if "android.intent.action.MAIN" in actions and (
-                "android.intent.category.LAUNCHER" in categories
+            # A launcher is any activity/alias with MAIN plus one of the four
+            # launcher categories; HOME-only apps are launchers too.
+            if tag in ("activity", "activity-alias") and (
+                "android.intent.action.MAIN" in actions
             ):
-                info.launcher_present = True
+                for category, kind in LAUNCHER_CATEGORIES:
+                    if category not in categories:
+                        continue
+                    info.launcher_present = True
+                    if LAUNCHER_KIND_RANK[kind] < LAUNCHER_KIND_RANK.get(
+                        info.launcher_kind, LAUNCHER_KIND_RANK["none"]
+                    ):
+                        info.launcher_kind = kind
+                    break
             permission = entry["permission"]
             if tag in ("service", "receiver"):
                 if permission == "android.permission.BIND_ACCESSIBILITY_SERVICE" or (
@@ -573,16 +594,35 @@ def evaluate_manifest_evidence(
             detail = "accessibility config: " + (", ".join(values) if values else "missing")
         elif kind == "launcher_present":
             satisfied = info.launcher_present
-            detail = "launcher activity present" if satisfied else "no launcher activity"
+            detail = (
+                f"launcher activity present ({info.launcher_kind})"
+                if satisfied
+                else "no launcher activity"
+            )
         elif kind == "launcher_absent":
             satisfied = not info.launcher_present
             detail = "no launcher activity" if satisfied else "launcher activity present"
         elif kind == "shared_uid_or_privileged_permission":
             wanted = [str(value) for value in entry.get("any_of") or []]
-            held = sorted(set(wanted) & set(info.permissions))
-            satisfied = bool(info.shared_user_id) or bool(held)
-            values = held + ([f"sharedUserId={info.shared_user_id}"] if info.shared_user_id else [])
-            detail = "shared uid or privileged permission"
+            privileged_uids = [
+                value for value in wanted if not value.startswith("android.permission.")
+            ]
+            privileged_permissions = [
+                value for value in wanted if value.startswith("android.permission.")
+            ]
+            held = sorted(set(privileged_permissions) & set(info.permissions))
+            shared_ok = bool(info.shared_user_id) and info.shared_user_id in privileged_uids
+            satisfied = shared_ok or bool(held)
+            values = list(held)
+            if shared_ok:
+                values.append(str(info.shared_user_id))
+            if info.shared_user_id and not shared_ok:
+                detail = (
+                    f"sharedUserId={info.shared_user_id} is not privileged; "
+                    + ("permissions " + ", ".join(held) if held else "no privileged permission held")
+                )
+            else:
+                detail = "shared uid or privileged permission"
         else:
             detail = f"unknown manifest evidence kind {kind!r}"
             log.warning("unknown manifest evidence kind %r", kind)

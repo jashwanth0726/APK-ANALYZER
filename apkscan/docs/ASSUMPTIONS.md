@@ -270,3 +270,92 @@ question was asked; each item below is implemented as described.
     sha256/size are in `extraction.extra_dex`. Supplied DEX files are added
     after the `max_dex_files` limit is applied to the archive so an analyst can
     always include the payload they unpacked outside the tool.
+
+## Third review round (real Launcher3-based sample)
+
+35. **Indicator types.** `IndicatorHit.type` is the registry indicator type
+    (`mime_type`, `intent_action`, `uri_scheme`, `string_contains`, ...). A
+    clause with a `types` list counts only strong values whose type is listed;
+    a clause without `types` is unchanged. `indicator_set` clauses that name
+    `ids` (none in v3.2) are filtered to hits whose set id or value is listed.
+    The reason names the counted types, e.g.
+    `[FAIL] indicators[intent_action]: 0 strong value(s), min 1 (weak 2)`.
+    This stops `image/*` (a `mime_type` value) from satisfying F09_T04's
+    `intent_action` clause; the weak `androidx` intent actions no longer count.
+
+36. **`evidence_basis`.** Computed from the required/`any_of` clauses that
+    actually passed. `apis_corroboration` and `min_distinct_total` are
+    bookkeeping and never decide the basis. One API tier only gives
+    `api_primary`/`api_supporting`/`api_contextual`/`api_generic` (primary wins
+    if several tiers passed); only indicators gives `indicator_only`; only
+    manifest evidence gives `manifest_only`; only a primitive gives `primitive`;
+    only prerequisite techniques gives `technique_chain`; indicators plus APIs
+    gives `indicator_plus_api`; every other combination is `mixed`. A
+    technique with no passing clause (including every `not_evaluated` technique)
+    has an empty basis. `confirming_apis` lists the API ids from passing
+    `apis.*` clauses; `corroborating_apis` lists those from a passing
+    `apis_corroboration` clause. A feature takes the basis of its strongest
+    technique. `clause_results` keeps every clause's pass/fail, role, types and
+    evidence for the report's "Why this status" block.
+
+37. **HTML evidence presentation.** The API table is split into "Confirming
+    APIs" and "Other matched APIs of this technique", ordered app-origin
+    before library, high confidence before low, then class name and API id.
+    Each group shows at most 25 rows and then says
+    `showing 25 of N, full list in report.json`; `report.json` never caps the
+    hits. Indicator evidence shows value, registry type, strength, origin and a
+    smali viewer link (resource hits are shown without a link). Techniques whose
+    basis is `indicator_only` or `manifest_only` show the notice "No API call
+    confirms this technique. The status rests on string constants/manifest
+    entries." No status is changed by this presentation.
+
+38. **Launcher definition.** `launcher_present` is true when an `activity` or
+    `activity-alias` has `android.intent.action.MAIN` and at least one of
+    `LAUNCHER`, `HOME`, `LEANBACK_LAUNCHER`, `CAR_LAUNCHER`. `launcher_kind`
+    records the strongest role with priority car > tv > home_launcher >
+    launcher_icon (`none` when absent), so a HOME-only app is `home_launcher`
+    and is not "no launcher". `launcher_absent`, `SIG_NO_LAUNCHER` and the
+    argument launcher list use the same definition. A bare
+    `manifest.components` clause with no component evidence entry (F36_T02)
+    means "the manifest declares a component"; its result therefore agrees with
+    `launcher_absent` instead of contradicting it.
+
+39. **Foreign-action exclusions.** `SIG_FOREIGN_PACKAGE_ACTION` skips a
+    component whose class name starts with the dotted form of a registry
+    library denylist prefix (`Landroidx/` -> `androidx.`), and skips actions
+    starting with the same library prefixes, `android.`, `com.android.`,
+    `com.google.`, or the app's own package. Every skipped component/action is
+    listed under the signal's `exclusions` in `report.json` and the HTML. Each
+    matched component says whether its class exists in the analyzed DEX
+    (`class present in DEX` / `class not in DEX`); the check uses the phase 2
+    descriptor set, which is also the consistency input.
+
+40. **Shared uid semantics.** `shared_uid_or_privileged_permission` is
+    satisfied only when `sharedUserId` is one of the entry's non-permission
+    `any_of` values (for example `android.uid.system`) or a listed permission
+    is held. Any other `sharedUserId` is recorded in the detail as
+    "not privileged" without satisfying the entry. The engine's
+    `manifest.permissions` clause reads the same evaluated evidence objects
+    (`permission` and `shared_uid_or_privileged_permission`), required items
+    first, so the engine and `declared_unverified` cannot disagree. The CLI
+    asserts that invariant after phase 9: a technique listed in
+    `declared_unverified` may not have a failed required/`any_of` `manifest.*`
+    clause (`check_declared_unverified_consistency`). Violations are internal
+    bugs, not analysis output, and abort with a clear message.
+
+41. **App role hints.** `app_role_hints` is derived from the manifest only:
+    `home_launcher` (HOME category), `input_method` (BIND_INPUT_METHOD
+    service), `system_app` (`android.uid.system`), `accessibility_helper`
+    (accessibility service), `sms_app` (SMS_DELIVER/WAP_PUSH_DELIVER/
+    RESPOND_VIA_MESSAGE/CARRIER_MESSAGING_SERVICE action) and `dialer`
+    (DIAL/CALL/InCallService action). The HTML header prints them with the
+    note that these capabilities are expected for such an app and that
+    "detected" means present in code, not malicious. Statuses and severity are
+    untouched.
+
+42. **Status legend.** `report.json` gains `status_legend` (all five statuses,
+    with `detected` labelled "detected (capability present)") and
+    `status_legend_note` explaining that the label reflects the technique's
+    registry rule, not a malware verdict. The HTML shows the same legend and a
+    feature table with an `evidence_basis` column for the strongest technique;
+    status values themselves are unchanged.

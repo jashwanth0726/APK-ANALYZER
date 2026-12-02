@@ -14,6 +14,7 @@ from ..config import Config
 from ..logging_util import get_logger
 from ..models import (
     ApiHit,
+    ClauseResult,
     EvidenceItem,
     FeatureResult,
     IndicatorHit,
@@ -49,10 +50,13 @@ class ClauseOutcome:
     non_generic: int = 0
     generic: int = 0
     values: list[str] = field(default_factory=list)
+    role: str = "required"
+    types: list[str] = field(default_factory=list)
+    label: str = ""
 
     def describe(self) -> str:
         mark = "PASS" if self.satisfied else "FAIL"
-        return f"[{mark}] {self.src}: {self.detail}"
+        return f"[{mark}] {self.label or self.src}: {self.detail}"
 
 
 class Engine:
@@ -143,23 +147,34 @@ class Engine:
                 sorted({hit.api_id for hit in hits}),
             )
         if src == "indicators":
+            types = [str(value) for value in clause.get("types") or []]
             hits = self._indicator_hits(technique.technique_id)
+            if types:
+                hits = [hit for hit in hits if hit.type in types]
             strong = {hit.value for hit in hits if hit.strength == "strong"}
             weak = {hit.value for hit in hits if hit.strength != "strong"}
             minimum = int(clause.get("min") or 1)
             satisfied = len(strong) >= minimum
+            label = f"indicators[{','.join(types)}]" if types else ""
             return ClauseOutcome(
                 clause,
                 src,
                 satisfied,
-                f"{len(strong)} strong technique indicator(s), min {minimum} (weak {len(weak)})",
+                f"{len(strong)} strong value(s), min {minimum} (weak {len(weak)})",
                 len(strong),
                 len(weak),
                 sorted(strong),
+                types=types,
+                label=label,
             )
         if src == "indicator_set":
             set_id = str(clause.get("id") or "")
+            ids = [str(value) for value in clause.get("ids") or []]
             hits = self.indicators.by_set.get(set_id, [])
+            if ids:
+                # ``ids`` is not used by v3.2; if a registry ever names the
+                # accepted set members, filter without changing ``id``.
+                hits = [hit for hit in hits if hit.set_id in ids or hit.value in ids]
             strong = {hit.value for hit in hits if hit.strength == "strong"}
             weak = {hit.value for hit in hits if hit.strength != "strong"}
             minimum = int(clause.get("min") or 1)
@@ -190,14 +205,29 @@ class Engine:
                 distinct,
             )
         if src == "manifest.permissions":
-            evidence = [e for e in self.manifest.evidence.get(technique.technique_id, []) if e.kind == "permission"]
-            values = [value for item in evidence if item.satisfied for value in item.values]
-            satisfied = bool(values)
+            # Same evidence objects the manifest evaluator produced, so the
+            # engine and ``declared_unverified`` can never disagree: a shared
+            # uid/privileged-permission entry also satisfies a permissions clause.
+            evidence = [
+                e
+                for e in self.manifest.evidence.get(technique.technique_id, [])
+                if e.kind in ("permission", "shared_uid_or_privileged_permission")
+            ]
+            required = [item for item in evidence if item.strength == "required"]
+            pool = required or evidence
+            satisfied = bool(pool) and all(item.satisfied for item in pool) and any(
+                item.satisfied for item in pool
+            )
+            values = [value for item in pool if item.satisfied for value in item.values]
             return ClauseOutcome(
                 clause,
                 src,
                 satisfied,
-                f"{len(values)} permission(s) held" if satisfied else "required permissions missing",
+                (
+                    f"{len(values)} permission/privileged value(s) satisfied"
+                    if satisfied
+                    else "required permissions missing"
+                ),
                 len(values),
                 0,
                 values,
@@ -208,6 +238,19 @@ class Engine:
                 e for e in self.manifest.evidence.get(technique.technique_id, []) if e.kind == kind
             ]
             values = [value for item in evidence if item.satisfied for value in item.values]
+            if (
+                not evidence
+                and kind == "component"
+                and not (set(clause) - {"src", "min"})
+            ):
+                # A bare ``manifest.components`` clause with no component
+                # evidence entry (F36_T02) means "the manifest declares a
+                # component"; it must agree with launcher_absent evidence.
+                values = [
+                    str(component.get("name"))
+                    for component in self.manifest.components
+                    if component.get("name")
+                ]
             satisfied = bool(values)
             return ClauseOutcome(
                 clause,
@@ -248,12 +291,15 @@ class Engine:
         all_ok = True
         for clause in rule.get("all_of") or []:
             outcome = self._eval_clause(technique, clause)
+            outcome.role = "required"
             outcomes.append(outcome)
             if not outcome.satisfied:
                 all_ok = False
         any_of = rule.get("any_of") or []
         if any_of:
             any_outcomes = [self._eval_clause(technique, clause) for clause in any_of]
+            for outcome in any_outcomes:
+                outcome.role = "any_of"
             outcomes.extend(any_outcomes)
             if not any(outcome.satisfied for outcome in any_outcomes):
                 all_ok = False
@@ -268,11 +314,67 @@ class Engine:
                     False,
                     f"{total} non-generic API id(s), need {min_total}",
                     total,
+                    role="min_distinct_total",
                 )
             )
         for clause in rule.get("apis_corroboration") or []:
-            outcomes.append(self._eval_clause(technique, clause))
+            outcome = self._eval_clause(technique, clause)
+            outcome.role = "corroboration"
+            outcomes.append(outcome)
         return all_ok, outcomes
+
+    # -- evidence basis ----------------------------------------------------
+    @staticmethod
+    def _evidence_basis(
+        outcomes: list[ClauseOutcome],
+    ) -> tuple[str, list[str], list[str]]:
+        """Describe the clauses that actually satisfied the rule.
+
+        Only required/any_of clauses decide the basis; ``apis_corroboration``
+        and ``min_distinct_total`` are bookkeeping clauses, never evidence.
+        """
+        components: set[str] = set()
+        confirming: set[str] = set()
+        corroborating: set[str] = set()
+        for outcome in outcomes:
+            if outcome.role == "corroboration":
+                if outcome.satisfied and outcome.src.startswith("apis."):
+                    corroborating.update(outcome.values)
+                continue
+            if outcome.role not in ("required", "any_of") or not outcome.satisfied:
+                continue
+            if outcome.src.startswith("apis."):
+                components.add(outcome.src.split(".", 1)[1])
+                confirming.update(outcome.values)
+            elif outcome.src in ("indicators", "indicator_set"):
+                components.add("indicator")
+            elif outcome.src.startswith("manifest."):
+                components.add("manifest")
+            elif outcome.src == "primitive":
+                components.add("primitive")
+            elif outcome.src == "technique":
+                components.add("technique")
+        api_tiers = components & {"primary", "supporting", "contextual", "generic"}
+        others = components - api_tiers
+        basis = ""
+        if not others:
+            for tier in ("primary", "supporting", "contextual", "generic"):
+                if tier in api_tiers:
+                    basis = f"api_{tier}"
+                    break
+        elif others == {"indicator"} and not api_tiers:
+            basis = "indicator_only"
+        elif others == {"manifest"} and not api_tiers:
+            basis = "manifest_only"
+        elif others == {"primitive"} and not api_tiers:
+            basis = "primitive"
+        elif others == {"technique"} and not api_tiers:
+            basis = "technique_chain"
+        elif others == {"indicator"} and api_tiers:
+            basis = "indicator_plus_api"
+        elif components:
+            basis = "mixed"
+        return basis, sorted(confirming), sorted(corroborating)
 
     # -- status ------------------------------------------------------------
     def _layer_available(self, technique: TechniqueDef) -> tuple[bool, str]:
@@ -430,6 +532,21 @@ class Engine:
                 )
                 status = "not_detected"
 
+        basis, confirming, corroborating = self._evidence_basis(outcomes)
+        result.clause_results = [
+            ClauseResult(
+                src=outcome.src,
+                satisfied=outcome.satisfied,
+                detail=outcome.detail,
+                evidence=list(outcome.values),
+                role=outcome.role,
+                types=list(outcome.types),
+            )
+            for outcome in outcomes
+        ]
+        result.evidence_basis = basis
+        result.confirming_apis = confirming
+        result.corroborating_apis = corroborating
         result.status = status  # type: ignore[assignment]
         result.evidence = self._collect_evidence(technique, outcomes)
         return result
@@ -529,6 +646,7 @@ class Engine:
                 status, reasons = self._composite_status(feature.composite_rule, results)
             else:
                 status, reasons = self._highest_status(results)
+            strongest = self._strongest(results)
             features.append(
                 FeatureResult(
                     feature_id=feature.feature_id,
@@ -537,6 +655,7 @@ class Engine:
                     severity=feature.severity,
                     status=status,  # type: ignore[arg-type]
                     composite=bool(feature.composite_rule),
+                    evidence_basis=strongest.evidence_basis if strongest else "",
                     reasons=reasons,
                     techniques=results,
                 )
@@ -549,11 +668,17 @@ class Engine:
         return features, techniques
 
     @staticmethod
-    def _highest_status(results: list[TechniqueResult]) -> tuple[str, list[str]]:
+    def _strongest(results: list[TechniqueResult]) -> TechniqueResult | None:
         ranked = [result for result in results if result.status != "not_evaluated"]
         if not ranked:
+            return None
+        return max(ranked, key=lambda item: STATUS_RANK.get(item.status, 0))
+
+    @classmethod
+    def _highest_status(cls, results: list[TechniqueResult]) -> tuple[str, list[str]]:
+        best = cls._strongest(results)
+        if best is None:
             return "not_evaluated", ["all techniques unavailable"]
-        best = max(ranked, key=lambda item: STATUS_RANK.get(item.status, 0))
         return best.status, [f"highest technique status from {best.technique_id}"]
 
     def _composite_status(

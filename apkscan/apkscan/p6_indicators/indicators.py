@@ -140,6 +140,7 @@ def evaluate_indicators(
                 set_id=name if name_kind == "set" else "",
                 technique_id=name if name_kind == "technique" else "",
                 value=needle,
+                type=kind,
                 strength="weak" if origin == "library" else strength,
                 location=location,
                 origin=origin,  # type: ignore[arg-type]

@@ -56,6 +56,8 @@ class IndicatorHit(BaseModel):
     set_id: str = ""
     technique_id: str = ""
     value: str = ""
+    #: The registry indicator type (``mime_type``, ``intent_action``, ...).
+    type: str = ""
     strength: Literal["strong", "weak"] = "weak"
     location: Location
     origin: Origin = "unknown"
@@ -77,6 +79,17 @@ class EvidenceItem(BaseModel):
     location: Location | None = None
 
 
+class ClauseResult(BaseModel):
+    """One evaluated evidence clause, kept for the report's "why" block."""
+
+    src: str
+    satisfied: bool
+    detail: str = ""
+    evidence: list[str] = Field(default_factory=list)
+    role: str = "required"
+    types: list[str] = Field(default_factory=list)
+
+
 class TechniqueResult(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -96,6 +109,11 @@ class TechniqueResult(BaseModel):
     corroborated: bool = False
     loader_context_capped: bool = False
     suppressed_by: list[str] = Field(default_factory=list)
+    #: What actually satisfied the rule (see ``Engine._evidence_basis``).
+    evidence_basis: str = ""
+    confirming_apis: list[str] = Field(default_factory=list)
+    corroborating_apis: list[str] = Field(default_factory=list)
+    clause_results: list[ClauseResult] = Field(default_factory=list)
 
 
 class FeatureResult(BaseModel):
@@ -107,6 +125,8 @@ class FeatureResult(BaseModel):
     severity: str = "low"
     status: Status
     composite: bool = False
+    #: ``evidence_basis`` of the strongest technique of this feature.
+    evidence_basis: str = ""
     reasons: list[str] = Field(default_factory=list)
     techniques: list[TechniqueResult] = Field(default_factory=list)
 
@@ -191,5 +211,8 @@ class Report(BaseModel):
     primitives: dict[str, Any] = Field(default_factory=dict)
     registry_issues: list[RegistryIssue] = Field(default_factory=list)
     limitations: list[Limitation] = Field(default_factory=list)
+    app_role_hints: list[str] = Field(default_factory=list)
+    status_legend: dict[str, str] = Field(default_factory=dict)
+    status_legend_note: str = ""
     stats: AnalysisStats = Field(default_factory=AnalysisStats)
     scope: Literal["matched_technique_only", "full"] = "matched_technique_only"

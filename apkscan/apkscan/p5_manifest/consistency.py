@@ -121,3 +121,27 @@ def declared_unverified(
             }
         )
     return rows
+
+
+def check_declared_unverified_consistency(
+    techniques: list[TechniqueResult], manifest: ManifestInfo
+) -> list[str]:
+    """Invariant: a declared_unverified row can never fail a manifest clause.
+
+    The engine's ``manifest.*`` clauses reuse the very same evaluated evidence
+    as this function, so any disagreement is a bug rather than analysis output.
+    """
+    problems: list[str] = []
+    listed = {row["technique_id"] for row in declared_unverified(techniques, manifest)}
+    for technique in techniques:
+        if technique.technique_id not in listed:
+            continue
+        for clause in technique.clause_results:
+            if clause.role not in ("required", "any_of"):
+                continue
+            if clause.src.startswith("manifest.") and not clause.satisfied:
+                problems.append(
+                    f"{technique.technique_id}: declared_unverified but {clause.src} "
+                    f"clause failed ({clause.detail})"
+                )
+    return problems

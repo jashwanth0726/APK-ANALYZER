@@ -551,3 +551,129 @@ def packed_sample(tmp: Path, include_storage: bool = False) -> Path:
             "res/xml/serviceconfig.xml": PACKED_XML_CONFIG.encode("utf-8"),
         },
     )
+
+
+# ---------------------------------------------------------------------------
+# Third review round: indicator-only, launcher, foreign action and shared uid.
+# ---------------------------------------------------------------------------
+
+HOME_LAUNCHER_MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.example.launcher" android:versionCode="1" android:versionName="1.0">
+  <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="33"/>
+  <application android:label="Home">
+    <activity android:name=".LauncherActivity" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.HOME"/>
+      </intent-filter>
+    </activity>
+    <receiver android:name=".Boot" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED"/>
+      </intent-filter>
+    </receiver>
+  </application>
+</manifest>
+"""
+
+LIBRARY_ACTION_MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.example.work" android:versionCode="1" android:versionName="1.0">
+  <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="33"/>
+  <application android:label="Work">
+    <receiver android:name="androidx.work.impl.diagnostics.DiagnosticsReceiver" android:exported="true">
+      <intent-filter>
+        <action android:name="androidx.work.diagnostics.REQUEST_DIAGNOSTICS"/>
+      </intent-filter>
+    </receiver>
+    <receiver android:name="com.evil.R" android:exported="true">
+      <intent-filter>
+        <action android:name="com.other.START"/>
+      </intent-filter>
+    </receiver>
+  </application>
+</manifest>
+"""
+
+
+def shared_uid_manifest(shared_uid: str) -> str:
+    return f"""<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.example.shared"
+    android:sharedUserId="{shared_uid}"
+    android:versionCode="1"
+    android:versionName="1.0">
+  <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="33"/>
+  <application android:label="Shared">
+    <activity android:name=".MainActivity"/>
+  </application>
+</manifest>
+"""
+
+
+def indicator_only_dex() -> bytes:
+    """One strong indicator string and no confirming API call."""
+    builder = DexBuilder("Compose.java")
+    klass = builder.add_class("Lcom/example/indicator/Compose;")
+    klass.add_method(
+        "<init>",
+        "()V",
+        ACC_PUBLIC | ACC_CONSTRUCTOR,
+        [("invoke-direct", [0], "Ljava/lang/Object;-><init>()V"), ("return-void",)],
+    )
+    klass.add_method(
+        "compose",
+        "()V",
+        ACC_PUBLIC | ACC_STATIC,
+        [
+            ("const-string", 0, "android.intent.action.SENDTO"),
+            ("return-void",),
+        ],
+    )
+    return builder.build()
+
+
+def simple_class_dex(descriptor: str) -> bytes:
+    builder = DexBuilder("Simple.java")
+    klass = builder.add_class(descriptor)
+    klass.add_method(
+        "<init>",
+        "()V",
+        ACC_PUBLIC | ACC_CONSTRUCTOR,
+        [("invoke-direct", [0], "Ljava/lang/Object;-><init>()V"), ("return-void",)],
+    )
+    return builder.build()
+
+
+def home_launcher_apk(tmp: Path) -> Path:
+    return _write_apk(
+        tmp / "home-launcher.apk",
+        HOME_LAUNCHER_MANIFEST,
+        {"classes.dex": simple_class_dex("Lcom/example/launcher/LauncherActivity;")},
+    )
+
+
+def library_action_apk(tmp: Path) -> Path:
+    return _write_apk(
+        tmp / "library-action.apk",
+        LIBRARY_ACTION_MANIFEST,
+        {"classes.dex": simple_class_dex("Lcom/evil/R;")},
+    )
+
+
+def shared_uid_apk(tmp: Path, privileged: bool = True) -> Path:
+    shared_uid = "android.uid.system" if privileged else "com.example.shared"
+    return _write_apk(
+        tmp / ("shared-uid.apk" if privileged else "shared-uid-unprivileged.apk"),
+        shared_uid_manifest(shared_uid),
+        {"classes.dex": simple_class_dex("Lcom/example/shared/MainActivity;")},
+    )
+
+
+def indicator_only_apk(tmp: Path) -> Path:
+    return _write_apk(
+        tmp / "indicator-only.apk",
+        BENIGN_MANIFEST,
+        {"classes.dex": indicator_only_dex()},
+    )

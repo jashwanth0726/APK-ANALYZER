@@ -5,7 +5,7 @@ annotates the report and never changes a technique status or evaluation.json.
 """
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Iterable
 
 from ..logging_util import get_logger
 from .manifest import ManifestInfo
@@ -34,6 +34,7 @@ ALLOWED_COMPONENT_MATCH_KEYS = frozenset(
     }
 )
 _PLATFORM_PREFIXES = ("android.", "com.android.", "com.google.")
+_PLATFORM_REASON = "platform/Google package"
 
 
 def match_key_problems(match: Any) -> list[str]:
@@ -60,14 +61,51 @@ def match_key_problems(match: Any) -> list[str]:
     return problems
 
 
-def _foreign_action(action: str, package: str | None) -> bool:
+def _dotted_prefix(descriptor_prefix: str) -> str:
+    """``Landroidx/`` -> ``androidx.`` so manifest class names can match it."""
+    text = descriptor_prefix
+    if text.startswith("L"):
+        text = text[1:]
+    if text.endswith("/"):
+        text = text[:-1]
+    text = text.replace("/", ".")
+    return text if text.endswith(".") else f"{text}."
+
+
+def _foreign_exclusion(
+    action: str, package: str | None, library_prefixes: Iterable[str]
+) -> str | None:
+    """Why ``action`` is not a foreign package action, or ``None`` if it is."""
     if not action or "." not in action:
-        return False
+        return "not a package-qualified action"
     if action.startswith(_PLATFORM_PREFIXES):
-        return False
+        return _PLATFORM_REASON
     if package and (action == package or action.startswith(f"{package}.")):
-        return False
-    return True
+        return "the app's own package"
+    for prefix in library_prefixes:
+        dotted = _dotted_prefix(prefix)
+        if action.startswith(dotted):
+            return f"library prefix {dotted}"
+    return None
+
+
+def _descriptor(name: str) -> str:
+    if name.startswith("L") and name.endswith(";"):
+        return name
+    return "L" + name.replace(".", "/") + ";"
+
+
+def _class_present(name: str, class_names: set[str] | None) -> bool | None:
+    if class_names is None:
+        return None
+    return _descriptor(name) in class_names
+
+
+def _presence_label(name: str, class_names: set[str] | None) -> str:
+    present = _class_present(name, class_names)
+    if present is None:
+        return "class presence unknown"
+    return "class present in DEX" if present else "class not in DEX"
 
 
 def _permissions(condition: dict[str, Any], manifest: ManifestInfo) -> list[str] | None:
@@ -77,7 +115,11 @@ def _permissions(condition: dict[str, Any], manifest: ManifestInfo) -> list[str]
 
 
 def _component_action(
-    condition: dict[str, Any], manifest: ManifestInfo
+    condition: dict[str, Any],
+    manifest: ManifestInfo,
+    library_prefixes: Iterable[str],
+    class_names: set[str] | None,
+    exclusions: list[str],
 ) -> list[str] | None:
     types = [str(value) for value in condition.get("component_types") or []]
     actions = {str(value) for value in condition.get("actions_any_of") or []}
@@ -89,29 +131,44 @@ def _component_action(
             continue
         if exported is not None and component.get("exported_bool") is not exported:
             continue
+        name = str(component.get("name") or "")
         component_actions = [str(value) for value in component.get("actions") or []]
-        if actions:
-            hits = [action for action in component_actions if action in actions]
-        elif foreign:
-            hits = [
-                action
-                for action in component_actions
-                if _foreign_action(action, manifest.package)
-            ]
+        if foreign:
+            # Framework/library components are not evidence of a foreign
+            # package intent: androidx.work's own diagnostics receiver, for
+            # example, follows its library's internal action.
+            library_prefix = next(
+                (
+                    _dotted_prefix(prefix)
+                    for prefix in library_prefixes
+                    if name.startswith(_dotted_prefix(prefix))
+                ),
+                None,
+            )
+            if library_prefix:
+                exclusions.append(f"component {name} (library prefix {library_prefix})")
+                continue
+            candidates = (
+                [action for action in component_actions if action in actions]
+                if actions
+                else component_actions
+            )
+            hits: list[str] = []
+            for action in candidates:
+                reason = _foreign_exclusion(action, manifest.package, library_prefixes)
+                if reason:
+                    exclusions.append(f"action {action} on {name} ({reason})")
+                    continue
+                hits.append(action)
         else:
-            hits = []
-        if foreign and actions:
-            hits = [
-                action
-                for action in hits
-                if _foreign_action(action, manifest.package)
-            ]
+            hits = [action for action in component_actions if action in actions]
         if not actions and not foreign:
-            matched.append(f"{component.get('type')} {component.get('name')}")
+            matched.append(f"{component.get('type')} {name}")
             continue
         if hits:
             matched.append(
-                f"{component.get('type')} {component.get('name')} -> {', '.join(hits)}"
+                f"{component.get('type')} {name} "
+                f"({_presence_label(name, class_names)}) -> {', '.join(hits)}"
             )
     return matched or None
 
@@ -169,13 +226,19 @@ def _accessibility(condition: dict[str, Any], manifest: ManifestInfo) -> list[st
     return matched or None
 
 
-def _match(condition: Any, manifest: ManifestInfo) -> list[str] | None:
+def _match(
+    condition: Any,
+    manifest: ManifestInfo,
+    library_prefixes: Iterable[str],
+    class_names: set[str] | None,
+    exclusions: list[str],
+) -> list[str] | None:
     if not isinstance(condition, dict):
         return None
     if "any_of" in condition:
         matched: list[str] = []
         for branch in condition.get("any_of") or []:
-            found = _match(branch, manifest)
+            found = _match(branch, manifest, library_prefixes, class_names, exclusions)
             if found:
                 matched.extend(found)
         return matched or None
@@ -186,7 +249,13 @@ def _match(condition: Any, manifest: ManifestInfo) -> list[str] | None:
             return None
         matched.extend(f"permission {value}" for value in found)
     if "component_action" in condition:
-        found = _component_action(condition["component_action"], manifest)
+        found = _component_action(
+            condition["component_action"],
+            manifest,
+            library_prefixes,
+            class_names,
+            exclusions,
+        )
         if not found:
             return None
         matched.extend(found)
@@ -218,26 +287,43 @@ def _match(condition: Any, manifest: ManifestInfo) -> list[str] | None:
 
 
 def evaluate_signals(
-    signals: list[dict[str, Any]], manifest: ManifestInfo
+    signals: list[dict[str, Any]],
+    manifest: ManifestInfo,
+    class_names: set[str] | None = None,
+    library_prefixes: Iterable[str] = (),
 ) -> list[dict[str, Any]]:
-    """Return the signals that matched, each with the manifest items that fired."""
+    """Return the signals that matched, each with the manifest items that fired.
+
+    ``class_names`` (descriptors from the analyzed DEX) lets a component match
+    say whether the class actually exists in the code.  ``library_prefixes``
+    excludes bundled framework/library components and actions from the
+    foreign-action signal.
+    """
     if not manifest.available:
         return []
     results: list[dict[str, Any]] = []
     for signal in signals:
         signal_id = str(signal.get("signal_id") or "")
-        matched = _match(signal.get("match") or {}, manifest)
+        exclusions: list[str] = []
+        matched = _match(
+            signal.get("match") or {},
+            manifest,
+            library_prefixes,
+            class_names,
+            exclusions,
+        )
         if not matched:
             continue
-        results.append(
-            {
-                "signal_id": signal_id,
-                "name": str(signal.get("name") or signal_id),
-                "severity": str(signal.get("severity") or "low"),
-                "mitre": list(signal.get("mitre") or []),
-                "description": str(signal.get("description") or ""),
-                "matched": matched,
-            }
-        )
+        entry: dict[str, Any] = {
+            "signal_id": signal_id,
+            "name": str(signal.get("name") or signal_id),
+            "severity": str(signal.get("severity") or "low"),
+            "mitre": list(signal.get("mitre") or []),
+            "description": str(signal.get("description") or ""),
+            "matched": matched,
+        }
+        if exclusions:
+            entry["exclusions"] = list(dict.fromkeys(exclusions))
+        results.append(entry)
     log.info("%d manifest signal(s) matched", len(results))
     return results

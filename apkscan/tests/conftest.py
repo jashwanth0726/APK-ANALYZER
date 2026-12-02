@@ -37,6 +37,11 @@ def tmp_apks(tmp_path):
         "surrogate": build.surrogate_apk(tmp_path),
         "packed": build.packed_sample(tmp_path),
         "packed_storage": build.packed_sample(tmp_path, include_storage=True),
+        "home_launcher": build.home_launcher_apk(tmp_path),
+        "library_action": build.library_action_apk(tmp_path),
+        "shared_uid": build.shared_uid_apk(tmp_path),
+        "shared_uid_unprivileged": build.shared_uid_apk(tmp_path, privileged=False),
+        "indicator_only": build.indicator_only_apk(tmp_path),
     }
 
 

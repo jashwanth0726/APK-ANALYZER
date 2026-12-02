@@ -26,6 +26,7 @@ from ..p2_disasm.disasm import DisasmResult
 from ..p4_mapping.mapping import PreliminaryMapping
 from ..p5_manifest.consistency import ConsistencyResult
 from ..p5_manifest.manifest import ManifestInfo
+from ..p5_manifest.roles import ROLE_HINT_NOTE
 from ..p6_indicators.indicators import IndicatorResult
 from ..p7_args.args import ArgAnalysis
 from ..p8_primitives.primitives import PrimitiveResult
@@ -37,6 +38,20 @@ log = get_logger(__name__)
 SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 TEMPLATE_DIR = Path(__file__).parent / "templates"
 _VIEWER_FILE_LIMIT = 300
+#: Per-group API table cap in the HTML; report.json always keeps every hit.
+_HIT_GROUP_CAP = 25
+STATUS_LEGEND = {
+    "detected": "detected (capability present)",
+    "partial_evidence": "partial evidence",
+    "context_required": "context required",
+    "not_detected": "not detected",
+    "not_evaluated": "not evaluated",
+}
+STATUS_LEGEND_NOTE = (
+    "detected (capability present) means the technique's registry evidence rule "
+    "is satisfied: the capability is present in the code. It is not a malware "
+    "verdict, and an absent or partial result is not proof of absence."
+)
 
 
 def _distinct_api_ids(mapping: PreliminaryMapping) -> set[str]:
@@ -199,6 +214,31 @@ def _limitations(
     return limitations
 
 
+def _hit_sort_key(hit: ApiHit) -> tuple[Any, ...]:
+    return (
+        0 if hit.origin == "app" else 1,
+        0 if hit.origin_confidence == "high" else 1,
+        hit.calling_class,
+        hit.api_id,
+        hit.location.dex,
+        hit.location.line,
+    )
+
+
+def technique_hit_groups(techniques: list[TechniqueResult]) -> dict[str, dict[str, list[ApiHit]]]:
+    """Split each technique's hits into confirming and other, in display order."""
+    groups: dict[str, dict[str, list[ApiHit]]] = {}
+    for technique in techniques:
+        confirming_ids = set(technique.confirming_apis)
+        confirming = [hit for hit in technique.hits if hit.api_id in confirming_ids]
+        other = [hit for hit in technique.hits if hit.api_id not in confirming_ids]
+        groups[technique.technique_id] = {
+            "confirming": sorted(confirming, key=_hit_sort_key),
+            "other": sorted(other, key=_hit_sort_key),
+        }
+    return groups
+
+
 def build_report(
     extracted: Extracted,
     manifest: ManifestInfo,
@@ -217,6 +257,7 @@ def build_report(
     analysis_completeness: str = "complete",
     completeness_reasons: list[str] | None = None,
     declared_unverified: list[dict[str, Any]] | None = None,
+    app_role_hints: list[str] | None = None,
 ) -> Report:
     hits: list[ApiHit] = []
     for api_hits in mapping.by_api.values():
@@ -302,6 +343,9 @@ def build_report(
         limitations=_limitations(
             extracted, disasm, arguments, techniques, mapping, hits, consistency
         ),
+        app_role_hints=app_role_hints or [],
+        status_legend=dict(STATUS_LEGEND),
+        status_legend_note=STATUS_LEGEND_NOTE,
         stats=stats,
         scope="full" if config.full_report else "matched_technique_only",
     )
@@ -410,6 +454,9 @@ def write_reports(
         report=report,
         features=features,
         techniques=techniques,
+        hit_groups=technique_hit_groups(report.techniques),
+        hit_group_cap=_HIT_GROUP_CAP,
+        role_hint_note=ROLE_HINT_NOTE,
         viewer_note=viewer_note,
         status_order=["detected", "partial_evidence", "context_required"],
     )

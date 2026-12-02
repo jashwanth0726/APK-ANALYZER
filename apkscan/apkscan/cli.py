@@ -19,6 +19,7 @@ from .p1_extract.extract import (
 from .p2_disasm.disasm import Disassembly
 from .p4_mapping.mapping import map_hits
 from .p5_manifest.consistency import (
+    check_declared_unverified_consistency,
     completeness,
     compute_consistency,
     declared_unverified,
@@ -28,6 +29,7 @@ from .p5_manifest.manifest import (
     parse_manifest,
     read_package,
 )
+from .p5_manifest.roles import app_role_hints
 from .p5_manifest.signals import evaluate_signals
 from .p6_indicators.indicators import evaluate_indicators
 from .p7_args.args import analyze_arguments
@@ -114,7 +116,12 @@ def _pipelines(
     verdict, verdict_reasons = completeness(
         consistency, extracted.findings, analyst_supplied=bool(extracted.extra_dex)
     )
-    signals = evaluate_signals(registries.manifest_signals, manifest)
+    signals = evaluate_signals(
+        registries.manifest_signals,
+        manifest,
+        class_names=disasm.class_names,
+        library_prefixes=registries.library_prefixes,
+    )
     click.echo(
         f"  consistency: {len(consistency.present)}/{len(consistency.declared)} declared "
         f"classes present, analysis completeness={verdict}, {len(signals)} manifest signal(s)"
@@ -165,6 +172,9 @@ def _pipelines(
         config,
     )
     features, techniques = engine.run()
+    consistency_problems = check_declared_unverified_consistency(techniques, manifest)
+    if consistency_problems:  # pragma: no cover - internal invariant
+        raise RuntimeError("; ".join(consistency_problems))
     detected = [feature for feature in features if feature.status == "detected"]
     click.echo(f"  {len(detected)} detected features of {len(features)}")
 
@@ -187,6 +197,7 @@ def _pipelines(
         analysis_completeness=verdict,
         completeness_reasons=verdict_reasons,
         declared_unverified=declared_unverified(techniques, manifest),
+        app_role_hints=app_role_hints(manifest),
     )
     write_reports(outdir, report, disasm, config, json_only=json_only)
     click.echo(f"report: {outdir / 'report.json'}")
