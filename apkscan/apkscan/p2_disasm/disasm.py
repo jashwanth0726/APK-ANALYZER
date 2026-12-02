@@ -18,6 +18,7 @@ from ..logging_util import get_logger
 from ..models import ApiHit, Location
 from ..p1_extract.extract import DexInput
 from ..p3_apimatch.matcher import Hierarchy, Matcher, OriginClassifier
+from ..p3_apimatch.renamed_libs import RenamedLibrary, detect_renamed_libraries
 from ..registry.api_index import ApiIndex
 from ..registry.loader import Registries
 from ..textutil import safe_text
@@ -77,6 +78,7 @@ class DisasmResult:
     error_limit_reached: bool = False
     all_hits: list[ApiHit] = field(default_factory=list)
     class_names: set[str] = field(default_factory=set)
+    renamed_libraries: list[RenamedLibrary] = field(default_factory=list)
 
 
 class Disassembly:
@@ -99,6 +101,7 @@ class Disassembly:
         dex_files: list[DexInput],
         package: str | None,
         component_prefixes: list[str] | None = None,
+        protected_classes: list[str] | None = None,
     ) -> DisasmResult:
         result = DisasmResult(
             disasm_dir=self.disasm_dir,
@@ -136,11 +139,27 @@ class Disassembly:
                     }
                 )
 
+        # FIX 1: detect re-rooted known libraries now that every DEX has been
+        # parsed, before any hit is classified, so the engine sees the
+        # corrected origins without a second pass.
+        result.renamed_libraries = detect_renamed_libraries(
+            result.class_names,
+            self.registries.library_fingerprints,
+            protected_names=[*(protected_classes or ()), *((package,) if package else ())],
+        )
+        renamed_prefixes = {
+            finding.prefix: finding.origin_reason
+            for finding in result.renamed_libraries
+            if finding.prefix
+        }
+
         matcher = Matcher(
             self.registries,
             self.api_index,
             result.hierarchy,
-            OriginClassifier(self.registries, package, component_prefixes),
+            OriginClassifier(
+                self.registries, package, component_prefixes, renamed_prefixes
+            ),
         )
 
         with (

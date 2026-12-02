@@ -6,7 +6,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterator
 
-from ..config import API_REGISTRY_NAME, FEATURE_REGISTRY_NAME, MANIFEST_SIGNALS_NAME
+from ..config import (
+    API_REGISTRY_NAME,
+    FEATURE_REGISTRY_NAME,
+    LIBRARY_FINGERPRINTS_NAME,
+    MANIFEST_SIGNALS_NAME,
+    PACKER_FINGERPRINTS_NAME,
+)
 from ..logging_util import get_logger
 from ..models import RegistryIssue
 
@@ -118,6 +124,9 @@ class Registries:
     issues: list[RegistryIssue] = field(default_factory=list)
     manifest_signals: list[dict[str, Any]] = field(default_factory=list)
     signals_meta: dict[str, Any] = field(default_factory=dict)
+    library_fingerprints: dict[str, set[str]] = field(default_factory=dict)
+    packer_fingerprints: list[dict[str, Any]] = field(default_factory=list)
+    library_fingerprints_meta: dict[str, Any] = field(default_factory=dict)
 
     @property
     def library_prefixes(self) -> tuple[str, ...]:
@@ -214,6 +223,104 @@ def _seed_framework_ancestors(registries: Registries) -> None:
         registries.defaults["framework_ancestors"] = seeds
 
 
+PACKER_KEYS = frozenset(
+    {
+        "packer_id",
+        "name",
+        "string_any_of",
+        "symbol_any_of",
+        "asset_name_any_of",
+        "asset_extension_any_of",
+        "jni_prefix_any_of",
+    }
+)
+
+
+def _load_library_fingerprints(
+    path: Path, issues: list[RegistryIssue]
+) -> tuple[dict[str, set[str]], dict[str, Any]]:
+    if not path.is_file():
+        return {}, {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        issues.append(
+            RegistryIssue(
+                code="library_fingerprints_unreadable",
+                severity="error",
+                message=f"cannot read {path.name}: {exc}",
+            )
+        )
+        return {}, {}
+    families: dict[str, set[str]] = {}
+    for family, values in (payload.get("families") or {}).items():
+        if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
+            issues.append(
+                RegistryIssue(
+                    code="library_fingerprint_invalid",
+                    severity="error",
+                    message=f"family {family!r} must be a list of sub-package paths",
+                    context={"family": str(family)},
+                )
+            )
+            continue
+        families[str(family)] = {value.strip("/") for value in values if value.strip("/")}
+    return families, payload
+
+
+def _load_packer_fingerprints(
+    path: Path, issues: list[RegistryIssue]
+) -> list[dict[str, Any]]:
+    if not path.is_file():
+        return []
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        issues.append(
+            RegistryIssue(
+                code="packer_fingerprints_unreadable",
+                severity="error",
+                message=f"cannot read {path.name}: {exc}",
+            )
+        )
+        return []
+    entries: list[dict[str, Any]] = []
+    for index, raw in enumerate(payload.get("packers") or []):
+        if not isinstance(raw, dict):
+            issues.append(
+                RegistryIssue(
+                    code="packer_fingerprint_invalid",
+                    severity="error",
+                    message=f"packer entry {index} is not an object",
+                )
+            )
+            continue
+        unknown = sorted(set(raw) - PACKER_KEYS)
+        for key in unknown:
+            # Unknown keys fail loudly: a typo must never silently disable a
+            # fingerprint.
+            issues.append(
+                RegistryIssue(
+                    code="unknown_packer_key",
+                    severity="error",
+                    message=f"packer entry {index} has unknown key {key!r}",
+                    context={"index": index, "key": key},
+                )
+            )
+        if not str(raw.get("packer_id") or ""):
+            issues.append(
+                RegistryIssue(
+                    code="packer_missing_id",
+                    severity="error",
+                    message=f"packer entry {index} has no packer_id",
+                    context={"index": index},
+                )
+            )
+            continue
+        entries.append(raw)
+    return entries
+
+
 def load_registries(registry_dir: Path | str) -> Registries:
     root = Path(registry_dir)
     api_path = root / API_REGISTRY_NAME
@@ -226,6 +333,12 @@ def load_registries(registry_dir: Path | str) -> Registries:
         signals_meta = json.loads(signals_path.read_text(encoding="utf-8"))
 
     issues: list[RegistryIssue] = []
+    library_fingerprints, library_meta = _load_library_fingerprints(
+        root / LIBRARY_FINGERPRINTS_NAME, issues
+    )
+    packer_fingerprints = _load_packer_fingerprints(
+        root / PACKER_FINGERPRINTS_NAME, issues
+    )
     entries = [
         _normalize_api_entry(raw, issues)
         for raw in api_meta.get("api_signatures") or []
@@ -311,6 +424,9 @@ def load_registries(registry_dir: Path | str) -> Registries:
             item for item in signals_meta.get("signals") or [] if isinstance(item, dict)
         ],
         signals_meta=signals_meta,
+        library_fingerprints=library_fingerprints,
+        packer_fingerprints=packer_fingerprints,
+        library_fingerprints_meta=library_meta,
     )
     _seed_framework_ancestors(registries)
     log.debug(

@@ -677,3 +677,190 @@ def indicator_only_apk(tmp: Path) -> Path:
         BENIGN_MANIFEST,
         {"classes.dex": indicator_only_dex()},
     )
+
+
+# ---------------------------------------------------------------------------
+# Fourth review round: renamed libraries, native shell, encrypted payloads.
+# ---------------------------------------------------------------------------
+
+RENAMED_PACKAGE = "R9ec6339AX.Re49eaf5AX.Rb76c0a5AX.Ra420a12AX"
+
+RENAMED_PERMISSIONS = [
+    "android.permission.READ_EXTERNAL_STORAGE",
+    "android.permission.WRITE_EXTERNAL_STORAGE",
+    "android.permission.RECORD_AUDIO",
+    "android.permission.REQUEST_INSTALL_PACKAGES",
+    "android.permission.REQUEST_DELETE_PACKAGES",
+]
+
+
+def renamed_manifest() -> str:
+    """A sample-shaped manifest: 99 components, 5 permissions, two categories."""
+    permission_lines = "\n".join(
+        f'  <uses-permission android:name="{name}"/>' for name in RENAMED_PERMISSIONS
+    )
+    components = [
+        """    <activity android:name=".Main" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+        <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
+      </intent-filter>
+    </activity>"""
+    ]
+    for index in range(98):
+        tag = "service" if index % 2 else "receiver"
+        components.append(
+            f'    <{tag} android:name=".Cmp{index}" android:exported="false"/>'
+        )
+    return f"""<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="{RENAMED_PACKAGE}"
+    android:versionCode="9"
+    android:versionName="9.0">
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
+{permission_lines}
+  <application android:label="System Service">
+{chr(10).join(components)}
+  </application>
+</manifest>
+"""
+
+
+#: AndroidX sub-packages re-rooted under one obfuscated first segment.
+RENAMED_ANDROIDX_LAYOUT = {
+    "media3/exoplayer": 12,
+    "media3/common": 6,
+    "glance/appwidget": 6,
+    "datastore/preferences": 6,
+    "fragment/app": 6,
+    "mediarouter/media": 6,
+    "credentials/playservices": 6,
+    "window/layout": 6,
+    "emoji2/text": 6,
+    "room/support": 6,
+}
+
+
+def renamed_androidx_dex() -> bytes:
+    """66 classes under ``Ltlydtdl/`` that mirror androidx's package layout."""
+    builder = DexBuilder("Renamed.java")
+    for path, count in RENAMED_ANDROIDX_LAYOUT.items():
+        for index in range(count):
+            klass = builder.add_class(f"Ltlydtdl/{path}/K{index};")
+            klass.add_method(
+                "<init>",
+                "()V",
+                ACC_PUBLIC | ACC_CONSTRUCTOR,
+                [("invoke-direct", [0], "Ljava/lang/Object;-><init>()V"), ("return-void",)],
+            )
+    return builder.build()
+
+
+def minimal_elf(
+    exports: tuple[str, ...] = (),
+    imports: tuple[str, ...] = ("dlopen", "mmap"),
+) -> bytes:
+    """Build a tiny 64-bit x86_64 ELF with a dynamic symbol table.
+
+    Only the section table and ``.dynsym``/``.dynstr`` are real; the file is
+    never loaded or executed, it just exercises the pure-Python parser.
+    """
+    import struct
+
+    names: list[bytes] = [b""]
+    symbols: list[tuple[int, int, int]] = []  # (name_offset, info, shndx)
+    seen: set[str] = set()
+
+    def add(name: str, shndx: int) -> None:
+        if name in seen:
+            return
+        seen.add(name)
+        encoded = name.encode("ascii")
+        offset = sum(len(value) for value in names)
+        names.append(encoded + b"\x00")
+        symbols.append((offset, 0x12, shndx))
+
+    for name in exports:
+        add(name, 1)
+    for name in imports:
+        add(name, 0)
+    dynstr = b"".join(names)
+    dynsym = b"\x00" * 24 + b"".join(
+        struct.pack("<IBBHQQ", offset, info, 0, shndx, 0, 0)
+        for offset, info, shndx in symbols
+    )
+    shstrtab = b"\x00.dynstr\x00.dynsym\x00.shstrtab\x00"
+
+    def align(value: int, boundary: int = 8) -> int:
+        return (value + boundary - 1) // boundary * boundary
+
+    dynstr_off = 64
+    dynsym_off = align(dynstr_off + len(dynstr))
+    shstr_off = align(dynsym_off + len(dynsym))
+    shoff = align(shstr_off + len(shstrtab))
+
+    header = bytearray(64)
+    header[0:4] = b"\x7fELF"
+    header[4] = 2  # ELFCLASS64
+    header[5] = 1  # little endian
+    header[6] = 1  # EV_CURRENT
+    struct.pack_into("<HHI", header, 16, 3, 62, 1)  # ET_DYN, EM_X86_64, version
+    struct.pack_into("<Q", header, 0x28, shoff)
+    struct.pack_into("<HHHHHH", header, 0x34, 64, 56, 0, 64, 4, 3)
+
+    def section(name_off: int, sh_type: int, offset: int, size: int, link: int, entsize: int, align_: int) -> bytes:
+        return struct.pack(
+            "<IIQQQQIIQQ", name_off, sh_type, 0, 0, offset, size, link, 0, align_, entsize
+        )
+
+    sections = b"".join(
+        [
+            b"\x00" * 64,
+            section(1, 3, dynstr_off, len(dynstr), 0, 0, 1),
+            section(9, 11, dynsym_off, len(dynsym), 1, 24, 8),
+            section(17, 3, shstr_off, len(shstrtab), 0, 0, 1),
+        ]
+    )
+    payload = bytearray()
+    payload.extend(header)
+    payload.extend(b"\x00" * (dynstr_off - len(payload)))
+    payload.extend(dynstr)
+    payload.extend(b"\x00" * (dynsym_off - len(payload)))
+    payload.extend(dynsym)
+    payload.extend(b"\x00" * (shstr_off - len(payload)))
+    payload.extend(shstrtab)
+    payload.extend(b"\x00" * (shoff - len(payload)))
+    payload.extend(sections)
+    return bytes(payload)
+
+
+SHELL_EXPORTS = (
+    "JNI_OnLoad",
+    "Java_np_protect_assets_Shell2Application_i",
+    "Java_np_protect_assets_p_a_doHook",
+    "Java_np_protect_assets_p_a_doUnhook",
+    "lsplant_hook",
+)
+
+SHELL_IMPORTS = ("dlopen", "mmap", "mprotect", "__android_log_print")
+
+
+def renamed_packed_sample(tmp: Path) -> Path:
+    """Reproduce the packed-sample facts: renamed libs, shell, encrypted blobs."""
+    shell = minimal_elf(exports=SHELL_EXPORTS, imports=SHELL_IMPORTS)
+    # The zlib stream inflates to a valid but benign DEX: the point of the
+    # fixture is that it is followed, not that the payload behaves.
+    inflated = zlib.compress(simple_class_dex("Lx/n;"))
+    return _write_apk(
+        tmp / "renamed-packed.apk",
+        renamed_manifest(),
+        {"classes.dex": renamed_androidx_dex()},
+        extra_files={
+            "assets/rpaaTzm.vex": os.urandom(1024 * 1024),
+            "assets/lssicfr/kgmkcxouvvsrwq": inflated,
+            "assets/pt": os.urandom(320 * 1024),
+            "assets/kasperhuesos/x86/a.so": shell,
+            "assets/kasperhuesos/x86/b.so": shell,
+        },
+    )

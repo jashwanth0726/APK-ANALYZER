@@ -5,6 +5,7 @@ annotates the report and never changes a technique status or evaluation.json.
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Iterable
 
 from ..logging_util import get_logger
@@ -16,13 +17,17 @@ ALLOWED_MATCH_KEYS = frozenset(
     {
         "any_of",
         "permissions_any_of",
+        "permissions_all_of",
         "component_action",
         "service_attr",
+        "no_foreground_service_type",
         "meta",
         "application_attr",
         "accessibility_config",
         "launcher_absent",
         "launcher_present",
+        "native_elf_in_assets",
+        "random_component_names",
     }
 )
 ALLOWED_COMPONENT_MATCH_KEYS = frozenset(
@@ -112,6 +117,72 @@ def _permissions(condition: dict[str, Any], manifest: ManifestInfo) -> list[str]
     wanted = [str(value) for value in condition.get("permissions_any_of") or []]
     held = [value for value in wanted if value in manifest.permissions]
     return held or None
+
+
+def _permissions_all(
+    condition: dict[str, Any], manifest: ManifestInfo
+) -> list[str] | None:
+    wanted = [str(value) for value in condition.get("permissions_all_of") or []]
+    if not wanted:
+        return None
+    if all(value in manifest.permissions for value in wanted):
+        return [f"permission {value}" for value in wanted]
+    return None
+
+
+def _no_foreground_service_type(
+    condition: dict[str, Any], manifest: ManifestInfo
+) -> list[str] | None:
+    """True only when no service declares one of the named FGS types."""
+    forbidden = {
+        str(value) for value in condition.get("no_foreground_service_type") or []
+    }
+    if not forbidden:
+        return None
+    for component in manifest.components:
+        if component.get("type") != "service":
+            continue
+        declared = set(component.get("foreground_service_types") or [])
+        if forbidden & declared:
+            return None
+    return ["no service declares foregroundServiceType " + ", ".join(sorted(forbidden))]
+
+
+def _looks_random(token: str) -> bool:
+    """Documented random-identifier heuristic for component class names.
+
+    A segment is random-looking when (a) it mixes at least two digits with at
+    least two letters, or (b) it is at least six letters long and at least 70%
+    of them are consonants.  Ordinary names such as ``AccessibilitySvc`` fail
+    both tests, while packer names such as ``Ra420a12AX`` pass the first.
+    """
+    cleaned = re.sub(r"[^0-9A-Za-z]", "", token)
+    if len(cleaned) < 6:
+        return False
+    digits = sum(1 for char in cleaned if char.isdigit())
+    letters = sum(1 for char in cleaned if char.isalpha())
+    if digits >= 2 and letters >= 2:
+        return True
+    if letters < 6:
+        return False
+    vowels = set("aeiouAEIOU")
+    consonants = sum(1 for char in cleaned if char.isalpha() and char not in vowels)
+    return consonants / letters >= 0.7
+
+
+def _random_component_names(manifest: ManifestInfo) -> list[str] | None:
+    names = [str(component.get("name") or "") for component in manifest.components]
+    names = [name for name in names if name]
+    if not names:
+        return None
+    suspicious = [
+        name
+        for name in names
+        if _looks_random(name.rsplit(".", 1)[-1])
+    ]
+    if len(suspicious) / len(names) <= 0.5:
+        return None
+    return [f"{len(suspicious)} of {len(names)} component names look random", *suspicious[:10]]
 
 
 def _component_action(
@@ -232,13 +303,16 @@ def _match(
     library_prefixes: Iterable[str],
     class_names: set[str] | None,
     exclusions: list[str],
+    native_assets: bool = False,
 ) -> list[str] | None:
     if not isinstance(condition, dict):
         return None
     if "any_of" in condition:
         matched: list[str] = []
         for branch in condition.get("any_of") or []:
-            found = _match(branch, manifest, library_prefixes, class_names, exclusions)
+            found = _match(
+                branch, manifest, library_prefixes, class_names, exclusions, native_assets
+            )
             if found:
                 matched.extend(found)
         return matched or None
@@ -248,6 +322,25 @@ def _match(
         if not found:
             return None
         matched.extend(f"permission {value}" for value in found)
+    if "permissions_all_of" in condition:
+        found = _permissions_all(condition, manifest)
+        if not found:
+            return None
+        matched.extend(found)
+    if "no_foreground_service_type" in condition:
+        found = _no_foreground_service_type(condition, manifest)
+        if not found:
+            return None
+        matched.extend(found)
+    if condition.get("native_elf_in_assets") is True:
+        if not native_assets:
+            return None
+        matched.append("ELF shared object under assets/")
+    if condition.get("random_component_names") is True:
+        found = _random_component_names(manifest)
+        if not found:
+            return None
+        matched.extend(found)
     if "component_action" in condition:
         found = _component_action(
             condition["component_action"],
@@ -291,6 +384,7 @@ def evaluate_signals(
     manifest: ManifestInfo,
     class_names: set[str] | None = None,
     library_prefixes: Iterable[str] = (),
+    native_assets: bool = False,
 ) -> list[dict[str, Any]]:
     """Return the signals that matched, each with the manifest items that fired.
 
@@ -311,6 +405,7 @@ def evaluate_signals(
             library_prefixes,
             class_names,
             exclusions,
+            native_assets=native_assets,
         )
         if not matched:
             continue

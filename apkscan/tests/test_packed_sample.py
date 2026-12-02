@@ -114,6 +114,8 @@ def test_packed_manifest_triggers_all_overlay_signals(tmp_path, tmp_apks):
         "SIG_CLEARTEXT_TRAFFIC",
         "SIG_NO_LAUNCHER",
         "SIG_ACCESSIBILITY_SCREENSHOT",
+        # Requests RECORD_AUDIO without declaring a microphone FGS type.
+        "SIG_RECORD_AUDIO_NO_VISIBLE_FEATURE",
     }
     for signal in report["manifest_signals"]:
         assert signal["matched"]

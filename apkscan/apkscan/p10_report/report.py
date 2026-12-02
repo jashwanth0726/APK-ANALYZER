@@ -104,13 +104,29 @@ def _limitations(
                 count=len(disasm.errors),
             )
         )
-    packed = [finding for finding in extracted.findings if finding.code == "possible_packed_payload"]
-    if packed:
+    inventory = extracted.payload_inventory
+    if inventory:
+        counts = {
+            outcome: sum(1 for row in inventory if row.get("outcome") == outcome)
+            for outcome in (
+                "unpacked_valid_dex",
+                "unpacked_other",
+                "encrypted_or_unknown",
+                "native_elf",
+                "failed",
+            )
+        }
+        unpacked = counts["unpacked_valid_dex"] + counts["unpacked_other"]
         limitations.append(
             Limitation(
                 kind="packed_payload",
-                message="High-entropy or mislabelled payloads found; encrypted/packed code is not unpacked.",
-                count=len(packed),
+                message=(
+                    "Payload inventory: "
+                    f"{unpacked} unpacked, {counts['encrypted_or_unknown']} encrypted, "
+                    f"{counts['native_elf']} native, {counts['failed']} failed. "
+                    "Encrypted or packed code is not unpacked."
+                ),
+                count=len(inventory),
             )
         )
     fake_flag = [
@@ -138,8 +154,8 @@ def _limitations(
             Limitation(
                 kind="encrypted_payload",
                 message=(
-                    "Encrypted or packed DEX-like payloads were found but not "
-                    "decrypted; their code is not represented in this report."
+                    "Encrypted or packed payloads were found but not decrypted; "
+                    "their code is not represented in this report."
                 ),
                 count=len(encrypted),
             )
@@ -258,6 +274,10 @@ def build_report(
     completeness_reasons: list[str] | None = None,
     declared_unverified: list[dict[str, Any]] | None = None,
     app_role_hints: list[str] | None = None,
+    renamed_libraries: list[dict[str, Any]] | None = None,
+    native_libraries: list[dict[str, Any]] | None = None,
+    packer_findings: list[dict[str, Any]] | None = None,
+    payload_inventory: list[dict[str, Any]] | None = None,
 ) -> Report:
     hits: list[ApiHit] = []
     for api_hits in mapping.by_api.values():
@@ -329,6 +349,8 @@ def build_report(
             "libraries": len(extracted.libraries),
             "nested_entries": extracted.nested_entries[:500],
             "findings": [finding.model_dump() for finding in extracted.findings],
+            "native_libraries": [library.to_json() for library in extracted.native_libraries],
+            "payload_inventory": extracted.payload_inventory,
             "manifest_available": manifest.available,
         },
         manifest=manifest.to_json(),
@@ -344,6 +366,16 @@ def build_report(
             extracted, disasm, arguments, techniques, mapping, hits, consistency
         ),
         app_role_hints=app_role_hints or [],
+        renamed_libraries=renamed_libraries or [],
+        native_libraries=(
+            native_libraries
+            if native_libraries is not None
+            else [library.to_json() for library in extracted.native_libraries]
+        ),
+        packer_findings=packer_findings or [],
+        payload_inventory=(
+            payload_inventory if payload_inventory is not None else extracted.payload_inventory
+        ),
         status_legend=dict(STATUS_LEGEND),
         status_legend_note=STATUS_LEGEND_NOTE,
         stats=stats,

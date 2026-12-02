@@ -19,6 +19,9 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=7.4"]
+# Optional: a faster, more complete native symbol parser.  The tool falls back
+# to a pure-Python ELF reader when this is not installed.
+native = ["pyelftools>=0.30"]
 
 [project.scripts]
 apkscan = "apkscan.cli:main"

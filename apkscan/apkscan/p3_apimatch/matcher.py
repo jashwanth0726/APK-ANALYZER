@@ -118,15 +118,30 @@ class OriginClassifier:
         registries: Registries,
         package: str | None,
         component_prefixes: Iterable[str] | None = None,
+        renamed_prefixes: dict[str, str] | None = None,
     ) -> None:
         self.prefixes = tuple(registries.library_prefixes)
         self.package_prefix = _package_prefix(package)
         self.component_prefixes = tuple(
             prefix for prefix in (component_prefixes or ()) if prefix
         )
+        #: Descriptor prefix -> reason, for roots reclassified by
+        #: ``renamed_libs.detect_renamed_libraries``.
+        self.renamed_prefixes = dict(renamed_prefixes or {})
+
+    def renamed_reason(self, descriptor: str) -> str | None:
+        best: str | None = None
+        best_length = -1
+        for prefix, reason in self.renamed_prefixes.items():
+            if descriptor.startswith(prefix) and len(prefix) > best_length:
+                best = reason
+                best_length = len(prefix)
+        return best
 
     def is_library(self, descriptor: str) -> bool:
-        return any(descriptor.startswith(prefix) for prefix in self.prefixes)
+        if any(descriptor.startswith(prefix) for prefix in self.prefixes):
+            return True
+        return self.renamed_reason(descriptor) is not None
 
     def is_framework(self, descriptor: str) -> bool:
         return descriptor.startswith(FRAMEWORK_NAMESPACES)
@@ -141,6 +156,10 @@ class OriginClassifier:
         return "app"
 
     def confidence(self, descriptor: str) -> str:
+        # A renamed library is never the app's own code, however many classes
+        # it has: its origin is inferred from its package layout, so low.
+        if self.renamed_reason(descriptor):
+            return "low"
         if self.package_prefix and descriptor.startswith(self.package_prefix):
             return "high"
         if any(descriptor.startswith(prefix) for prefix in self.component_prefixes):
@@ -337,6 +356,7 @@ class Matcher:
             location=location,
             origin=origin,  # type: ignore[arg-type]
             origin_confidence=confidence,  # type: ignore[arg-type]
+            origin_reason=self.origins.renamed_reason(caller) or "",
             calling_class=safe_text(caller),
             matched_via=via,
             match_type=match_type,

@@ -110,7 +110,7 @@ def test_clause_ids_may_reference_registry_wide_api(registries):
 
 
 def test_manifest_signal_overlay_validates_cleanly(registries):
-    assert len(registries.manifest_signals) == 10
+    assert len(registries.manifest_signals) == 14
     issues = validate(registries, FeatureIndex(registries))
     signal_issues = [
         issue

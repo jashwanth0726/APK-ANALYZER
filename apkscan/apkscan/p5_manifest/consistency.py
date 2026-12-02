@@ -82,7 +82,7 @@ def completeness(
     ]
     if encrypted and not analyst_supplied:
         reasons.append(
-            f"{len(encrypted)} encrypted payload(s) named like a DEX were found but "
+            f"{len(encrypted)} encrypted or unknown payload(s) were found but "
             "not decoded; their code is not part of this analysis"
         )
         return "incomplete", reasons

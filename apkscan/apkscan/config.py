@@ -9,6 +9,21 @@ from pathlib import Path
 API_REGISTRY_NAME = "api_registry_v2_4_smali.json"
 FEATURE_REGISTRY_NAME = "feature_registry_F01_F55_v3_2.json"
 MANIFEST_SIGNALS_NAME = "manifest_signals.json"
+LIBRARY_FINGERPRINTS_NAME = "library_fingerprints.json"
+PACKER_FINGERPRINTS_NAME = "packer_fingerprints.json"
+
+#: A root (first package segment) with at least this many classes is a
+#: candidate for renamed-library detection.
+RENAMED_LIB_MIN_CLASSES = 50
+#: Fraction of a root's classes (weighted by class count) whose second- or
+#: third-level sub-package must match one library family.
+RENAMED_LIB_MATCH_RATIO = 0.6
+
+#: A non-media asset at least this large, with this entropy and no recognised
+#: magic, is treated as an encrypted or unknown payload.
+ENCRYPTED_PAYLOAD_MIN_BYTES = 256 * 1024
+ENCRYPTED_PAYLOAD_ENTROPY = 7.9
+ENCRYPTED_PAYLOAD_SAMPLE_BYTES = 1024 * 1024
 
 #: Extensions that may legitimately carry compressed media, mapped to the
 #: container tags whose magic bytes justify skipping the entropy heuristic.
@@ -125,6 +140,12 @@ class Config:
     nested_max_unpacked_bytes: int = 64 * 1024 * 1024
     nested_max_entries: int = 5_000
     nested_max_compression_ratio: float = 100.0
+    #: Native (ELF) scanning limits.  Hostile samples can hold huge binaries;
+    #: the parser is bounded so a single file cannot stall the analysis.
+    max_native_files: int = 256
+    max_native_strings: int = 4_000
+    max_native_string_length: int = 4_096
+    max_native_string_bytes: int = 8 * 1024 * 1024
 
     @classmethod
     def from_cli(cls, **kwargs: object) -> "Config":

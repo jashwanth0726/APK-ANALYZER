@@ -359,3 +359,112 @@ question was asked; each item below is implemented as described.
     registry rule, not a malware verdict. The HTML shows the same legend and a
     feature table with an `evidence_basis` column for the strongest technique;
     status values themselves are unchanged.
+
+43. **Renamed (re-rooted) libraries.** Classes are grouped by their first
+    package segment. A root with at least `RENAMED_LIB_MIN_CLASSES` (50)
+    classes is compared with `registries/library_fingerprints.json`: each class
+    contributes to a family when its second-level (`media3`) or third-level
+    (`media3/exoplayer`) sub-package is listed for that family, and the
+    class-count-weighted ratio must reach `RENAMED_LIB_MATCH_RATIO` (0.6). A
+    matching root is reported in `renamed_libraries` and every class under its
+    descriptor prefix becomes `origin: library`, `origin_confidence: low`,
+    `origin_reason: renamed_library:<family>:<root>`. Detection runs after all
+    DEX files are parsed and before any hit is classified, so API hits,
+    indicators, stats and `low_confidence_app_share` all see the corrected
+    origin without an engine change. Two guards keep it conservative: roots
+    that hold the manifest package, a declared component, the application class
+    or `appComponentFactory` are never reclassified, and shared namespaces
+    (`com`, `org`, `net`, `io`, `gov`, `edu`, `java`, `javax`, `android`) are
+    never treated as a renamed root, so a lookalike such as
+    `Lcom/google/android/gmsevil/` stays app code. The exact denylist lookup is
+    unchanged and is still checked first.
+
+44. **Why `origin_reason` exists.** `ApiHit` and `IndicatorHit` gain an
+    `origin_reason` string, empty for prefix-based classification. It is filled
+    only for renamed-library classes so the report can explain a `library`
+    origin that does not come from a known denylist prefix. It never changes a
+    status or a strength beyond the existing library rule.
+
+45. **Native scanning.** Every ELF under `lib/` and `assets/` (and every ELF
+    found inside a nested ZIP/zlib payload) is parsed without execution.
+    `pyelftools` is used when installed (`pip install apkscan[native]`); the
+    pure-Python fallback reads the ELF header, section table, `.dynsym` and
+    `.symtab` directly for both 32- and 64-bit, little- and big-endian files.
+    Exports are defined symbols of function/object/ifunc type; imports are
+    undefined ones. JNI exports are `Java_*` and `JNI_OnLoad`; `dlopen`,
+    `ptrace`, `mmap`, `mprotect` and `fork` imports are flagged. Printable
+    strings are runs of at least six characters, deduplicated and bounded by
+    `max_native_files`, `max_native_strings`, `max_native_string_length` and
+    `max_native_string_bytes`. A parse failure is logged, recorded as a
+    `native_parse_failed` finding and never aborts the scan. ELFs under
+    `assets/` also produce a `native_elf_in_assets` finding.
+
+46. **Packer fingerprints.** `registries/packer_fingerprints.json` holds
+    `{packer_id, name, string_any_of, symbol_any_of, asset_name_any_of,
+    asset_extension_any_of, jni_prefix_any_of}` entries. All comparisons are
+    case-insensitive substring matches, except `asset_extension_any_of` (path
+    suffix) and `jni_prefix_any_of` (exported-symbol prefix). A finding lists
+    the evidence (`kind`, `value`, `path`) and is `high` confidence when at
+    least two distinct evidence kinds matched, `low` otherwise. Any unknown key
+    or missing `packer_id` is a registry error in `registry_issues.json` rather
+    than being ignored.
+
+47. **Native evidence is corroboration only.** Native strings and asset paths
+    are added to phase 6 with origins `native` and `asset_name`; hits from them
+    are always `weak`, exactly like library-origin strings, so they can never
+    satisfy a strong indicator clause or change a technique status on their own.
+    They are surfaced through `packer_findings`, `native_libraries` and the
+    analysis-completeness reasons ("native shell with JNI exports detected").
+
+48. **Generic encrypted payloads.** Any `assets/` or `res/raw/` file of at
+    least 256 KB whose entropy over the first 1 MB is at least 7.9 bits/byte and
+    which matches no recognised magic (ZIP, DEX, ELF, image/audio/video
+    containers, XML/JSON text, gzip/bzip2/xz/zstd, SQLite, ARSC) is reported as
+    `encrypted_payload` (severity high) with its size, entropy and first 16
+    bytes in hex. The check is name-independent, so `assets/pt` and
+    `assets/*.vex` are covered; a high-entropy PNG/MP3 whose own header matches
+    is exempt. The older nested check for DEX-like payloads is unchanged.
+
+49. **Payload inventory.** `payload_inventory` has one row per candidate
+    (`path`/`layers`, `kind`, `size`, `entropy`, `outcome`), with outcomes
+    `unpacked_valid_dex`, `unpacked_other`, `encrypted_or_unknown`,
+    `native_elf` and `failed`. Containers (ZIP/zlib) get their own row and the
+    inflated DEX gets a `#inflated` row, so the layers followed are explicit.
+    The old generic `packed_payload` limitation is replaced by a summary
+    generated from the inventory, and the completeness wording no longer
+    assumes the encrypted payload is DEX-named. When a native shell finding and
+    an `encrypted_or_unknown` payload coexist, the completeness reasons add
+    "an encrypted payload and a native loader are present; the declared
+    components probably live in the encrypted payload". No verdict or status is
+    changed by these strings.
+
+50. **Launcher priority (supersedes the ordering in item 38).**
+    `launcher_kind` now prefers `launcher_icon` (MAIN + LAUNCHER) over
+    `home_launcher` (HOME) over `tv` (LEANBACK only) over `car`, with `none`
+    when absent. `launcher_categories` records every category seen on a MAIN
+    activity/alias. `launcher_present` semantics are unchanged, so a sample
+    with LAUNCHER and LEANBACK_LAUNCHER reports `launcher_icon`, not `tv`.
+
+51. **Additional manifest signals.** `registries/manifest_signals.json` (the
+    overlay file only) gains `SIG_INSTALL_AND_DELETE_PACKAGES` (both
+    REQUEST_INSTALL_PACKAGES and REQUEST_DELETE_PACKAGES, via the new
+    `permissions_all_of` key), `SIG_RECORD_AUDIO_NO_VISIBLE_FEATURE`
+    (RECORD_AUDIO with no service declaring the `microphone` foreground type,
+    via `no_foreground_service_type`), `SIG_NATIVE_SHELL_IN_ASSETS`
+    (`native_elf_in_assets`) and `SIG_RANDOM_COMPONENT_NAMES`
+    (`random_component_names`). A component name is random-looking when its
+    last segment has at least six alphanumerics and either mixes at least two
+    digits with two letters or is at least 70% consonants; the signal fires
+    when more than half of the declared components qualify. These signals only
+    annotate; they never alter a technique status.
+
+52. **Regression fixture form.** The sample-shaped fixture
+    (`renamed_packed_sample`) is a builder in
+    `tests/fixtures/build.py`, not a committed binary directory, so the
+    repository stays small and the bytes are reproducible. It builds a
+    99-component manifest with the five sample permissions, a 66-class
+    `Ltlydtdl/` androidx re-root, a synthetic ELF with the np-protect JNI
+    symbols under `assets/.../x86/`, two high-entropy blobs (`rpaaTzm.vex`,
+    `pt`) and a zlib-wrapped valid DEX. Two existing test expectations were
+    updated because the registry now legitimately has 14 signals and the packed
+    fixture also matches the new microphone signal; no assertion was weakened.

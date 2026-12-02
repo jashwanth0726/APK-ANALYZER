@@ -26,12 +26,15 @@ log = get_logger(__name__)
 
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
 COMPONENT_TAGS = ("activity", "activity-alias", "service", "receiver", "provider")
-#: Categories that make a MAIN activity a launcher, strongest role first.
+#: Categories that make a MAIN activity a launcher, strongest role first
+#: (FIX 4): a launcher icon wins over a HOME role, which wins over TV, which
+#: wins over car.  A sample that declares LAUNCHER *and* LEANBACK_LAUNCHER is
+#: a launcher-icon app, not a TV app.
 LAUNCHER_CATEGORIES: tuple[tuple[str, str], ...] = (
-    ("android.intent.category.CAR_LAUNCHER", "car"),
-    ("android.intent.category.LEANBACK_LAUNCHER", "tv"),
-    ("android.intent.category.HOME", "home_launcher"),
     ("android.intent.category.LAUNCHER", "launcher_icon"),
+    ("android.intent.category.HOME", "home_launcher"),
+    ("android.intent.category.LEANBACK_LAUNCHER", "tv"),
+    ("android.intent.category.CAR_LAUNCHER", "car"),
 )
 LAUNCHER_KIND_RANK = {kind: rank for rank, (_category, kind) in enumerate(LAUNCHER_CATEGORIES)}
 LAUNCHER_KIND_RANK["none"] = len(LAUNCHER_CATEGORIES)
@@ -86,6 +89,7 @@ class ManifestInfo:
     firebase_services: list[dict[str, Any]] = field(default_factory=list)
     launcher_present: bool = False
     launcher_kind: str = "none"
+    launcher_categories: list[str] = field(default_factory=list)
     application_class: str = ""
     app_component_factory: str = ""
     uses_cleartext_traffic: bool | None = None
@@ -105,6 +109,7 @@ class ManifestInfo:
             "features": sorted(set(self.features)),
             "launcher_present": self.launcher_present,
             "launcher_kind": self.launcher_kind,
+            "launcher_categories": self.launcher_categories,
             "application_class": self.application_class,
             "app_component_factory": self.app_component_factory,
             "uses_cleartext_traffic": self.uses_cleartext_traffic,
@@ -186,6 +191,36 @@ def component_package_prefixes(xml: bytes | None) -> list[str]:
             name = _qualify(package, _attr(component, "name"))
             if name:
                 names.append(name)
+    return prefixes_from_names(names)
+
+
+def declared_class_names(xml: bytes | None) -> list[str]:
+    """Every class name the manifest declares (components, application, factory)."""
+    if not xml:
+        return []
+    try:
+        root = etree.fromstring(xml)
+    except etree.XMLSyntaxError:
+        return []
+    package = root.get("package")
+    names: list[str] = []
+    for application in root.iter():
+        if _local(application.tag) != "application":
+            continue
+        for attribute in ("name", "appComponentFactory"):
+            name = _qualify(package, _attr(application, attribute))
+            if name:
+                names.append(name)
+        for component in application:
+            if _local(component.tag) not in COMPONENT_TAGS:
+                continue
+            name = _qualify(package, _attr(component, "name"))
+            if name:
+                names.append(name)
+    return list(dict.fromkeys(names))
+
+
+def prefixes_from_names(names: list[str]) -> list[str]:
     prefixes: set[str] = set()
     for name in names:
         parts = [part for part in name.split(".") if part]
@@ -475,6 +510,9 @@ def parse_manifest(
             if tag in ("activity", "activity-alias") and (
                 "android.intent.action.MAIN" in actions
             ):
+                for category in categories:
+                    if category not in info.launcher_categories:
+                        info.launcher_categories.append(category)
                 for category, kind in LAUNCHER_CATEGORIES:
                     if category not in categories:
                         continue
@@ -483,7 +521,6 @@ def parse_manifest(
                         info.launcher_kind, LAUNCHER_KIND_RANK["none"]
                     ):
                         info.launcher_kind = kind
-                    break
             permission = entry["permission"]
             if tag in ("service", "receiver"):
                 if permission == "android.permission.BIND_ACCESSIBILITY_SERVICE" or (
@@ -517,6 +554,7 @@ def parse_manifest(
                 if "com.google.firebase.MESSAGING_EVENT" in actions:
                     info.firebase_services.append(entry)
 
+    info.launcher_categories = sorted(set(info.launcher_categories))
     info.evidence = {
         technique.technique_id: evaluate_manifest_evidence(technique.manifest_evidence, info)
         for technique in registries.techniques.values()

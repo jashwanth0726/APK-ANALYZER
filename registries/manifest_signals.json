@@ -134,6 +134,45 @@
       }
     },
     {
+      "signal_id": "SIG_INSTALL_AND_DELETE_PACKAGES",
+      "name": "Installer role: installs and deletes packages",
+      "severity": "high",
+      "mitre": ["T1407"],
+      "description": "The app requests both REQUEST_INSTALL_PACKAGES and REQUEST_DELETE_PACKAGES, so it can install and silently remove other packages.",
+      "match": {
+        "permissions_all_of": [
+          "android.permission.REQUEST_INSTALL_PACKAGES",
+          "android.permission.REQUEST_DELETE_PACKAGES"
+        ]
+      }
+    },
+    {
+      "signal_id": "SIG_RECORD_AUDIO_NO_VISIBLE_FEATURE",
+      "name": "Microphone access without a microphone foreground service",
+      "severity": "medium",
+      "mitre": ["T1429"],
+      "description": "The app holds RECORD_AUDIO but no service declares the microphone foregroundServiceType, a common background-recording pattern.",
+      "match": {
+        "permissions_any_of": ["android.permission.RECORD_AUDIO"],
+        "no_foreground_service_type": ["microphone"]
+      }
+    },
+    {
+      "signal_id": "SIG_NATIVE_SHELL_IN_ASSETS",
+      "name": "Native ELF stored under assets",
+      "severity": "high",
+      "mitre": ["T1027"],
+      "description": "An ELF shared object is stored under assets/ rather than lib/, the layout used by native loaders and packers.",
+      "match": {"native_elf_in_assets": true}
+    },
+    {
+      "signal_id": "SIG_RANDOM_COMPONENT_NAMES",
+      "name": "Mostly random component class names",
+      "severity": "medium",
+      "description": "More than half of the declared component classes have random-looking identifiers, consistent with generated or obfuscated packer stubs.",
+      "match": {"random_component_names": true}
+    },
+    {
       "signal_id": "SIG_ACCESSIBILITY_SCREENSHOT",
       "name": "Accessibility service with screenshot/gesture capability",
       "severity": "high",

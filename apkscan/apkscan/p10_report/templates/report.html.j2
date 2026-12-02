@@ -107,6 +107,65 @@
 </div>
 {% endif %}
 
+{% if report.renamed_libraries %}
+<h2>Renamed libraries</h2>
+<p class="section-note">These package roots look like known libraries with their top-level package renamed. Their classes are reported as library-origin, not app code.</p>
+<table>
+  <tr><th>Root</th><th>Family</th><th>Classes</th><th>Match ratio</th></tr>
+  {% for item in report.renamed_libraries %}
+  <tr><td class="mono">{{ item.root }}</td><td>{{ item.family }}</td><td>{{ item.classes }}</td><td>{{ "%.1f%%"|format(item.match_ratio * 100) }}</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+
+{% if report.packer_findings %}
+<h2>Native and packer findings</h2>
+<p class="section-note">Matched against native symbols, strings and asset names. These findings annotate the sample and never change a technique status.</p>
+<table>
+  <tr><th>Packer</th><th>Confidence</th><th>Evidence</th></tr>
+  {% for finding in report.packer_findings %}
+  <tr>
+    <td><strong>{{ finding.name }}</strong><br><span class="mono muted">{{ finding.packer_id }}</span></td>
+    <td>{{ finding.confidence }}</td>
+    <td class="mono muted">{% for item in finding.evidence %}{{ item.kind }}: {{ item.value }} ({{ item.path }}){% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
+
+{% if report.native_libraries %}
+<h2>Native libraries ({{ report.native_libraries|length }})</h2>
+<table>
+  <tr><th>Path</th><th>Source</th><th>Architecture</th><th>JNI exports</th><th>Flagged imports</th></tr>
+  {% for library in report.native_libraries %}
+  <tr>
+    <td class="mono">{{ library.path }}</td>
+    <td>{{ library.source }}</td>
+    <td>{{ library.architecture }}</td>
+    <td class="mono muted">{{ library.jni_exports|join(", ") or "none" }}</td>
+    <td class="mono muted">{{ library.flagged_imports|join(", ") or "none" }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
+
+{% if report.payload_inventory %}
+<h2>Payload inventory</h2>
+<p class="section-note">Every packed, inflated, native or high-entropy payload the extractor followed.</p>
+<table>
+  <tr><th>Payload</th><th>Kind</th><th>Size</th><th>Entropy</th><th>Outcome</th></tr>
+  {% for item in report.payload_inventory %}
+  <tr>
+    <td class="mono">{{ item.layers or item.path }}</td>
+    <td>{{ item.kind }}</td>
+    <td>{{ item.size }}</td>
+    <td>{{ item.entropy }}</td>
+    <td><span class="badge {{ 'detected' if item.outcome == 'unpacked_valid_dex' else '' }}">{{ item.outcome }}</span></td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
+
 {% if report.declared_unverified %}
 <h2>Declared in manifest, not confirmed in analyzed code</h2>
 <p class="section-note">Required manifest evidence is satisfied, but the capability was not detected in the visible code. This is not a finding of absence.</p>

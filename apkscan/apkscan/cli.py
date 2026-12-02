@@ -24,8 +24,10 @@ from .p5_manifest.consistency import (
     compute_consistency,
     declared_unverified,
 )
+from .p1_extract.native import find_packers
 from .p5_manifest.manifest import (
     component_package_prefixes,
+    declared_class_names,
     parse_manifest,
     read_package,
 )
@@ -72,10 +74,18 @@ def _pipelines(
 
     package = read_package(extracted.manifest_xml)
     origin_prefixes = component_package_prefixes(extracted.manifest_xml)
+    declared_names = declared_class_names(extracted.manifest_xml)
     click.echo("phase 2: disassembling and matching APIs")
     disasm = Disassembly(outdir, registries, api_index, config).run(
-        extracted.dex_files, package, origin_prefixes
+        extracted.dex_files, package, origin_prefixes, protected_classes=declared_names
     )
+    if disasm.renamed_libraries:
+        click.echo(
+            "  renamed libraries: "
+            + ", ".join(
+                f"{finding.root}~{finding.family}" for finding in disasm.renamed_libraries
+            )
+        )
     click.echo(
         f"  {disasm.classes} classes, {disasm.methods} methods, "
         f"{disasm.instructions} instructions, {disasm.hits} API hits"
@@ -116,11 +126,34 @@ def _pipelines(
     verdict, verdict_reasons = completeness(
         consistency, extracted.findings, analyst_supplied=bool(extracted.extra_dex)
     )
+    packer_findings = find_packers(
+        extracted.native_libraries,
+        [str(asset.get("path") or "") for asset in extracted.assets],
+        registries.packer_fingerprints,
+    )
+    if packer_findings and any(
+        library.is_jni for library in extracted.native_libraries
+    ):
+        verdict_reasons.append("native shell with JNI exports detected")
+    encrypted_payloads = [
+        row
+        for row in extracted.payload_inventory
+        if row.get("outcome") == "encrypted_or_unknown"
+    ]
+    if packer_findings and encrypted_payloads:
+        verdict_reasons.append(
+            "an encrypted payload and a native loader are present; the declared "
+            "components probably live in the encrypted payload"
+        )
+    native_assets = any(
+        library.source == "asset" for library in extracted.native_libraries
+    )
     signals = evaluate_signals(
         registries.manifest_signals,
         manifest,
         class_names=disasm.class_names,
         library_prefixes=registries.library_prefixes,
+        native_assets=native_assets,
     )
     click.echo(
         f"  consistency: {len(consistency.present)}/{len(consistency.declared)} declared "
@@ -198,6 +231,10 @@ def _pipelines(
         completeness_reasons=verdict_reasons,
         declared_unverified=declared_unverified(techniques, manifest),
         app_role_hints=app_role_hints(manifest),
+        renamed_libraries=[finding.to_json() for finding in disasm.renamed_libraries],
+        native_libraries=[library.to_json() for library in extracted.native_libraries],
+        packer_findings=packer_findings,
+        payload_inventory=extracted.payload_inventory,
     )
     write_reports(outdir, report, disasm, config, json_only=json_only)
     click.echo(f"report: {outdir / 'report.json'}")

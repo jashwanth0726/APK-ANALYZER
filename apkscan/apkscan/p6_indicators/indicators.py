@@ -124,6 +124,7 @@ def evaluate_indicators(
         location: Location,
         origin: str,
         kind_override: str | None = None,
+        origin_reason: str = "",
     ) -> None:
         if not value:
             return
@@ -141,9 +142,14 @@ def evaluate_indicators(
                 technique_id=name if name_kind == "technique" else "",
                 value=needle,
                 type=kind,
-                strength="weak" if origin == "library" else strength,
+                # Native strings and asset names corroborate only; they can
+                # never make a technique detected on their own (FIX 2.5).
+                strength=(
+                    "weak" if origin in ("library", "native", "asset_name") else strength
+                ),
                 location=location,
                 origin=origin,  # type: ignore[arg-type]
+                origin_reason=origin_reason,
                 kind=kind_override or ("indicator_set" if name_kind == "set" else "technique_indicator"),
             )
             result.hits.append(hit)
@@ -170,8 +176,42 @@ def evaluate_indicators(
         )
         seen[value] = location
         origin = origins.classify(location.class_name) if location.class_name else "unknown"
-        consider(value, location, origin)
+        consider(
+            value,
+            location,
+            origin,
+            origin_reason=origins.renamed_reason(location.class_name) or "",
+        )
     result.unique_strings = len(seen)
+
+    # FIX 2.4: native strings and asset paths are extra string sources so the
+    # registry's own IND_PACKER_LIBS can match a library name inside a .so or
+    # next to it.  They are weak evidence and never app-origin.
+    for library in extracted.native_libraries:
+        location = Location(
+            dex="native",
+            class_name="",
+            method="",
+            smali_file=library.path,
+            line=0,
+            source="native",
+        )
+        for value in library.strings:
+            if len(value) >= 4:
+                consider(value, location, "native", "native")
+    for asset in extracted.assets:
+        path = str(asset.get("path") or "")
+        if not path:
+            continue
+        location = Location(
+            dex="asset",
+            class_name="",
+            method="",
+            smali_file=path,
+            line=0,
+            source="asset_name",
+        )
+        consider(path, location, "asset_name", "asset_name")
 
     if config.scan_asset_strings:
         for name, text in _xml_strings(extracted):

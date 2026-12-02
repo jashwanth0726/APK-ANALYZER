@@ -38,6 +38,15 @@ class NestedDex:
 
 
 @dataclass
+class NestedNative:
+    """An ELF found inside a nested container."""
+
+    name: str
+    path: str
+    data: bytes
+
+
+@dataclass
 class NestedBudget:
     remaining_bytes: int
     remaining_entries: int
@@ -46,8 +55,25 @@ class NestedBudget:
 @dataclass
 class NestedReport:
     dexes: list[NestedDex] = field(default_factory=list)
+    natives: list[NestedNative] = field(default_factory=list)
     findings: list[ExtractionFinding] = field(default_factory=list)
     entries: list[dict[str, Any]] = field(default_factory=list)
+    #: One row per payload candidate for the report's payload inventory.
+    payloads: list[dict[str, Any]] = field(default_factory=list)
+
+    def payload(
+        self, path: str, kind: str, size: int, score: float, outcome: str
+    ) -> None:
+        self.payloads.append(
+            {
+                "path": path,
+                "kind": kind,
+                "size": size,
+                "entropy": round(score, 2),
+                "outcome": outcome,
+                "layers": path,
+            }
+        )
 
     def finding(
         self, code: str, message: str, path: str = "", severity: str = "info", **detail: Any
@@ -132,21 +158,36 @@ def inspect_payload(
         )
         return report
 
-    if is_zip(data):
+    kind = _kind(data)
+    if kind == "zip":
         _inspect_zip(path, data, config, depth, budget, report)
-    elif is_zlib(data):
+    elif kind == "zlib":
         _inspect_zlib(path, data, config, depth, budget, report)
-    elif data[:4] == b"dex\n":
+    elif kind == "dex":
         _inspect_dex_candidate(path, path, data, report)
-    else:
+    elif kind == "elf":
+        # A top-level ELF gets its inventory row from the extractor, which also
+        # hands the bytes to the native scanner; avoid a duplicate row.
         report.entries.append(
             {
                 "path": path,
-                "kind": _kind(data),
+                "kind": kind,
                 "size": len(data),
                 "entropy": round(entropy(data[:65536]), 2),
             }
         )
+    else:
+        score = entropy(data[:65536])
+        outcome = "encrypted_or_unknown" if score >= _ENCRYPTED_ENTROPY else "unpacked_other"
+        report.entries.append(
+            {
+                "path": path,
+                "kind": kind,
+                "size": len(data),
+                "entropy": round(score, 2),
+            }
+        )
+        report.payload(path, kind, len(data), score, outcome)
     return report
 
 
@@ -167,7 +208,9 @@ def _inspect_zip(
             path=path,
             severity="medium",
         )
+        report.payload(path, "zip", len(data), entropy(data[:65536]), "failed")
         return
+    report.payload(path, "zip", len(data), entropy(data[:65536]), "unpacked_other")
     with archive:
         try:
             infos = archive.infolist()
@@ -242,7 +285,9 @@ def _inspect_zlib(
             path=path,
             severity="low",
         )
+        report.payload(path, "zlib", len(data), entropy(data[:65536]), "failed")
         return
+    report.payload(path, "zlib", len(data), entropy(data[:65536]), "unpacked_other")
     if not complete:
         report.finding(
             "nested_truncated_stream",
@@ -264,37 +309,48 @@ def _inspect_inner(
     budget: NestedBudget,
     report: NestedReport,
 ) -> None:
+    kind = _kind(data)
+    score = entropy(data[:65536])
     report.entries.append(
         {
             "path": inner_path,
-            "kind": _kind(data),
+            "kind": kind,
             "size": len(data),
-            "entropy": round(entropy(data[:65536]), 2),
+            "entropy": round(score, 2),
         }
     )
     is_dex_name = bool(name and _DEX_NAME.match(name))
-    if data[:4] == b"dex\n":
+    if kind == "dex":
         if validate_dex(data)[0]:
             _inspect_dex_candidate(name or inner_path, inner_path, data, report)
             return
         if is_dex_name:
             _encrypted_payload(inner_path, data, report)
+        else:
+            report.payload(inner_path, kind, len(data), score, "failed")
         return
-    if is_dex_name:
-        score = entropy(data[:65536])
-        if score > _ENCRYPTED_ENTROPY:
-            _encrypted_payload(inner_path, data, report, score)
-            return
-    if looks_packed(data) and depth < config.nested_max_depth:
-        inspect_payload(inner_path, data, config, depth + 1, budget, report)
-    elif depth >= config.nested_max_depth and looks_packed(data):
-        report.finding(
-            "nested_depth_exceeded",
-            f"{inner_path}: nesting deeper than {config.nested_max_depth} levels was not inspected",
-            path=inner_path,
-            severity="medium",
-            depth=depth + 1,
-        )
+    if is_dex_name and score >= _ENCRYPTED_ENTROPY:
+        _encrypted_payload(inner_path, data, report, score)
+        return
+    if kind == "elf":
+        report.natives.append(NestedNative(name=name, path=inner_path, data=data))
+        report.payload(inner_path, kind, len(data), score, "native_elf")
+        return
+    if kind in ("zip", "zlib"):
+        if depth < config.nested_max_depth:
+            inspect_payload(inner_path, data, config, depth + 1, budget, report)
+        else:
+            report.finding(
+                "nested_depth_exceeded",
+                f"{inner_path}: nesting deeper than {config.nested_max_depth} levels was not inspected",
+                path=inner_path,
+                severity="medium",
+                depth=depth + 1,
+            )
+            report.payload(inner_path, kind, len(data), score, "failed")
+        return
+    outcome = "encrypted_or_unknown" if score >= _ENCRYPTED_ENTROPY else "unpacked_other"
+    report.payload(inner_path, kind, len(data), score, outcome)
 
 
 def _encrypted_payload(
@@ -314,6 +370,7 @@ def _encrypted_payload(
         first_16_bytes=data[:16].hex(),
         reason="invalid dex name with high entropy",
     )
+    report.payload(path, "blob", len(data), entropy_value, "encrypted_or_unknown")
 
 
 def _inspect_dex_candidate(name: str, path: str, data: bytes, report: NestedReport) -> None:
@@ -326,7 +383,11 @@ def _inspect_dex_candidate(name: str, path: str, data: bytes, report: NestedRepo
             severity="medium",
             reason=reason,
         )
+        report.payload(path, "dex", len(data), entropy(data[:65536]), "failed")
         return
+    report.payload(
+        path, "dex", len(data), entropy(data[:65536]), "unpacked_valid_dex"
+    )
     report.dexes.append(
         NestedDex(
             name=name,

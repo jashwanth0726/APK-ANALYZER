@@ -1,0 +1,55 @@
+{
+  "catalog_version": "library_fingerprints_1_0",
+  "description": "Sub-package paths of well-known libraries, used to recognise a library whose top-level package was renamed by a packer. Paths use '/' separators and are matched against the second- and third-level package segments below a class root.",
+  "match_note": "A root with at least RENAMED_LIB_MIN_CLASSES classes is reclassified as library when at least RENAMED_LIB_MATCH_RATIO of its classes fall under a family's paths. Roots that hold the manifest package or a declared class are never reclassified.",
+  "families": {
+    "androidx": [
+      "appcompat",
+      "core",
+      "fragment",
+      "lifecycle",
+      "recyclerview",
+      "work",
+      "room",
+      "datastore",
+      "media3",
+      "mediarouter",
+      "glance",
+      "window",
+      "emoji2",
+      "credentials",
+      "activity",
+      "savedstate",
+      "navigation",
+      "constraintlayout",
+      "customview",
+      "viewpager2",
+      "transition",
+      "vectordrawable",
+      "annotation"
+    ],
+    "kotlin": [
+      "kotlin",
+      "kotlinx"
+    ],
+    "okhttp3": [
+      "okhttp3"
+    ],
+    "okio": [
+      "okio"
+    ],
+    "retrofit2": [
+      "retrofit2"
+    ],
+    "gson": [
+      "com/google/gson",
+      "google/gson",
+      "gson"
+    ],
+    "glide": [
+      "com/bumptech/glide",
+      "bumptech/glide",
+      "glide"
+    ]
+  }
+}

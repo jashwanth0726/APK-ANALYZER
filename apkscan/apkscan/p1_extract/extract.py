@@ -18,9 +18,17 @@ from pathlib import Path
 from typing import Any
 
 from ..androguard_compat import decode_axml, dex_magic_ok
-from ..config import EXEMPT_MEDIA_FORMATS, FAKE_ENCRYPTION_RATIO, Config
+from ..config import (
+    ENCRYPTED_PAYLOAD_ENTROPY,
+    ENCRYPTED_PAYLOAD_MIN_BYTES,
+    ENCRYPTED_PAYLOAD_SAMPLE_BYTES,
+    EXEMPT_MEDIA_FORMATS,
+    FAKE_ENCRYPTION_RATIO,
+    Config,
+)
 from ..logging_util import get_logger
 from ..models import ExtractionFinding, SampleInfo
+from .native import NativeLibrary, scan_native
 
 log = get_logger(__name__)
 
@@ -30,6 +38,33 @@ _ELF = b"\x7fELF"
 _ZIP_MAGICS = (b"PK\x03\x04", b"PK\x05\x06")
 _PAYLOAD_DIRS = ("assets/", "res/raw/", "lib/")
 _PAYLOAD_EXT = {".so", ".dex", ".jar", ".apk", ".zip", ".bin", ".dat", ".img"}
+
+#: Container magics that make a large high-entropy file legitimate.  A media
+#: file must additionally pass its own header check (see ``_media_header_matches``).
+_RECOGNISED_MAGIC = (
+    b"PK\x03\x04",
+    b"PK\x05\x06",
+    b"dex\n",
+    _ELF,
+    b"\x89PNG\r\n\x1a\n",
+    b"\xff\xd8\xff",
+    b"GIF87a",
+    b"GIF89a",
+    b"OggS",
+    b"RIFF",
+    b"ID3",
+    b"\x1f\x8b",
+    b"BZh",
+    b"\xfd7zXZ\x00",
+    b"\x28\xb5\x2f\xfd",
+    b"SQLite format 3\x00",
+    b"\x03\x00\x08\x00",
+    b"<?xml",
+    b"<manifest",
+    b"<!DOCTYPE",
+    b"<html",
+    b"{",
+)
 
 
 class ScanError(RuntimeError):
@@ -76,6 +111,8 @@ class Extracted:
     entry_encryption_flags: dict[str, bool] = field(default_factory=dict)
     extra_dex: list[dict[str, Any]] = field(default_factory=list)
     nested_entries: list[dict[str, Any]] = field(default_factory=list)
+    native_libraries: list[NativeLibrary] = field(default_factory=list)
+    payload_inventory: list[dict[str, Any]] = field(default_factory=list)
     entry_count: int = 0
     flagged_entries: int = 0
     report: dict[str, Any] = field(default_factory=dict)
@@ -182,6 +219,35 @@ def _media_header_matches(data: bytes, suffix: str) -> bool:
     return False
 
 
+def _recognised_magic(data: bytes) -> bool:
+    return any(data.startswith(magic) for magic in _RECOGNISED_MAGIC)
+
+
+def encrypted_blob(name: str, data: bytes, config: Config) -> dict[str, Any] | None:
+    """Describe a large, high-entropy, unrecognised asset, or return ``None``.
+
+    This is deliberately independent of the file name: a payload hidden as
+    ``assets/pt`` is just as suspicious as ``classes.dex`` (FIX 3).
+    """
+    if not (name.startswith("assets/") or name.startswith("res/raw/")):
+        return None
+    if len(data) < ENCRYPTED_PAYLOAD_MIN_BYTES:
+        return None
+    if _recognised_magic(data):
+        return None
+    suffix = Path(name.lower()).suffix
+    if _media_header_matches(data, suffix):
+        return None
+    score = entropy(data[:ENCRYPTED_PAYLOAD_SAMPLE_BYTES])
+    if score < ENCRYPTED_PAYLOAD_ENTROPY:
+        return None
+    return {
+        "size": len(data),
+        "entropy": round(score, 2),
+        "first_16_bytes": data[:16].hex(),
+    }
+
+
 def _payload_hint(name: str, data: bytes, config: Config) -> tuple[bool, str, str]:
     """Return ``(suspicious, reason, severity)`` for one payload entry."""
     lowered = name.lower()
@@ -251,6 +317,8 @@ def extract_apk(apk_path: Path, outdir: Path, config: Config) -> Extracted:
 
     archive_dex_names: list[str] = []
     nested: list[tuple[str, bytes, str]] = []
+    native_blobs: list[tuple[str, str, bytes]] = []
+    inventory: list[dict[str, Any]] = []
     with zf:
         infos = zf.infolist()
         extracted.entry_count = len(infos)
@@ -344,6 +412,18 @@ def extract_apk(apk_path: Path, outdir: Path, config: Config) -> Extracted:
                         {"path": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
                     )
                     self_inspect = True
+                    if data.startswith(_ELF):
+                        native_blobs.append((name, "lib", data))
+                        inventory.append(
+                            {
+                                "path": name,
+                                "kind": "elf",
+                                "size": len(data),
+                                "entropy": round(entropy(data[:65536]), 2),
+                                "outcome": "native_elf",
+                                "layers": name,
+                            }
+                        )
                 else:
                     self_inspect = False
                     hint, reason, severity = _payload_hint(name, data, config)
@@ -370,14 +450,75 @@ def extract_apk(apk_path: Path, outdir: Path, config: Config) -> Extracted:
                             severity=severity,
                             size=len(data),
                         )
+                    # FIX 2: an ELF under assets/ is a native shell, not a
+                    # media file, and is marked as such.
+                    if data.startswith(_ELF):
+                        native_blobs.append((name, "asset", data))
+                        extracted.finding(
+                            "native_elf_in_assets",
+                            f"{name}: ELF shared object stored under assets/",
+                            path=name,
+                            severity="medium",
+                            size=len(data),
+                        )
+                        inventory.append(
+                            {
+                                "path": name,
+                                "kind": "elf",
+                                "size": len(data),
+                                "entropy": round(entropy(data[:65536]), 2),
+                                "outcome": "native_elf",
+                                "layers": name,
+                            }
+                        )
+                    elif not looks_packed(data):
+                        # FIX 3: any large, high-entropy, unrecognised asset is
+                        # an encrypted or unknown payload, whatever its name.
+                        blob = encrypted_blob(name, data, config)
+                        if blob:
+                            extracted.finding(
+                                "encrypted_payload",
+                                (
+                                    f"{name}: {blob['size']} bytes, entropy "
+                                    f"{blob['entropy']:.2f} bits/byte, no recognised magic; "
+                                    "the payload is encrypted or packed (not decrypted by this tool)"
+                                ),
+                                path=name,
+                                severity="high",
+                                **blob,
+                            )
+                            inventory.append(
+                                {
+                                    "path": name,
+                                    "kind": "blob",
+                                    "size": len(data),
+                                    "entropy": blob["entropy"],
+                                    "outcome": "encrypted_or_unknown",
+                                    "layers": name,
+                                }
+                            )
                 # CHANGE 3: peel nested ZIP/zlib payloads within limits.
                 if self_inspect or looks_packed(data):
                     nested_report = inspect_payload(name, data, config)
                     extracted.nested_entries.extend(nested_report.entries)
+                    inventory.extend(nested_report.payloads)
                     for finding in nested_report.findings:
                         extracted.findings.append(finding)
                     for nested_dex in nested_report.dexes:
                         nested.append((nested_dex.name, nested_dex.data, nested_dex.source))
+                    for native in nested_report.natives:
+                        native_blobs.append((native.path, "nested", native.data))
+
+    extracted.payload_inventory = inventory
+    native_libraries, native_errors = scan_native(native_blobs, config)
+    extracted.native_libraries = native_libraries
+    for error in native_errors:
+        extracted.finding(
+            "native_parse_failed",
+            f"{error['path']}: {error['error']}",
+            path=error["path"],
+            severity="low",
+        )
 
     for name, data, source in nested:
         dex = DexInput(name=name, data=data, source=source)
@@ -477,6 +618,8 @@ def _report(extracted: Extracted) -> dict[str, Any]:
         "assets_count": len(extracted.assets),
         "nested_entries": extracted.nested_entries,
         "libraries": extracted.libraries,
+        "native_libraries": [lib.to_json() for lib in extracted.native_libraries],
+        "payload_inventory": extracted.payload_inventory,
         "findings": [finding.model_dump() for finding in extracted.findings],
     }
 

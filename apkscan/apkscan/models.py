@@ -12,7 +12,9 @@ Status = Literal[
     "not_detected",
     "not_evaluated",
 ]
-Origin = Literal["app", "library", "unknown"]
+#: ``native`` and ``asset_name`` are indicator-only origins: strings read from
+#: an ELF or an asset path.  They are never app-origin evidence.
+Origin = Literal["app", "library", "unknown", "native", "asset_name"]
 OriginConfidence = Literal["high", "low"]
 MatchVia = str
 ArgState = Literal["resolved", "partial", "unresolved"]
@@ -44,6 +46,9 @@ class ApiHit(BaseModel):
     location: Location
     origin: Origin
     origin_confidence: OriginConfidence = "low"
+    #: Why the origin was assigned, when it was not the simple prefix rule
+    #: (currently ``renamed_library:<family>:<root>``).
+    origin_reason: str = ""
     loader_context: bool = False
     calling_class: str
     matched_via: MatchVia = "direct"
@@ -61,6 +66,7 @@ class IndicatorHit(BaseModel):
     strength: Literal["strong", "weak"] = "weak"
     location: Location
     origin: Origin = "unknown"
+    origin_reason: str = ""
     kind: str = "indicator_set"
 
 
@@ -212,6 +218,10 @@ class Report(BaseModel):
     registry_issues: list[RegistryIssue] = Field(default_factory=list)
     limitations: list[Limitation] = Field(default_factory=list)
     app_role_hints: list[str] = Field(default_factory=list)
+    renamed_libraries: list[dict[str, Any]] = Field(default_factory=list)
+    native_libraries: list[dict[str, Any]] = Field(default_factory=list)
+    packer_findings: list[dict[str, Any]] = Field(default_factory=list)
+    payload_inventory: list[dict[str, Any]] = Field(default_factory=list)
     status_legend: dict[str, str] = Field(default_factory=dict)
     status_legend_note: str = ""
     stats: AnalysisStats = Field(default_factory=AnalysisStats)

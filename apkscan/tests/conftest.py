@@ -25,6 +25,14 @@ def registries(registry_dir):
 
 
 @pytest.fixture()
+def renamed_packed_apk(tmp_path):
+    """The round-4 sample-shaped APK (renamed libs, shell, encrypted blobs)."""
+    import build
+
+    return build.renamed_packed_sample(tmp_path)
+
+
+@pytest.fixture()
 def tmp_apks(tmp_path):
     import build
 
