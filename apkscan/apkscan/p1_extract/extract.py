@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from ..androguard_compat import decode_axml, dex_magic_ok
-from ..config import Config
+from ..config import EXEMPT_MEDIA_FORMATS, Config
 from ..logging_util import get_logger
 from ..models import ExtractionFinding, SampleInfo
 
@@ -114,8 +114,46 @@ def _read_entry(zf: zipfile.ZipFile, info: zipfile.ZipInfo, config: Config) -> b
     return data
 
 
-def _payload_hint(name: str, data: bytes, config: Config) -> tuple[bool, str]:
+def _media_header_matches(data: bytes, suffix: str) -> bool:
+    """True when the magic bytes match a compressed format for ``suffix``."""
+    formats = EXEMPT_MEDIA_FORMATS.get(suffix)
+    if not formats:
+        return False
+    for tag in formats:
+        if tag == "id3" and data.startswith(b"ID3"):
+            return True
+        if (
+            tag == "mpeg_frame"
+            and len(data) >= 2
+            and data[0] == 0xFF
+            and (data[1] & 0xE0) == 0xE0
+        ):
+            return True
+        if tag == "ogg" and data.startswith(b"OggS"):
+            return True
+        if tag == "png" and data.startswith(b"\x89PNG\r\n\x1a\n"):
+            return True
+        if tag == "jpeg" and data.startswith(b"\xff\xd8\xff"):
+            return True
+        if tag == "gif" and data[:6] in (b"GIF87a", b"GIF89a"):
+            return True
+        if (
+            tag == "webp"
+            and data[:4] == b"RIFF"
+            and data[8:12] == b"WEBP"
+        ):
+            return True
+        if tag == "ftyp" and len(data) >= 12 and data[4:8] == b"ftyp":
+            return True
+        if tag == "zip" and data.startswith(_ZIP_MAGICS):
+            return True
+    return False
+
+
+def _payload_hint(name: str, data: bytes, config: Config) -> tuple[bool, str, str]:
+    """Return ``(suspicious, reason, severity)`` for one payload entry."""
     lowered = name.lower()
+    suffix = Path(lowered).suffix
     magic = ""
     if data.startswith(b"dex\n"):
         magic = "dex"
@@ -124,22 +162,29 @@ def _payload_hint(name: str, data: bytes, config: Config) -> tuple[bool, str]:
     elif data.startswith(b"PK\x03\x04"):
         magic = "zip/apk"
     if magic:
-        suffix = Path(lowered).suffix
         expected = {
             "dex": {".dex"},
             "elf": {".so"},
             "zip/apk": {".apk", ".zip", ".jar"},
         }[magic]
         if suffix not in expected:
-            return True, f"{magic} magic with unexpected extension {suffix or '(none)'}"
+            return (
+                True,
+                f"{magic} magic with unexpected extension {suffix or '(none)'}",
+                "high",
+            )
         if suffix in _PAYLOAD_EXT and lowered.startswith(_PAYLOAD_DIRS):
-            return True, f"{magic} payload under {lowered.split('/', 1)[0]}/"
-        return False, ""
+            return True, f"{magic} payload under {lowered.split('/', 1)[0]}/", "medium"
+        return False, "", "info"
+    # Compressed media carries high entropy by design: only flag it when the
+    # magic bytes do not back up the extension.
+    if _media_header_matches(data, suffix):
+        return False, "", "info"
     if len(data) >= 512:
         score = entropy(data[:65536])
         if score > config.entropy_threshold:
-            return True, f"high entropy {score:.2f} bits/byte"
-    return False, ""
+            return True, f"high entropy {score:.2f} bits/byte", "medium"
+    return False, "", "info"
 
 
 def extract_apk(apk_path: Path, outdir: Path, config: Config) -> Extracted:
@@ -254,7 +299,7 @@ def extract_apk(apk_path: Path, outdir: Path, config: Config) -> Extracted:
                     {"path": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
                 )
             elif name.startswith(_PAYLOAD_DIRS) or name.startswith("assets/"):
-                hint, reason = _payload_hint(name, data, config)
+                hint, reason, severity = _payload_hint(name, data, config)
                 entry = {
                     "path": name,
                     "size": len(data),
@@ -275,7 +320,7 @@ def extract_apk(apk_path: Path, outdir: Path, config: Config) -> Extracted:
                         "possible_packed_payload",
                         f"{name}: {reason}",
                         path=name,
-                        severity="medium",
+                        severity=severity,
                         size=len(data),
                     )
 
@@ -294,13 +339,7 @@ def extract_apk(apk_path: Path, outdir: Path, config: Config) -> Extracted:
             "multidex",
             "multiple DEX files: " + ", ".join(name for name, _ in extracted.dex_files),
         )
-    if extracted.sample.package == "":
-        extracted.sample.package = ""
-    extracted.sample.package = ""
-    extracted.report = _report(extracted)
-    (outdir / "extraction_report.json").write_text(
-        _dump(extracted.report), encoding="utf-8"
-    )
+    write_extraction_report(extracted, outdir)
     return extracted
 
 
@@ -324,6 +363,18 @@ def _dump(payload: dict[str, Any]) -> str:
     import json
 
     return json.dumps(payload, indent=2, sort_keys=True) + "\n"
+
+
+def write_extraction_report(extracted: Extracted, outdir: Path) -> None:
+    """(Re)write ``extraction_report.json`` from the current sample metadata.
+
+    Phase 1 writes it with the manifest fields null; phase 5 calls this again
+    once the manifest has been parsed, so both reports agree.
+    """
+    extracted.report = _report(extracted)
+    (outdir / "extraction_report.json").write_text(
+        _dump(extracted.report), encoding="utf-8"
+    )
 
 
 def load_dex_only(dex_path: Path, outdir: Path, config: Config) -> Extracted:
@@ -355,6 +406,5 @@ def load_dex_only(dex_path: Path, outdir: Path, config: Config) -> Extracted:
         "dex_only_mode",
         "DEX-only input: manifest-dependent techniques are not evaluated",
     )
-    extracted.report = _report(extracted)
-    (outdir / "extraction_report.json").write_text(_dump(extracted.report), encoding="utf-8")
+    write_extraction_report(extracted, outdir)
     return extracted

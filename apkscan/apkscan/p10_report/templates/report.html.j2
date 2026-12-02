@@ -93,13 +93,14 @@
         {% endif %}
         {% if technique.hits %}
         <table>
-          <tr><th>API</th><th>Class &rarr; method</th><th>Match</th><th>Origin</th><th>Location</th></tr>
+          <tr><th>API</th><th>Class &rarr; method</th><th>Match</th><th>Origin</th><th>Confidence</th><th>Location</th></tr>
           {% for hit in technique.hits[:60] %}
           <tr>
             <td class="mono">{{ hit.api_id }}</td>
             <td class="mono">{{ hit.calling_class }}<br><span class="muted">{{ hit.location.method }}{{ hit.location.descriptor }}</span></td>
             <td>{{ hit.match_type }}<br><span class="muted">{{ hit.matched_via }}</span></td>
             <td>{{ hit.origin }}</td>
+            <td>{{ hit.origin_confidence }}</td>
             <td><a href="viewer/{{ hit.location.smali_file }}.html#L{{ hit.location.line }}">{{ hit.location.dex }}:{{ hit.location.line }}</a></td>
           </tr>
           {% endfor %}
@@ -122,7 +123,7 @@
 
 <h2>Limitations</h2>
 <ul class="issues">
-  {% for limitation in report.limitations %}<li><strong>{{ limitation.kind }}</strong>{% if limitation.count %} ({{ limitation.count }}){% endif %} &mdash; <span class="muted">{{ limitation.message }}</span></li>{% endfor %}
+  {% for limitation in report.limitations %}<li><strong>{{ limitation.kind }}</strong>{% if limitation.count %} ({{ limitation.count }}){% endif %}{% if limitation.value is not none %} ({{ "%.1f"|format(limitation.value * 100) }}%){% endif %} &mdash; <span class="muted">{{ limitation.message }}</span></li>{% endfor %}
 </ul>
 
 <h2>Registry issues</h2>

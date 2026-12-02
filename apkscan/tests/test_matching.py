@@ -166,5 +166,35 @@ def test_library_denylist_is_exact_prefix_not_lookalike():
     classifier = OriginClassifier(registries, "com.example")
     assert classifier.classify("Lcom/google/android/gms/net/GmsNet;") == "library"
     assert classifier.is_library("Lcom/google/android/gmsevil/Payload;") is False
-    assert classifier.classify("Lcom/google/android/gmsevil/Payload;") == "unknown"
+    assert classifier.classify("Lcom/google/android/gmsevil/Payload;") == "app"
     assert classifier.classify("Lcom/example/Main;") == "app"
+    assert classifier.confidence("Lcom/example/Main;") == "high"
+    assert classifier.confidence("Lcom/google/android/gmsevil/Payload;") == "low"
+
+
+def test_obfuscated_class_is_app_with_low_confidence():
+    registries = type("R", (), {"library_prefixes": ("Lcom/google/android/gms/",), "framework_ancestors": {}})()
+    classifier = OriginClassifier(registries, "com.x.y")
+    origin, confidence = classifier.classify_with_confidence("Lbc/a;")
+    assert (origin, confidence) == ("app", "low")
+
+
+def test_framework_and_malformed_descriptors_stay_unknown():
+    registries = type("R", (), {"library_prefixes": ("Landroidx/",), "framework_ancestors": {}})()
+    classifier = OriginClassifier(registries, "com.x.y")
+    assert classifier.classify("Landroid/telephony/SmsManager;") == "unknown"
+    assert classifier.classify("") == "unknown"
+    assert classifier.classify("not-a-descriptor") == "unknown"
+
+
+def test_component_package_prefix_raises_confidence():
+    registries = type("R", (), {"library_prefixes": (),
+                              "framework_ancestors": {}})()
+    classifier = OriginClassifier(
+        registries, "com.x.y", ["Lcom/rockliffe/"]
+    )
+    origin, confidence = classifier.classify_with_confidence(
+        "Lcom/rockliffe/Sync;",
+    )
+    assert (origin, confidence) == ("app", "high")
+    assert classifier.classify_with_confidence("Lq/a;") == ("app", "low")

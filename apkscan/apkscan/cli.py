@@ -7,12 +7,21 @@ from pathlib import Path
 import click
 
 from . import __version__
-from .config import Config, find_registry_dir
+from .config import INDEX_MODES, Config, find_registry_dir
 from .logging_util import configure, get_logger
-from .p1_extract.extract import ScanError, extract_apk, load_dex_only
+from .p1_extract.extract import (
+    ScanError,
+    extract_apk,
+    load_dex_only,
+    write_extraction_report,
+)
 from .p2_disasm.disasm import Disassembly
 from .p4_mapping.mapping import map_hits
-from .p5_manifest.manifest import parse_manifest, read_package
+from .p5_manifest.manifest import (
+    component_package_prefixes,
+    parse_manifest,
+    read_package,
+)
 from .p6_indicators.indicators import evaluate_indicators
 from .p7_args.args import analyze_arguments
 from .p8_primitives.primitives import evaluate_primitives
@@ -53,9 +62,10 @@ def _pipelines(
     )
 
     package = read_package(extracted.manifest_xml)
+    origin_prefixes = component_package_prefixes(extracted.manifest_xml)
     click.echo("phase 2: disassembling and matching APIs")
     disasm = Disassembly(outdir, registries, api_index, config).run(
-        extracted.dex_files, package
+        extracted.dex_files, package, origin_prefixes
     )
     click.echo(
         f"  {disasm.classes} classes, {disasm.methods} methods, "
@@ -81,9 +91,18 @@ def _pipelines(
         )
     else:
         click.echo(f"  manifest unavailable: {manifest.error}")
+    if manifest.available:
+        # Phase 1 predates the manifest; fill in the sample metadata it could
+        # not know yet so extraction_report.json matches report.json.
+        extracted.sample.package = manifest.package
+        extracted.sample.version_name = manifest.version_name or None
+        extracted.sample.version_code = manifest.version_code or None
+        extracted.sample.min_sdk = manifest.min_sdk or None
+        extracted.sample.target_sdk = manifest.target_sdk or None
+        write_extraction_report(extracted, outdir)
 
     click.echo("phase 6: string indicators")
-    origins = OriginClassifier(registries, package)
+    origins = OriginClassifier(registries, package, origin_prefixes)
     indicators = evaluate_indicators(
         disasm.strings_path, registries, origins, extracted, config
     )
@@ -169,9 +188,16 @@ def main(verbose: bool) -> None:
 @click.option("--max-class-errors", type=int, default=50, show_default=True)
 @click.option("--json-only", is_flag=True, help="Skip HTML and the smali viewer.")
 @click.option("--full", "full_report", is_flag=True, help="Report every technique.")
+@click.option(
+    "--index-mode",
+    type=click.Choice(INDEX_MODES),
+    default="hits-only",
+    show_default=True,
+    help="Disassembly index granularity: full, or only instructions with hits.",
+)
 @click.option("--registry-dir", type=click.Path(path_type=Path), default=None)
 @click.option("--verbose", is_flag=True, help="Debug logging.")
-def analyze(apk, outdir, no_manifest, max_class_errors, json_only, full_report, registry_dir, verbose):
+def analyze(apk, outdir, no_manifest, max_class_errors, json_only, full_report, index_mode, registry_dir, verbose):
     """Analyze an APK and write per-sample output under OUTDIR/<sha256>/."""
     configure(verbose)
     config = Config.from_cli(
@@ -179,6 +205,7 @@ def analyze(apk, outdir, no_manifest, max_class_errors, json_only, full_report, 
         max_class_errors=max_class_errors,
         full_report=full_report,
         verbose=verbose,
+        index_mode=index_mode,
     )
     from .p1_extract.extract import hashes
 
@@ -198,12 +225,20 @@ def analyze(apk, outdir, no_manifest, max_class_errors, json_only, full_report, 
 @click.option("-o", "--outdir", required=True, type=click.Path(path_type=Path))
 @click.option("--json-only", is_flag=True)
 @click.option("--full", "full_report", is_flag=True)
+@click.option(
+    "--index-mode",
+    type=click.Choice(INDEX_MODES),
+    default="hits-only",
+    show_default=True,
+)
 @click.option("--registry-dir", type=click.Path(path_type=Path), default=None)
 @click.option("--verbose", is_flag=True)
-def analyze_dex(dex, outdir, json_only, full_report, registry_dir, verbose):
+def analyze_dex(dex, outdir, json_only, full_report, index_mode, registry_dir, verbose):
     """Analyze a single DEX file (manifest-dependent techniques are not evaluated)."""
     configure(verbose)
-    config = Config.from_cli(no_manifest=True, full_report=full_report, verbose=verbose)
+    config = Config.from_cli(
+        no_manifest=True, full_report=full_report, verbose=verbose, index_mode=index_mode
+    )
     from .p1_extract.extract import hashes
 
     try:

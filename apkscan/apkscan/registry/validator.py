@@ -8,6 +8,8 @@ from typing import Any, Iterable
 
 from ..logging_util import get_logger
 from ..models import RegistryIssue
+from ..p5_manifest.manifest import MANIFEST_EVIDENCE_KINDS
+from ..p8_primitives.primitives import manifest_condition_problems
 from .feature_index import FeatureIndex
 from .loader import TIERS, Registries
 
@@ -210,6 +212,21 @@ def validate(registries: Registries, feature_index: FeatureIndex) -> list[Regist
                 )
             )
 
+        for entry in technique.manifest_evidence:
+            kind = str(entry.get("kind") or "")
+            if kind and kind not in MANIFEST_EVIDENCE_KINDS:
+                issues.append(
+                    RegistryIssue(
+                        code="unknown_manifest_evidence_kind",
+                        severity="warning",
+                        message=(
+                            f"{tid} declares manifest evidence kind {kind!r}, which "
+                            "the evaluator does not understand"
+                        ),
+                        context={"technique_id": tid, "kind": kind},
+                    )
+                )
+
         if technique.detection_layer == "manifest_only":
             rule_srcs = {str(c.get("src")) for c in _clauses(technique.evidence_rule)}
             if not any(src.startswith("manifest.") for src in rule_srcs):
@@ -221,6 +238,20 @@ def validate(registries: Registries, feature_index: FeatureIndex) -> list[Regist
                         context={"technique_id": tid},
                     )
                 )
+
+    for primitive_id, definition in sorted(registries.primitives.items()):
+        for problem in manifest_condition_problems(definition.get("requires")):
+            issues.append(
+                RegistryIssue(
+                    code="unknown_primitive_condition",
+                    severity="warning",
+                    message=(
+                        f"primitive {primitive_id} has a requires construct the "
+                        f"evaluator cannot satisfy: {problem}"
+                    ),
+                    context={"primitive_id": primitive_id, "problem": problem},
+                )
+            )
 
     # Composite features: a techniques list inside one clause means ALL of them.
     for feature in registries.features:

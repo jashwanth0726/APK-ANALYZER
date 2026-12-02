@@ -13,6 +13,7 @@ Status = Literal[
     "not_evaluated",
 ]
 Origin = Literal["app", "library", "unknown"]
+OriginConfidence = Literal["high", "low"]
 MatchVia = str
 ArgState = Literal["resolved", "partial", "unresolved"]
 
@@ -42,6 +43,7 @@ class ApiHit(BaseModel):
     api_id: str
     location: Location
     origin: Origin
+    origin_confidence: OriginConfidence = "low"
     calling_class: str
     matched_via: MatchVia = "direct"
     match_type: str = ""
@@ -130,17 +132,18 @@ class SampleInfo(BaseModel):
     sha1: str = ""
     md5: str = ""
     mode: Literal["apk", "dex"] = "apk"
-    package: str = ""
-    version_name: str = ""
-    version_code: str = ""
-    min_sdk: str = ""
-    target_sdk: str = ""
+    package: str | None = None
+    version_name: str | None = None
+    version_code: str | None = None
+    min_sdk: str | None = None
+    target_sdk: str | None = None
 
 
 class Limitation(BaseModel):
     kind: str
     message: str
     count: int = 0
+    value: float | None = None
 
 
 class AnalysisStats(BaseModel):
@@ -154,6 +157,7 @@ class AnalysisStats(BaseModel):
     class_errors: int = 0
     unknown_origin_hits: int = 0
     app_origin_hits: int = 0
+    low_confidence_app_hits: int = 0
     library_origin_hits: int = 0
     generic_only_techniques: int = 0
     not_evaluated_techniques: int = 0

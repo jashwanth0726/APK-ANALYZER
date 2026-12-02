@@ -9,6 +9,30 @@ from pathlib import Path
 API_REGISTRY_NAME = "api_registry_v2_4_smali.json"
 FEATURE_REGISTRY_NAME = "feature_registry_F01_F55_v3_2.json"
 
+#: Extensions that may legitimately carry compressed media, mapped to the
+#: container tags whose magic bytes justify skipping the entropy heuristic.
+#: A file is exempt only when *both* the extension and the magic agree; a DEX
+#: or ELF renamed to ``.mp3``/``.png`` is still reported as a mismatch.
+EXEMPT_MEDIA_FORMATS: dict[str, tuple[str, ...]] = {
+    ".mp3": ("id3", "mpeg_frame"),
+    ".ogg": ("ogg",),
+    ".oga": ("ogg",),
+    ".png": ("png",),
+    ".jpg": ("jpeg",),
+    ".jpeg": ("jpeg",),
+    ".gif": ("gif",),
+    ".webp": ("webp",),
+    ".mp4": ("ftyp",),
+    ".m4a": ("ftyp",),
+    ".m4v": ("ftyp",),
+    ".3gp": ("ftyp",),
+    ".zip": ("zip",),
+    ".jar": ("zip",),
+    ".apk": ("zip",),
+}
+
+INDEX_MODES = ("full", "hits-only")
+
 
 @dataclass(slots=True)
 class Config:
@@ -28,6 +52,7 @@ class Config:
     verbose: bool = False
     entropy_threshold: float = 7.2
     max_hits_in_json: int = 200_000
+    index_mode: str = "hits-only"
 
     @classmethod
     def from_cli(cls, **kwargs: object) -> "Config":

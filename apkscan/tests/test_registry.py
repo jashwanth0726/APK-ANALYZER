@@ -33,6 +33,25 @@ def test_known_registry_problems_are_reported(registries):
     assert not [issue for issue in issues if issue.severity == "error"]
 
 
+def test_registry_conditions_and_evidence_kinds_are_understood(registries):
+    issues = validate(registries, FeatureIndex(registries))
+    unknown = [
+        issue
+        for issue in issues
+        if issue.code in ("unknown_primitive_condition", "unknown_manifest_evidence_kind")
+    ]
+    assert unknown == []
+
+
+def test_unknown_primitive_condition_is_a_warning(registries):
+    from apkscan.p8_primitives.primitives import manifest_condition_problems
+
+    problems = manifest_condition_problems(
+        {"manifest_any_of": ["mystery_condition"]}
+    )
+    assert problems and "mystery_condition" in problems[0]
+
+
 def test_api000344_is_normalized(registries):
     entry = registries.api_by_id["API000344"]
     assert entry.class_descriptor == "Landroid/accessibilityservice/GestureDescription$Builder;"

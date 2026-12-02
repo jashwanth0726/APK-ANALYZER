@@ -29,6 +29,7 @@ from ..p6_indicators.indicators import IndicatorResult
 from ..p7_args.args import ArgAnalysis
 from ..p8_primitives.primitives import PrimitiveResult
 from ..registry.loader import Registries
+from ..textutil import safe_text
 
 log = get_logger(__name__)
 
@@ -51,6 +52,7 @@ def _limitations(
     arguments: ArgAnalysis,
     techniques: list[TechniqueResult],
     mapping: PreliminaryMapping,
+    hits: list[ApiHit],
 ) -> list[Limitation]:
     limitations = [
         Limitation(
@@ -120,6 +122,24 @@ def _limitations(
                 count=mapping.unmapped_hits,
             )
         )
+    app_hits = [hit for hit in hits if hit.origin == "app"]
+    if app_hits:
+        low = sum(1 for hit in app_hits if hit.origin_confidence == "low")
+        share = low / len(app_hits)
+        limitations.append(
+            Limitation(
+                kind="low_confidence_app_share",
+                message=(
+                    f"{low} of {len(app_hits)} app-origin API hits ({share:.1%}) come "
+                    "from classes outside the manifest package and the declared "
+                    "component packages (origin_confidence=low); they count as "
+                    "app evidence under the obfuscation-tolerant policy but may "
+                    "belong to bundled third-party code, so review them first."
+                ),
+                count=low,
+                value=round(share, 4),
+            )
+        )
     return limitations
 
 
@@ -148,6 +168,7 @@ def build_report(
                 if hit not in hits:
                     hits.append(hit)
     hits.sort(key=lambda hit: (hit.location.smali_file, hit.location.line, hit.api_id))
+    app_hits = [hit for hit in hits if hit.origin == "app"]
 
     stats = AnalysisStats(
         dex_files=len(extracted.dex_files),
@@ -158,7 +179,10 @@ def build_report(
         distinct_api_ids=len(_distinct_api_ids(mapping)),
         indicator_hits=len(indicators.hits),
         class_errors=len(disasm.errors),
-        app_origin_hits=sum(1 for hit in hits if hit.origin == "app"),
+        app_origin_hits=len(app_hits),
+        low_confidence_app_hits=sum(
+            1 for hit in app_hits if hit.origin_confidence == "low"
+        ),
         library_origin_hits=sum(1 for hit in hits if hit.origin == "library"),
         unknown_origin_hits=sum(1 for hit in hits if hit.origin == "unknown"),
         generic_only_techniques=sum(1 for item in techniques if item.status == "context_required"),
@@ -167,11 +191,11 @@ def build_report(
     )
     sample = extracted.sample.model_copy(
         update={
-            "package": manifest.package or "",
-            "version_name": manifest.version_name,
-            "version_code": manifest.version_code,
-            "min_sdk": manifest.min_sdk,
-            "target_sdk": manifest.target_sdk,
+            "package": manifest.package if manifest.available else None,
+            "version_name": (manifest.version_name or None) if manifest.available else None,
+            "version_code": (manifest.version_code or None) if manifest.available else None,
+            "min_sdk": (manifest.min_sdk or None) if manifest.available else None,
+            "target_sdk": (manifest.target_sdk or None) if manifest.available else None,
         }
     )
     report = Report(
@@ -204,7 +228,7 @@ def build_report(
         argument_results=arguments.results[:5000],
         primitives=primitives.primitives,
         registry_issues=issues,
-        limitations=_limitations(extracted, disasm, arguments, techniques, mapping),
+        limitations=_limitations(extracted, disasm, arguments, techniques, mapping, hits),
         stats=stats,
         scope="full" if config.full_report else "matched_technique_only",
     )
@@ -212,7 +236,7 @@ def build_report(
 
 
 def _escape(value: Any) -> str:
-    return html.escape(str(value), quote=True)
+    return html.escape(safe_text(value), quote=True)
 
 
 def write_smali_viewer(outdir: Path, disasm_dir: Path, hits: Iterable[ApiHit]) -> str:

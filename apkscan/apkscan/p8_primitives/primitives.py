@@ -18,6 +18,11 @@ from ..registry.loader import Registries
 
 log = get_logger(__name__)
 
+#: String conditions the primitive evaluator understands without a dict wrapper.
+MANIFEST_CONDITIONS = frozenset({"accessibility_service_declared"})
+MANIFEST_CONDITION_PREFIXES = ("permission:", "service_permission:")
+MANIFEST_CONDITION_KEYS = frozenset({"manifest", "manifest_any_of"})
+
 
 @dataclass
 class PrimitiveResult:
@@ -37,9 +42,55 @@ class PrimitiveResult:
         )
 
 
+def manifest_condition_problems(condition: Any) -> list[str]:
+    """Describe every ``requires`` construct this evaluator does not know.
+
+    Registry changes must fail loudly, so the validator turns these into
+    warnings in ``registry_issues.json`` instead of a silent false negative.
+    """
+    problems: list[str] = []
+
+    def walk(item: Any) -> None:
+        if isinstance(item, dict):
+            for key, value in item.items():
+                if key not in MANIFEST_CONDITION_KEYS:
+                    problems.append(f"unknown requires key {key!r}")
+                    continue
+                if key == "manifest_any_of":
+                    if not isinstance(value, list):
+                        problems.append("manifest_any_of is not a list")
+                    for child in value if isinstance(value, list) else []:
+                        walk(child)
+                else:
+                    walk(value)
+        elif isinstance(item, list):
+            for child in item:
+                walk(child)
+        elif isinstance(item, str):
+            text = item.strip()
+            if text in MANIFEST_CONDITIONS:
+                return
+            for prefix in MANIFEST_CONDITION_PREFIXES:
+                if text.startswith(prefix) and text.split(":", 1)[1].strip():
+                    return
+            problems.append(f"unknown requires condition {text!r}")
+        elif item is None:
+            problems.append("null requires condition")
+        else:
+            problems.append(f"unsupported requires condition {item!r}")
+
+    if condition:
+        walk(condition)
+    return problems
+
+
 def _condition_ok(condition: Any, manifest: ManifestInfo) -> tuple[bool, str]:
     if not condition:
         return True, "no requirement"
+    if isinstance(condition, str):
+        # ``requires`` items are often bare strings, e.g.
+        # "permission:android.permission.SYSTEM_ALERT_WINDOW".
+        condition = {"manifest": condition}
     if isinstance(condition, list):
         for item in condition:
             ok, detail = _condition_ok(item, manifest)

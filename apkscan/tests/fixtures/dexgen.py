@@ -257,7 +257,11 @@ class DexBuilder:
     # -- build -------------------------------------------------------------
     def build(self) -> bytes:
         self._collect()
-        strings = sorted(self.strings, key=lambda value: value.encode("utf-16-be"))
+        # surrogatepass keeps lone surrogates (which hostile DEX files really
+        # contain) encodable in the fixture writer; Androguard sees MUTF-8.
+        strings = sorted(
+            self.strings, key=lambda value: value.encode("utf-16-be", "surrogatepass")
+        )
         self._strings = strings
         string_index = {value: index for index, value in enumerate(strings)}
         self._type_of = {value: value for value in self._types_set}
@@ -307,9 +311,13 @@ class DexBuilder:
 
         string_offsets = []
         for value in strings:
-            encoded = value.encode("utf-8")
+            encoded = value.encode("utf-8", "surrogatepass")
             string_offsets.append(
-                add(uleb(len(value.encode("utf-16-le")) // 2) + encoded + b"\x00")
+                add(
+                    uleb(len(value.encode("utf-16-le", "surrogatepass")) // 2)
+                    + encoded
+                    + b"\x00"
+                )
             )
 
         proto_params_off = []

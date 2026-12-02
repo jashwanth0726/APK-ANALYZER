@@ -18,6 +18,17 @@ log = get_logger(__name__)
 
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
 COMPONENT_TAGS = ("activity", "activity-alias", "service", "receiver", "provider")
+#: Every manifest evidence ``kind`` the phase 5 evaluator understands.
+MANIFEST_EVIDENCE_KINDS = frozenset(
+    {
+        "permission",
+        "component",
+        "accessibility_config",
+        "launcher_present",
+        "launcher_absent",
+        "shared_uid_or_privileged_permission",
+    }
+)
 
 
 def _local(tag: Any) -> str:
@@ -57,6 +68,7 @@ class ManifestInfo:
     input_methods: list[dict[str, Any]] = field(default_factory=list)
     firebase_services: list[dict[str, Any]] = field(default_factory=list)
     launcher_present: bool = False
+    application_class: str = ""
     shared_user_id: str | None = None
     evidence: dict[str, list[ManifestEvidence]] = field(default_factory=dict)
     error: str = ""
@@ -72,6 +84,7 @@ class ManifestInfo:
             "permissions": sorted(set(self.permissions)),
             "features": sorted(set(self.features)),
             "launcher_present": self.launcher_present,
+            "application_class": self.application_class,
             "shared_user_id": self.shared_user_id,
             "components": self.components,
             "accessibility_services": self.accessibility_services,
@@ -118,6 +131,43 @@ def _intent_filters(component: Any) -> list[dict[str, list[str]]]:
                     categories.append(category)
         filters.append({"actions": actions, "categories": categories})
     return filters
+
+
+def component_package_prefixes(xml: bytes | None) -> list[str]:
+    """Derive ``Lcom/example/`` prefixes from the manifest's declared classes.
+
+    Used before phase 2: an obfuscated app still usually keeps its components
+    in a stable package, which lets ``origin_confidence`` be ``high`` for the
+    real entry points without assuming the manifest package owns the code.
+    """
+    if not xml:
+        return []
+    try:
+        root = etree.fromstring(xml)
+    except etree.XMLSyntaxError:
+        return []
+    package = root.get("package")
+    names: list[str] = []
+    for application in root.iter():
+        if _local(application.tag) != "application":
+            continue
+        application_name = _qualify(package, _attr(application, "name"))
+        if application_name:
+            names.append(application_name)
+        for component in application:
+            if _local(component.tag) not in COMPONENT_TAGS:
+                continue
+            name = _qualify(package, _attr(component, "name"))
+            if name:
+                names.append(name)
+    prefixes: set[str] = set()
+    for name in names:
+        parts = [part for part in name.split(".") if part]
+        if len(parts) >= 2:
+            prefixes.add("L" + "/".join(parts[:2]) + "/")
+        elif parts:
+            prefixes.add(f"L{parts[0]}/")
+    return sorted(prefixes)
 
 
 def _resources_by_name(extracted: Extracted) -> dict[str, bytes]:
@@ -207,6 +257,7 @@ def parse_manifest(
     if application is None:
         info.error = "manifest has no <application> element"
     else:
+        info.application_class = _qualify(info.package, _attr(application, "name"))
         for component in application:
             tag = _local(component.tag)
             if tag not in COMPONENT_TAGS:
@@ -337,6 +388,7 @@ def evaluate_manifest_evidence(
             detail = "shared uid or privileged permission"
         else:
             detail = f"unknown manifest evidence kind {kind!r}"
+            log.warning("unknown manifest evidence kind %r", kind)
         results.append(
             ManifestEvidence(
                 technique_id="",

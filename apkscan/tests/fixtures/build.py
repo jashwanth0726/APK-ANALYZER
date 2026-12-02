@@ -128,6 +128,102 @@ def benign_dex() -> bytes:
     return builder.build()
 
 
+OBFUSCATED_MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.example.real" android:versionCode="3" android:versionName="3.1">
+  <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="33"/>
+  <uses-permission android:name="android.permission.SEND_SMS"/>
+  <application android:label="Obfuscated">
+    <activity android:name="com.rockliffe.Main">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity>
+    <service android:name="com.rockliffe.Sync"/>
+  </application>
+</manifest>
+"""
+
+
+def obfuscated_dex() -> bytes:
+    """All code in single-letter packages unrelated to the manifest package."""
+    builder = DexBuilder("a.java")
+    payload = builder.add_class("Lq/a;")
+    payload.add_method(
+        "<init>",
+        "()V",
+        ACC_PUBLIC | ACC_CONSTRUCTOR,
+        [("invoke-direct", [0], "Ljava/lang/Object;-><init>()V"), ("return-void",)],
+    )
+    payload.add_method(
+        "run",
+        "()V",
+        ACC_PUBLIC | ACC_STATIC,
+        [
+            ("const-string", 1, "obfuscated payload"),
+            # API000089: primary evidence for F20_T01.
+            ("invoke-virtual/range", [0, 1, 1, 1, 1, 1], "Landroid/telephony/SmsManager;->sendTextMessage(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Landroid/app/PendingIntent;Landroid/app/PendingIntent;)V"),
+            ("return-void",),
+        ],
+    )
+    helper = builder.add_class("Lbc/a;")
+    helper.add_method(
+        "<init>",
+        "()V",
+        ACC_PUBLIC | ACC_CONSTRUCTOR,
+        [("invoke-direct", [0], "Ljava/lang/Object;-><init>()V"), ("return-void",)],
+    )
+    helper.add_method(
+        "log",
+        "()V",
+        ACC_PUBLIC | ACC_STATIC,
+        [
+            ("const-string", 0, "hello"),
+            ("invoke-static", [0], "Landroid/util/Log;->d(Ljava/lang/String;Ljava/lang/String;)I"),
+            ("return-void",),
+        ],
+    )
+    return builder.build()
+
+
+def obfuscated_apk(tmp: Path) -> Path:
+    return _write_apk(
+        tmp / "obfuscated.apk", OBFUSCATED_MANIFEST, {"classes.dex": obfuscated_dex()}
+    )
+
+
+def surrogate_dex() -> bytes:
+    """A class whose string pool holds an unpaired UTF-16 surrogate."""
+    builder = DexBuilder("z.java")
+    klass = builder.add_class("Lz/a;")
+    klass.add_method(
+        "<init>",
+        "()V",
+        ACC_PUBLIC | ACC_CONSTRUCTOR,
+        [("invoke-direct", [0], "Ljava/lang/Object;-><init>()V"), ("return-void",)],
+    )
+    klass.add_method(
+        "run",
+        "()V",
+        ACC_PUBLIC | ACC_STATIC,
+        [
+            # Lone high surrogate: Python keeps it, UTF-8 cannot encode it.
+            ("const-string", 1, "\ud800payload"),
+            ("invoke-static", [1], "Landroid/util/Log;->d(Ljava/lang/String;Ljava/lang/String;)I"),
+            ("invoke-virtual/range", [0, 1, 1, 1, 1, 1], "Landroid/telephony/SmsManager;->sendTextMessage(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Landroid/app/PendingIntent;Landroid/app/PendingIntent;)V"),
+            ("return-void",),
+        ],
+    )
+    return builder.build()
+
+
+def surrogate_apk(tmp: Path) -> Path:
+    return _write_apk(
+        tmp / "surrogate.apk", SMS_MANIFEST, {"classes.dex": surrogate_dex()}
+    )
+
+
 def _write_apk(path: Path, manifest: str, dex_files: dict[str, bytes], fake_encrypt: bool = False) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:

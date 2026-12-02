@@ -15,6 +15,7 @@ from ..logging_util import get_logger
 from ..models import ApiHit, Location
 from ..registry.api_index import ApiIndex
 from ..registry.loader import ApiEntry, Registries
+from ..textutil import safe_text
 
 log = get_logger(__name__)
 
@@ -77,28 +78,70 @@ class Hierarchy:
         return None
 
 
-class OriginClassifier:
-    """Classify the *calling* class: app, library (exact prefix) or unknown."""
+def _package_prefix(package: str | None) -> str | None:
+    if not package:
+        return None
+    return f"L{package.replace('.', '/')}/"
 
-    def __init__(self, registries: Registries, package: str | None) -> None:
-        self.prefixes = registries.library_prefixes
-        self.package_prefix = f"L{package.replace('.', '/')}/" if package else None
+
+def _well_formed(descriptor: str) -> bool:
+    return (
+        isinstance(descriptor, str)
+        and len(descriptor) > 2
+        and descriptor.startswith("L")
+        and descriptor.endswith(";")
+    )
+
+
+class OriginClassifier:
+    """Classify the *calling* class: app, library (exact prefix) or unknown.
+
+    Obfuscation and repackaging mean an app's own code is rarely under the
+    manifest package, so "not a known library and not framework code" is the
+    app case.  The deny-list is applied as an exact prefix, never a substring,
+    so ``Lcom/google/android/gmsevil/`` stays app code.
+
+    ``origin_confidence`` is ``high`` when the class sits under the manifest
+    package or under the package of a declared component (activities,
+    services, receivers, providers, application class); otherwise ``low``.
+    """
+
+    def __init__(
+        self,
+        registries: Registries,
+        package: str | None,
+        component_prefixes: Iterable[str] | None = None,
+    ) -> None:
+        self.prefixes = tuple(registries.library_prefixes)
+        self.package_prefix = _package_prefix(package)
+        self.component_prefixes = tuple(
+            prefix for prefix in (component_prefixes or ()) if prefix
+        )
 
     def is_library(self, descriptor: str) -> bool:
         return any(descriptor.startswith(prefix) for prefix in self.prefixes)
 
+    def is_framework(self, descriptor: str) -> bool:
+        return descriptor.startswith(FRAMEWORK_NAMESPACES)
+
     def classify(self, descriptor: str) -> str:
+        if not _well_formed(descriptor):
+            return "unknown"
         if self.is_library(descriptor):
             return "library"
-        if self.package_prefix:
-            if descriptor.startswith(self.package_prefix):
-                return "app"
-            if descriptor.startswith(FRAMEWORK_NAMESPACES):
-                return "unknown"
-            return "unknown"
-        if descriptor.startswith(FRAMEWORK_NAMESPACES):
+        if self.is_framework(descriptor):
             return "unknown"
         return "app"
+
+    def confidence(self, descriptor: str) -> str:
+        if self.package_prefix and descriptor.startswith(self.package_prefix):
+            return "high"
+        if any(descriptor.startswith(prefix) for prefix in self.component_prefixes):
+            return "high"
+        return "low"
+
+    def classify_with_confidence(self, descriptor: str) -> tuple[str, str]:
+        return self.classify(descriptor), self.confidence(descriptor)
 
 
 class Matcher:
@@ -258,12 +301,14 @@ class Matcher:
         match_type: str,
         text: str,
     ) -> ApiHit:
+        origin, confidence = self.origins.classify_with_confidence(caller)
         return ApiHit(
             api_id=entry.api_id,
             location=location,
-            origin=self.origins.classify(caller),  # type: ignore[arg-type]
-            calling_class=caller,
+            origin=origin,  # type: ignore[arg-type]
+            origin_confidence=confidence,  # type: ignore[arg-type]
+            calling_class=safe_text(caller),
             matched_via=via,
             match_type=match_type,
-            instruction_text=text,
+            instruction_text=safe_text(text),
         )

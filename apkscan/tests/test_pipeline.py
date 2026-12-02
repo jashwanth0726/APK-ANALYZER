@@ -40,10 +40,14 @@ def test_disassembly_index_matches_smali(tmp_path, tmp_apks):
         if line.strip()
     ]
     assert records
-    for record in records[:50]:
+    for record in records:
         lines = (sample / "disasm" / record["smali_file"]).read_text(encoding="utf-8").splitlines()
         assert record["line"] <= len(lines)
-        assert lines[record["line"] - 1].strip().startswith(f"0x{record['offset']:04x}:")
+        line = lines[record["line"] - 1].strip()
+        if record["opcode"] == ".method":
+            assert line.startswith(".method ")
+        else:
+            assert line.startswith(f"0x{record['offset']:04x}:")
 
 
 def test_multidex_order_and_extraction(tmp_path, tmp_apks):
@@ -65,6 +69,50 @@ def test_fake_encryption_flag_is_bypassed(tmp_path, tmp_apks):
     assert "fake_encryption_flag_bypassed" in codes
     evaluation = json.loads((sample / "evaluation.json").read_text(encoding="utf-8"))
     assert evaluation["techniques"]
+
+
+def test_index_mode_hits_only_and_full(tmp_path, tmp_apks):
+    hits_sample = analyze(tmp_path / "hits", tmp_apks["sms"])
+    full_sample = analyze(tmp_path / "full", tmp_apks["sms"], "--index-mode", "full")
+
+    def records(sample):
+        return [
+            json.loads(line)
+            for line in (sample / "disassembly_index.jsonl")
+            .read_text(encoding="utf-8")
+            .splitlines()
+            if line.strip()
+        ]
+
+    hits_records = records(hits_sample)
+    full_records = records(full_sample)
+    stats = json.loads((full_sample / "report.json").read_text(encoding="utf-8"))["stats"]
+    full_instructions = [r for r in full_records if r["opcode"] != ".method"]
+    assert len(full_instructions) == stats["instructions"]
+    assert len(hits_records) < len(full_records)
+    # Hits-only still carries every method header plus the hit instructions.
+    assert {r["opcode"] for r in hits_records} >= {".method"}
+    assert len(hits_records) <= 20
+    for record in hits_records:
+        assert record["opcode"] == ".method" or record["opcode"] in {
+            "invoke-virtual/range",
+            "invoke-static",
+            "const-string",
+        }
+
+
+def test_extraction_report_has_manifest_metadata(tmp_path, tmp_apks):
+    sample = analyze(tmp_path, tmp_apks["sms"])
+    extraction = json.loads((sample / "extraction_report.json").read_text(encoding="utf-8"))
+    report = json.loads((sample / "report.json").read_text(encoding="utf-8"))
+    for name in ("package", "min_sdk", "target_sdk", "version_code", "version_name"):
+        assert extraction["sample"][name]
+        assert extraction["sample"][name] == report["sample"][name]
+    assert extraction["sample"]["package"] == "com.example.smsfixture"
+    assert extraction["sample"]["version_code"] == "1"
+    assert extraction["sample"]["version_name"] == "1.0"
+    assert extraction["sample"]["min_sdk"] == "21"
+    assert extraction["sample"]["target_sdk"] == "33"
 
 
 def test_html_report_is_self_contained(tmp_path, tmp_apks):

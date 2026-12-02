@@ -50,9 +50,32 @@ question was asked; each item below is implemented as described.
 
 8. **Origin classification.** `library` if the calling class descriptor starts
    with a denylist prefix (exact prefix, no substring matching, so
-   `Lcom/google/android/gmsevil/` is *not* library). `app` if it is under the
-   manifest package. Otherwise `unknown`. With no manifest (DEX-only mode),
-   non-framework, non-denylisted classes are treated as `app`.
+   `Lcom/google/android/gmsevil/` is *not* library). Every other well-formed,
+   non-framework class is `app`, whether or not it sits under the manifest
+   package: obfuscated and repackaged apps keep their code in unrelated root
+   packages (`Lbc/a;`), and the previous manifest-package rule made every
+   `apis.*` clause fail with zero app-origin evidence.
+
+   *Interpretation note:* the bug report's item 2 excludes framework
+   namespaces from `app`, while item 4 asks to keep `unknown` only for
+   malformed descriptors. `Landroid/`, `Ljava/`, `Ljavax/`, `Ldalvik/`,
+   `Lsun/`, `Ljunit/`, `Lorg/json/`, `Lorg/xml/` and `Lorg/w3c/` therefore
+   stay `unknown` (generic) rather than becoming app evidence — treating
+   bundled framework-namespace code as app would weaken the non-generic
+   policy, which the task forbids. `Lkotlin/` is on the denylist and is
+   `library`. Empty, non-`L...;` and otherwise malformed descriptors are
+   `unknown`; `library` and `unknown` remain generic.
+
+8a. **Origin confidence.** `origin_confidence` is `high` when the calling class
+    is under the manifest package or under a prefix derived from the declared
+    components (the first two package segments of each activity, service,
+    receiver, provider and the application class, e.g. `com.rockliffe.Sync` ->
+    `Lcom/rockliffe/`); otherwise `low`. The prefixes are extracted from the
+    manifest after phase 1 and before phase 2. Low-confidence app hits still
+    count as non-generic, and `report.json` exposes their share as the
+    `low_confidence_app_share` limitation (`stats.low_confidence_app_hits`)
+    so an analyst can review them first. The limitation is omitted when the
+    sample has no app-origin hits at all, because the fraction is undefined.
 
 9. **Evidence strength.** Only `app`-origin API hits, strong indicators,
    satisfied manifest evidence and satisfied primitives count as non-generic.
@@ -133,6 +156,45 @@ question was asked; each item below is implemented as described.
 24. **HTML viewer.** Hit links point at `viewer/<smali path>.html#L<line>`
     rather than raw `.smali` files, so links work offline in a browser. The
     raw smali remains under `disasm/`.
+
+24a. **Disassembly index scope.** `disassembly_index.jsonl` defaults to
+    `--index-mode hits-only`: one record per method header plus one per
+    instruction that yielded an API hit or a collected string. `--index-mode
+    full` restores one record per instruction. Line numbers are identical in
+    both modes because they come from the smali writer's counter.
+
+24b. **Unpaired surrogates.** DEX string pools can contain lone UTF-16
+    surrogates that Python cannot encode as UTF-8. `textutil.safe_text`
+    encodes with `errors="backslashreplace"` and decodes again, so
+    `\ud800` becomes the literal text `\ud800` in smali, `strings.jsonl` and
+    the hit records. JSONL streams also use `ensure_ascii=True`. Only content
+    changes, never the line count. Hits are buffered per class and flushed in
+    a `finally` block, so a later failure still preserves the hits already
+    matched in that class.
+
+24c. **Compressed media and entropy.** The high-entropy `possible_packed_payload`
+    rule is skipped when the file's magic bytes match a compressed format that
+    agrees with its extension (`EXEMPT_MEDIA_FORMATS` in `config.py`: MP3
+    `ID3`/frame sync, OGG, PNG, JPEG, GIF, WEBP, `ftyp` containers, and ZIP
+    only for `.zip`/`.jar`/`.apk`). A magic-byte/extension mismatch (a DEX
+    named `.png`, an ELF named `.mp3`) is still reported, at `high` severity;
+    high entropy with an unknown or non-media extension stays `medium`.
+
+24d. **Primitive `requires` conditions.** String items are accepted directly
+    (`accessibility_service_declared`, `permission:<name>`,
+    `service_permission:<name>`) and are equivalent to
+    `{"manifest": "<item>"}`; a dict key other than `manifest`/
+    `manifest_any_of`, or an unrecognised string, makes the condition
+    unsatisfiable and is reported in `registry_issues.json` as
+    `unknown_primitive_condition` (warning). Unknown
+    `manifest_evidence.kind` values are reported the same way as
+    `unknown_manifest_evidence_kind`.
+
+24e. **Extraction metadata.** `extraction_report.json` is rewritten after
+    phase 5 with the parsed `ManifestInfo` values (`package`, `min_sdk`,
+    `target_sdk`, `version_code`, `version_name`) so it agrees with
+    `report.json`. When no manifest is available these fields are `null`, not
+    empty strings.
 
 ## Not implemented by design
 

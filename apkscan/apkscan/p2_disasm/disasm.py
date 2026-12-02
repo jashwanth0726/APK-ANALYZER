@@ -19,6 +19,7 @@ from ..models import ApiHit, Location
 from ..p3_apimatch.matcher import Hierarchy, Matcher, OriginClassifier
 from ..registry.api_index import ApiIndex
 from ..registry.loader import Registries
+from ..textutil import safe_text
 
 log = get_logger(__name__)
 
@@ -35,7 +36,9 @@ class LineBuffer:
         self.count = 0
 
     def emit(self, text: str) -> int:
-        self.lines.append(text)
+        # DEX strings can contain unpaired surrogates; sanitising here keeps
+        # the line count identical (only the content changes).
+        self.lines.append(safe_text(text))
         self.count += 1
         return self.count
 
@@ -88,7 +91,12 @@ class Disassembly:
         self.disasm_dir = outdir / "disasm"
         self.disasm_dir.mkdir(parents=True, exist_ok=True)
 
-    def run(self, dex_files: list[tuple[str, bytes]], package: str | None) -> DisasmResult:
+    def run(
+        self,
+        dex_files: list[tuple[str, bytes]],
+        package: str | None,
+        component_prefixes: list[str] | None = None,
+    ) -> DisasmResult:
         result = DisasmResult(
             disasm_dir=self.disasm_dir,
             index_path=self.outdir / "disassembly_index.jsonl",
@@ -120,13 +128,13 @@ class Disassembly:
             self.registries,
             self.api_index,
             result.hierarchy,
-            OriginClassifier(self.registries, package),
+            OriginClassifier(self.registries, package, component_prefixes),
         )
 
         with (
-            result.index_path.open("w", encoding="utf-8") as index_fh,
-            result.hits_path.open("w", encoding="utf-8") as hits_fh,
-            result.strings_path.open("w", encoding="utf-8") as strings_fh,
+            result.index_path.open("w", encoding="utf-8", newline="\n") as index_fh,
+            result.hits_path.open("w", encoding="utf-8", newline="\n") as hits_fh,
+            result.strings_path.open("w", encoding="utf-8", newline="\n") as strings_fh,
         ):
             for dex_name, dex in parsed:
                 log.info("disassembling %s", dex_name)
@@ -206,52 +214,55 @@ class Disassembly:
         owner = klass.name
         rel = class_rel_path(owner)
         buffer = LineBuffer()
-        buffer.emit(f"# dex: {dex_name}")
-        access = klass.access_flags
-        buffer.emit(f".class {access} {owner}".replace("  ", " ").rstrip())
-        super_line = 0
-        if klass.superclass:
-            super_line = buffer.emit(f".super {klass.superclass}")
-        interface_lines: list[tuple[str, int]] = []
-        for interface in klass.interfaces:
-            interface_lines.append((interface, buffer.emit(f".implements {interface}")))
+        class_hits: list[ApiHit] = []
+        try:
+            buffer.emit(f"# dex: {dex_name}")
+            access = klass.access_flags
+            buffer.emit(f".class {access} {owner}".replace("  ", " ").rstrip())
+            super_line = 0
+            if klass.superclass:
+                super_line = buffer.emit(f".super {klass.superclass}")
+            interface_lines: list[tuple[str, int]] = []
+            for interface in klass.interfaces:
+                interface_lines.append((interface, buffer.emit(f".implements {interface}")))
 
-        for field_item in klass.fields():
-            try:
-                field_access = field_item.get_access_flags_string() or ""
-                field_name = field_item.get_name()
-                field_type = field_item.get_descriptor()
-                buffer.emit(
-                    f".field {field_access} {field_name}:{field_type}".replace("  ", " ")
+            for field_item in klass.fields():
+                try:
+                    field_access = field_item.get_access_flags_string() or ""
+                    field_name = field_item.get_name()
+                    field_type = field_item.get_descriptor()
+                    buffer.emit(
+                        f".field {field_access} {field_name}:{field_type}".replace("  ", " ")
+                    )
+                except Exception:
+                    continue
+
+            for method in klass.methods():
+                self._process_method(
+                    dex_name, owner, rel, method, buffer, matcher, result, index_fh,
+                    class_hits, strings_fh,
                 )
-            except Exception:
-                continue
 
-        for method in klass.methods():
-            self._process_method(
-                dex_name, owner, rel, method, buffer, matcher, result, index_fh,
-                hits_fh, strings_fh,
-            )
-
-        path = self.disasm_dir / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(buffer.text(), encoding="utf-8")
+            # Class-reference evidence from the .super / .implements headers.
+            if klass.superclass and super_line:
+                class_hits.extend(
+                    matcher.match_class_header(
+                        owner, klass.superclass, [], super_line, rel, dex_name
+                    )
+                )
+            for interface, line in interface_lines:
+                class_hits.extend(
+                    matcher.match_class_header(owner, None, [interface], line, rel, dex_name)
+                )
+        finally:
+            # A failure in a later method must not drop the file or the hits
+            # that were already matched earlier in the class.
+            path = self.disasm_dir / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(buffer.text(), encoding="utf-8", newline="\n")
+            for hit in class_hits:
+                self._write_hit(hit, result, hits_fh)
         result.classes += 1
-
-        # Class-reference evidence from the .super / .implements headers.
-        header_hits = []
-        if klass.superclass and super_line:
-            header_hits.extend(
-                matcher.match_class_header(
-                    owner, klass.superclass, [], super_line, rel, dex_name
-                )
-            )
-        for interface, line in interface_lines:
-            header_hits.extend(
-                matcher.match_class_header(owner, None, [interface], line, rel, dex_name)
-            )
-        for hit in header_hits:
-            self._write_hit(hit, result, hits_fh)
 
     def _process_method(
         self,
@@ -263,7 +274,7 @@ class Disassembly:
         matcher: Matcher,
         result: DisasmResult,
         index_fh: Any,
-        hits_fh: Any,
+        class_hits: list[ApiHit],
         strings_fh: Any,
     ) -> None:
         try:
@@ -276,17 +287,31 @@ class Disassembly:
             f".method {access} {name}{descriptor}".replace("  ", " ").rstrip()
         )
         result.methods += 1
+        self._write_index(
+            index_fh,
+            {
+                "dex": dex_name,
+                "class": owner,
+                "method": name,
+                "descriptor": descriptor,
+                "offset": 0,
+                "smali_file": rel,
+                "line": header,
+                "opcode": ".method",
+            },
+        )
         method_location = Location(
-            dex=dex_name,
-            class_name=owner,
-            method=name,
-            descriptor=descriptor,
+            dex=safe_text(dex_name),
+            class_name=safe_text(owner),
+            method=safe_text(name),
+            descriptor=safe_text(descriptor),
             offset=0,
             smali_file=rel,
             line=header,
         )
-        for hit in matcher.match_callback(owner, name, method_location, f".method {name}"):
-            self._write_hit(hit, result, hits_fh)
+        class_hits.extend(
+            matcher.match_callback(owner, name, method_location, f".method {name}")
+        )
 
         strings_in_method = 0
         try:
@@ -295,8 +320,45 @@ class Disassembly:
                     break
                 line = buffer.emit(f"    0x{insn.offset:04x}: {insn.text}")
                 result.instructions += 1
-                index_fh.write(
-                    json.dumps(
+                location = Location(
+                    dex=safe_text(dex_name),
+                    class_name=safe_text(owner),
+                    method=safe_text(name),
+                    descriptor=safe_text(descriptor),
+                    offset=insn.offset,
+                    absolute_offset=insn.absolute_offset,
+                    smali_file=rel,
+                    line=line,
+                )
+                hits = matcher.match_instruction(insn, owner, location)
+                string_hit = False
+                if insn.kind == "string" and isinstance(insn.literal, str):
+                    value = safe_text(insn.literal)
+                    if strings_in_method < self.config.max_string_bytes and len(value) <= 8192:
+                        string_hit = True
+                        strings_in_method += 1
+                        result.strings += 1
+                        strings_fh.write(
+                            json.dumps(
+                                {
+                                    "dex": safe_text(dex_name),
+                                    "class": safe_text(owner),
+                                    "method": safe_text(name),
+                                    "descriptor": safe_text(descriptor),
+                                    "offset": insn.offset,
+                                    "smali_file": rel,
+                                    "line": line,
+                                    "value": value,
+                                    "source": "dex",
+                                },
+                                sort_keys=True,
+                                ensure_ascii=True,
+                            )
+                            + "\n"
+                        )
+                if self.config.index_mode == "full" or hits or string_hit:
+                    self._write_index(
+                        index_fh,
                         {
                             "dex": dex_name,
                             "class": owner,
@@ -307,44 +369,8 @@ class Disassembly:
                             "line": line,
                             "opcode": insn.name,
                         },
-                        sort_keys=True,
                     )
-                    + "\n"
-                )
-                location = Location(
-                    dex=dex_name,
-                    class_name=owner,
-                    method=name,
-                    descriptor=descriptor,
-                    offset=insn.offset,
-                    absolute_offset=insn.absolute_offset,
-                    smali_file=rel,
-                    line=line,
-                )
-                if insn.kind == "string" and isinstance(insn.literal, str):
-                    value = insn.literal
-                    if strings_in_method < self.config.max_string_bytes and len(value) <= 8192:
-                        strings_in_method += 1
-                        result.strings += 1
-                        strings_fh.write(
-                            json.dumps(
-                                {
-                                    "dex": dex_name,
-                                    "class": owner,
-                                    "method": name,
-                                    "descriptor": descriptor,
-                                    "offset": insn.offset,
-                                    "smali_file": rel,
-                                    "line": line,
-                                    "value": value,
-                                    "source": "dex",
-                                },
-                                sort_keys=True,
-                            )
-                            + "\n"
-                        )
-                for hit in matcher.match_instruction(insn, owner, location):
-                    self._write_hit(hit, result, hits_fh)
+                class_hits.extend(hits)
         except Exception as exc:
             result.errors.append(
                 {
@@ -359,9 +385,17 @@ class Disassembly:
         buffer.emit(".end method")
 
     @staticmethod
+    def _write_index(index_fh: Any, record: dict[str, Any]) -> None:
+        index_fh.write(
+            json.dumps(record, sort_keys=True, ensure_ascii=True) + "\n"
+        )
+
+    @staticmethod
     def _write_hit(hit: ApiHit, result: DisasmResult, hits_fh: Any) -> None:
         result.hits += 1
-        hits_fh.write(json.dumps(hit.model_dump(), sort_keys=True) + "\n")
+        hits_fh.write(
+            json.dumps(hit.model_dump(), sort_keys=True, ensure_ascii=True) + "\n"
+        )
 
 
 def iter_hits(path: Path) -> Iterator[ApiHit]:

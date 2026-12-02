@@ -41,6 +41,7 @@ The registry JSON files are looked up in this order:
 apkscan analyze sample.apk -o out/
 apkscan analyze sample.apk -o out/ --no-manifest --max-class-errors 10
 apkscan analyze sample.apk -o out/ --json-only --full
+apkscan analyze sample.apk -o out/ --index-mode full
 apkscan analyze-dex classes.dex -o out/ --json-only
 ```
 
@@ -53,8 +54,15 @@ Per-sample output is written to `<outdir>/<sha256>/`.
 | `--max-class-errors N` | Stop processing further classes after N class failures (default 50). |
 | `--json-only` | Skip `report.html` and the smali viewer. |
 | `--full` | Report every technique; the default scope is `matched_technique_only`. |
+| `--index-mode {hits-only,full}` | `hits-only` (default) indexes method headers plus only the instructions that produced an API or string hit; `full` indexes every instruction. |
 | `--registry-dir` | Directory holding the two registry JSON files. |
 | `--verbose` | Debug logging. |
+
+`api_matches.jsonl` records each hit's `origin` (`app`/`library`/`unknown`) and
+`origin_confidence` (`high` when the calling class is under the manifest package
+or a declared component's package, `low` otherwise). `report.json` reports the
+low-confidence share under `limitations` as `low_confidence_app_share` and
+counts it in `stats.low_confidence_app_hits`.
 
 `analyze-dex` accepts a single `classes.dex`; there is no manifest, so every
 manifest-dependent technique is reported `not_evaluated`.
@@ -70,7 +78,7 @@ manifest-dependent technique is reported `not_evaluated`.
 ├── evaluation.json           # all 55 features + all 162 techniques
 ├── api_matches.jsonl         # one JSON object per API hit (streamed)
 ├── api_matches.json          # same as an array, unless it would exceed the size cap
-├── disassembly_index.jsonl   # one record per instruction
+├── disassembly_index.jsonl   # method headers + hit instructions (or every instruction with --index-mode full)
 ├── strings.jsonl             # const-string operands with locations
 ├── manifest_evidence.json    # permissions, components, configs, per-technique evidence
 ├── preliminary_features.json # tiered API hits per technique (distinct-id counts)

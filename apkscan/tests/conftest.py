@@ -33,6 +33,8 @@ def tmp_apks(tmp_path):
         "benign": build.benign_apk(tmp_path),
         "multidex": build.multidex_apk(tmp_path),
         "encrypted": build.encrypted_flag_apk(tmp_path),
+        "obfuscated": build.obfuscated_apk(tmp_path),
+        "surrogate": build.surrogate_apk(tmp_path),
     }
 
 

@@ -31,7 +31,9 @@ def test_sms_fixture_detects_sms_send_and_receive(tmp_path, tmp_apks):
 
 
 def test_benign_fixture_has_no_detected_features(tmp_path, tmp_apks):
-    techniques, features, _ = evaluation(tmp_path, tmp_apks["benign"])
+    techniques, features, sample = evaluation(tmp_path, tmp_apks["benign"])
+    extraction = json.loads((sample / "extraction_report.json").read_text(encoding="utf-8"))
+    assert extraction["sample"]["package"] == "com.example.benign"
     detected = [key for key, value in features.items() if value["status"] == "detected"]
     assert detected == []
     detected_techniques = [
@@ -58,3 +60,7 @@ def test_dex_only_mode_marks_manifest_techniques_not_evaluated(tmp_path, tmp_apk
     techniques = {item["technique_id"]: item["status"] for item in data["techniques"]}
     assert techniques["F20_T01"] == "not_evaluated"
     assert len(techniques) == 162
+    extraction = json.loads((sample / "extraction_report.json").read_text(encoding="utf-8"))
+    assert extraction["sample"]["package"] is None
+    report = json.loads((sample / "report.json").read_text(encoding="utf-8"))
+    assert report["sample"]["package"] is None
