@@ -339,6 +339,25 @@
           {% endfor %}
         </table>
         {% endif %}
+        {% if technique.evidence %}
+        <div class="subhead">Evidence (origin / API / class &rarr; method / line)</div>
+        <table>
+          <tr><th>Kind</th><th>Detail</th><th>Origin</th><th>API</th><th>Class</th><th>Method</th><th>Line</th></tr>
+          {% for item in technique.evidence[:30] %}
+          <tr>
+            <td class="mono">{{ item.kind }}</td>
+            <td class="muted">{{ item.detail }}</td>
+            <td>{{ item.origin or "&mdash;" }}</td>
+            <td class="mono">{{ item.api_id or "&mdash;" }}</td>
+            <td class="mono">{{ item.class_name or "&mdash;" }}</td>
+            <td class="mono">{{ item.method or "&mdash;" }}</td>
+            <td>{{ item.line or "&mdash;" }}</td>
+          </tr>
+          {% endfor %}
+        </table>
+        {% endif %}
+        {% if technique.cap_reason %}<div class="notice">Status capped: <span class="mono">{{ technique.cap_reason }}</span></div>{% endif %}
+        {% if technique.permission_missing %}<div class="notice">Detected from app-origin API and indicator evidence, but a required runtime permission is missing from the manifest (<code>permission_missing=true</code>).</div>{% endif %}
         <p class="muted">Evidence basis: <span class="mono">{{ technique.evidence_basis or "none" }}</span>{% if technique.confirming_apis %} &middot; confirming APIs: <span class="mono">{{ technique.confirming_apis|join(", ") }}</span>{% endif %}{% if technique.corroborating_apis %} &middot; corroborating APIs: <span class="mono">{{ technique.corroborating_apis|join(", ") }}</span>{% endif %}</p>
         <ul class="reasons">
           {% for reason in technique.reasons %}<li class="{{ 'pass' if reason.startswith('[PASS]') else ('fail' if reason.startswith('[FAIL]') else 'muted') }}">{{ reason }}</li>{% endfor %}
@@ -370,6 +389,22 @@
         {% if technique.evidence_basis in ("indicator_only", "manifest_only") %}
         <div class="notice">No API call confirms this technique. The status rests on string constants/manifest entries.</div>
         {% endif %}
+        {% if technique.library_evidence %}
+        <div class="subhead">Library-only evidence (never capability)</div>
+        <table>
+          <tr><th>Kind</th><th>API / value</th><th>Origin</th><th>Why</th><th>Class &rarr; method</th><th>Line</th></tr>
+          {% for item in technique.library_evidence[:20] %}
+          <tr>
+            <td class="mono">{{ item.kind }}</td>
+            <td class="mono">{{ item.api_id or item.value or "&mdash;" }}</td>
+            <td>{{ item.origin }}</td>
+            <td class="muted">{{ item.origin_reason or "&mdash;" }}</td>
+            <td class="mono">{{ item.class }}<br><span class="muted">{{ item.method }}</span></td>
+            <td>{{ item.line }}</td>
+          </tr>
+          {% endfor %}
+        </table>
+        {% endif %}
         {% set groups = hit_groups.get(technique.technique_id, {}) %}
         {{ api_table("Confirming APIs", groups.confirming or [], hit_group_cap) }}
         {{ api_table("Other matched APIs of this technique", groups.other or [], hit_group_cap) }}
@@ -379,6 +414,23 @@
   </div>
 </details>
 {% endfor %}
+
+{% if report.why_not_detected %}
+<h2>Why not detected ({{ report.why_not_detected|length }})</h2>
+<p class="section-note">For every partial or context-required technique, the required evidence that is still missing. A missing result is not proof of absence.</p>
+<table>
+  <tr><th>Feature</th><th>Technique</th><th>Status</th><th>Missing required evidence</th><th>Capped by</th></tr>
+  {% for row in report.why_not_detected %}
+  <tr>
+    <td class="mono">{{ row.feature_id }}</td>
+    <td><span class="mono">{{ row.technique_id }}</span><br><span class="muted">{{ row.technique_name }}</span></td>
+    <td><span class="badge {{ row.status }}">{{ row.status }}</span></td>
+    <td class="muted">{% for item in row.missing %}{{ item }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+    <td class="mono muted">{{ row.cap_reason or "&mdash;" }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
 
 {% if library_only %}
 <h2>Library-only evidence (not attributed to app code) ({{ library_only|length }})</h2>

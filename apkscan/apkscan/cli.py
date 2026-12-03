@@ -168,8 +168,23 @@ def _pipelines(
     # FIX 1: indicator strings use the same classifier as API hits, including
     # the renamed-library roots detected in phase 2.
     origins = OriginClassifier(
-        registries, package, origin_prefixes, disasm.renamed_prefixes
+        registries,
+        package,
+        origin_prefixes,
+        disasm.renamed_prefixes,
+        structural_ancestors=registries.structural_ancestors,
+        hierarchy=disasm.hierarchy,
     )
+    # E: a declared accessibility service only counts when its class is app
+    # code and really extends AccessibilityService; the engine gates the
+    # accessibility techniques on this annotation.
+    for service in manifest.accessibility_services:
+        descriptor = "L" + str(service.get("name") or "").replace(".", "/") + ";"
+        service["app_origin"] = origins.classify(descriptor) == "app"
+        service["extends_accessibility_service"] = (
+            "Landroid/accessibilityservice/AccessibilityService;"
+            in disasm.hierarchy.ancestors(descriptor)
+        )
     indicators = evaluate_indicators(
         disasm.strings_path, registries, origins, extracted, config
     )
@@ -227,6 +242,7 @@ def _pipelines(
         primitives,
         arguments,
         config,
+        payload_unresolved=bool(encrypted_payloads) and verdict != "complete",
     )
     features, techniques = engine.run()
     consistency_problems = check_declared_unverified_consistency(techniques, manifest)

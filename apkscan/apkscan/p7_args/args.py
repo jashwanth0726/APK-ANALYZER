@@ -212,7 +212,14 @@ def _evaluate_constraints(
                     allowed_values = [value for value in allowed.values() if isinstance(value, int)]
                 else:
                     allowed_values = [value for value in allowed if isinstance(value, int)]
-                if isinstance(argument.value, int) and argument.value in allowed_values:
+                if not isinstance(argument.value, int):
+                    # A string/receiver where an integer constant is required is
+                    # unresolved, not a violation: the caller may compute it.
+                    status, detail = (
+                        "unresolved",
+                        f"arg {arg_index + 1} is not an integer constant",
+                    )
+                elif argument.value in allowed_values:
                     status, detail = "satisfied", f"arg {arg_index + 1}={argument.value} allowed"
                 else:
                     status, detail = "violated", f"arg {arg_index + 1}={argument.value!r} not allowed"

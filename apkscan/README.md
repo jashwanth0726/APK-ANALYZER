@@ -119,9 +119,13 @@ substring inside an unrelated word does not create evidence:
 
 * `package_name` needs token boundaries (`com.foo.bar` ≠ `com.foo.barley`).
 * `intent_action` is an exact match of the whole string.
-* `uri_scheme`, `host_or_path`, `content_uri` and `mime_type` keep substring
-  matching: their values carry punctuation (`tel:**21*`, `/v1/messages`,
-  `application/vnd...`) and are meant to be found inside larger strings.
+* `uri_scheme`, `host_or_path` and `mime_type` keep substring matching: their
+  values carry punctuation (`tel:**21*`, `/v1/messages`, `application/vnd...`)
+  and are meant to be found inside larger strings.
+* `content_uri` is anchored: `content://sms` matches `content://sms/inbox` but
+  not `content://smsfoo`, and the value must start at a token boundary.
+* `command` matches shell command strings as whole tokens or phrases: `su`
+  matches `su -c id` but not `result`, and `am force-stop` matches as a phrase.
 * `string_contains` (the default) is type-aware:
   * values of four or fewer alphanumeric characters (`otp`, `pin`, `cvv`) match
     whole tokens only, where tokens are split on non-alphanumerics and camelCase
@@ -139,6 +143,47 @@ class that holds the string, classified by the same `OriginClassifier` used for
 API hits, so a string in a renamed-library root is `library` evidence and
 `weak` whatever the registry strength says. Strings read from native files or
 asset names keep their `native`/`asset_name` origin and are weak as well.
+
+### Origin classification and app-code evidence
+
+A class counts as `app` only when it sits under the manifest package, under the
+package of a manifest-declared component (including the Application and launcher
+class), or in a non-obfuscated package. R8/ProGuard output in short roots
+(`La/a/`, `Lt7/`, `Lk6/`, `Lq/a;`) is `unknown`, never app. Known library
+prefixes and the structural fingerprints in `registries/library_fingerprints.json`
+(a superclass/interface such as `Landroidx/appcompat/app/AppCompatActivity;`,
+`Lcom/google/android/gms/...`, `io.grpc...`, `Lcom/airbnb/lottie...`) are
+`library` even under an obfuscated name.
+
+Only app-origin hits can support a technique above the generic tier. Library,
+unknown and native evidence is mapped to `generic`, can never produce
+`detected` on its own, and is reported per technique in `library_evidence` with
+its origin and reason. A technique whose only app-origin API hits are
+contextual is capped at `context_required` (`cap_reason: contextual_only`).
+
+Gates added in round 6:
+
+* Accessibility techniques need a manifest service with
+  `BIND_ACCESSIBILITY_SERVICE` whose class is app-origin and extends
+  `AccessibilityService`; otherwise they are `not_detected`, so
+  `AccessibilityNodeInfo` calls inside androidx never count.
+* Notification-listener and device-admin techniques need the corresponding
+  declared component (registry-driven required component evidence).
+* F25 needs `SYSTEM_ALERT_WINDOW` and app-origin overlay window creation; F26
+  needs accessibility `typeViewTextChanged` handling or a custom IME; F29 needs
+  an overlay/WebView form plus a target-package list.
+* `setComponentEnabledSetting` (F36/F39) is argument-gated: state
+  `COMPONENT_ENABLED_STATE_DISABLED` (2) with `DONT_KILL_APP` (1) and the app's
+  own launcher as target. An unresolved argument is `context_required`; a
+  violated one is `not_detected`. Audio capture likewise requires a resolved
+  `setAudioSource` constant.
+* A missing runtime permission no longer keeps a feature partial when
+  app-origin API and indicator evidence exist: the technique is `detected` with
+  `permission_missing: true`.
+* When an encrypted/packed payload is unresolved, payload-dependent techniques
+  become `not_evaluated` with `cap_reason: payload_unresolved`; only the
+  dropper-visible families (F35 install/launch, F36 hide-icon, F37 persistence)
+  are still evaluated.
 
 ### Behaviour findings and the dropper verdict
 
@@ -364,7 +409,7 @@ The suite builds its own network-free fixtures: a minimal DEX writer
 const strings, SMS calls, callbacks and `/range` invokes, then packs them into
 APKs. No malware is downloaded or executed.
 
-Result at the time of writing: **142 passed** (see the table below for what they
+Result at the time of writing: **159 passed** (see the table below for what they
 cover).
 
 | Area | Tests |
@@ -378,8 +423,11 @@ cover).
 | End to end | `F20_T01` and `F05_T02` detected; benign fixture yields no `detected` and is `complete`; DEX-only marks manifest techniques `not_evaluated` |
 | Manifest resources | numeric `@7F...` ID via ARSC, root-tag fallback, ambiguity, full accessibility config decoding |
 | Nested payloads | nested DEX extraction and provenance, encrypted `classes.dex`, stored-block zlib, truncation, zip bomb, depth/entry limits |
-| Consistency and signals | packed sample is `incomplete` with 34/34 missing components, all ten overlay signals fire, declared-but-unverified rows for SMS/contacts/accessibility |
-| Loader context | loader-only F08 evidence is capped; corroborating storage permissions do not lift the cap |
+| Consistency and signals | packed sample is `incomplete` with 34/34 missing components, all ten overlay signals fire, payload-dependent techniques are `payload_unresolved` |
+| Loader context | loader-only primary evidence is capped; corroborating permissions do not lift the cap |
+| Round 6: origin | short roots are `unknown`; declared component package and structural library fingerprints drive origin; demoted APIs alone stay `context_required`; library evidence is separate |
+| Round 6: samples | file manager (no F01/F03/F10/F19/F20/F25/F26/F28/F29, ≤5 detected), cleaner (no accessibility findings, F35/F37 detected), SMS/contact/call-log grabber (F05/F06/F07 from URIs with `permission_missing`, F36 context), packed dropper (`not_evaluated`) |
+| Round 6: report | evidence rows carry origin/API/class/method/line, cap reason, and a "Why not detected" table |
 | Round 5: indicators | short-value/extensions/word boundaries, sample false strings, renamed-library indicator origin |
 | Round 5: engine | generic-tier hits are `context_required`, strong indicator still detects, loader cap ignores corroborating permissions |
 | Round 5: dropper | sample-shaped fixture (F08 capped, generic techniques `context_required`, F35_T01 detected, `likely_dropper`), key never in reports, plain `Cipher` class is not a dropper |

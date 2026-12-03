@@ -167,7 +167,12 @@ class Disassembly:
             self.api_index,
             result.hierarchy,
             OriginClassifier(
-                self.registries, package, component_prefixes, renamed_prefixes
+                self.registries,
+                package,
+                component_prefixes,
+                renamed_prefixes,
+                structural_ancestors=self.registries.structural_ancestors,
+                hierarchy=result.hierarchy,
             ),
         )
 

@@ -70,6 +70,7 @@ class Engine:
         primitives: PrimitiveResult,
         arguments: ArgAnalysis,
         config: Config,
+        payload_unresolved: bool = False,
     ) -> None:
         self.registries = registries
         self.feature_index = feature_index
@@ -79,6 +80,9 @@ class Engine:
         self.primitives = primitives
         self.arguments = arguments
         self.config = config
+        #: G: a packed/encrypted payload was not unpacked, so only the
+        #: dropper-visible techniques (F35/F36/F37) are evaluated.
+        self.payload_unresolved = payload_unresolved
         self.results: dict[str, TechniqueResult] = {}
 
     # -- evidence access ---------------------------------------------------
@@ -147,6 +151,12 @@ class Engine:
         if src.startswith("apis."):
             ids = self._clause_ids(technique, clause)
             tier = src.split(".", 1)[1]
+            if not ids and tier != "generic":
+                # Round 6 demoted a technique's only APIs to the generic tier
+                # while leaving the rule's tier clause in place.  Evaluate the
+                # demoted ids so the technique is context_required rather than
+                # silently not_detected; generic hits still count as generic.
+                ids = list(technique.apis.get("generic") or [])
             hits, capability, generic = self._hits_for_ids(
                 technique.technique_id, ids, tier
             )
@@ -307,6 +317,105 @@ class Engine:
 
     def _indicator_hits(self, technique_id: str) -> list[IndicatorHit]:
         return self.indicators.by_technique.get(technique_id, [])
+
+    # -- A3/C/E gates ------------------------------------------------------
+    ACCESSIBILITY_PRIMITIVES = frozenset(
+        {"PRIM_ACCESSIBILITY_READ", "PRIM_ACCESSIBILITY_ACT"}
+    )
+    DROPPER_VISIBLE = ("F35_", "F36_", "F37_")
+
+    def _app_hits(self, technique_id: str) -> list[ApiHit]:
+        bucket = self._technique_hits(technique_id)
+        return [
+            hit
+            for hits in bucket.tiers.values()
+            for hit in hits
+            if hit.origin == "app"
+        ]
+
+    def _referenced_sets(self, technique: TechniqueDef) -> set[str]:
+        rule = technique.evidence_rule
+        return {
+            str(clause.get("id"))
+            for key in ("all_of", "any_of", "apis_corroboration")
+            for clause in rule.get(key) or []
+            if clause.get("src") == "indicator_set" and clause.get("id")
+        }
+
+    def _app_strong_indicators(self, technique: TechniqueDef) -> list[IndicatorHit]:
+        """Strong indicator hits that come from app code, direct or by set."""
+        hits = [
+            hit
+            for hit in self._indicator_hits(technique.technique_id)
+            if hit.origin == "app" and hit.strength == "strong"
+        ]
+        for set_id in self._referenced_sets(technique):
+            hits.extend(
+                hit
+                for hit in self.indicators.by_set.get(set_id, [])
+                if hit.origin == "app" and hit.strength == "strong"
+            )
+        return hits
+
+    def _requires_accessibility_service(self, technique: TechniqueDef) -> bool:
+        rule = technique.evidence_rule
+        for key in ("all_of", "any_of"):
+            for clause in rule.get(key) or []:
+                if (
+                    clause.get("src") == "primitive"
+                    and clause.get("id") in self.ACCESSIBILITY_PRIMITIVES
+                ):
+                    return True
+        return any(
+            "BIND_ACCESSIBILITY_SERVICE" in str(entry.get("permission") or "")
+            for entry in technique.manifest_evidence
+        )
+
+    def _app_accessibility_service(self) -> dict[str, Any] | None:
+        for service in self.manifest.accessibility_services:
+            # Entries synthesised outside cli.py may not carry annotations;
+            # default to accepting them so unit-level engines keep working.
+            if service.get("app_origin", True) and service.get(
+                "extends_accessibility_service", True
+            ):
+                return service
+        return None
+
+    def _missing_required_component(self, technique: TechniqueDef) -> str:
+        """E: a required service/receiver permission with no declared component."""
+        for entry in technique.manifest_evidence:
+            if str(entry.get("strength") or "required") != "required":
+                continue
+            if str(entry.get("kind") or "") != "component":
+                continue
+            permission = str(entry.get("permission") or "")
+            if not permission:
+                continue
+            declared = any(
+                permission in (component.get("permission") or "")
+                for component in self.manifest.components
+            )
+            if not declared:
+                return permission
+        return ""
+
+    def _accessibility_text_events(self) -> bool:
+        for service in self.manifest.accessibility_services:
+            if not service.get("app_origin", True):
+                continue
+            names = set((service.get("config") or {}).get("event_type_names") or [])
+            if names & {"typeViewTextChanged", "typeAllMask"}:
+                return True
+        return False
+
+    def _target_package_evidence(self) -> bool:
+        for set_id in ("IND_FINANCIAL_APP_PACKAGES", "IND_SECURITY_APP_PACKAGES"):
+            if any(
+                hit.origin == "app" and hit.strength == "strong"
+                for hit in self.indicators.by_set.get(set_id, [])
+            ):
+                return True
+        return False
 
     # -- rule evaluation ---------------------------------------------------
     def _evaluate_rule(self, technique: TechniqueDef) -> tuple[bool, list[ClauseOutcome]]:
@@ -482,6 +591,17 @@ class Engine:
                 result.confidence = min(1.0, result.confidence + 0.1)
 
         layer = technique.detection_layer
+        bucket = self._technique_hits(technique.technique_id)
+        app_tiers = {
+            tier
+            for tier, hits in bucket.tiers.items()
+            if any(hit.origin == "app" for hit in hits)
+        }
+        arg_status = self.arguments.constraint_status.get(technique.technique_id)
+        arg_gate_status = str(technique.data.get("arg_gate_status") or "")
+        arg_gate_satisfied = (
+            arg_gate_status == "context_required" and arg_status == "satisfied"
+        )
         if rule_ok and required_ok and non_generic > 0:
             status = "detected"
             if layer == "supporting_only":
@@ -496,10 +616,58 @@ class Engine:
         else:
             status = "not_detected"
 
+        # B: a technique needs a primary/supporting app-origin API, or required
+        # manifest/indicator evidence.  Contextual+generic evidence alone caps
+        # at context_required, and library/unknown origins never get here at all
+        # because mapping already demoted them to the generic tier.
+        non_api_confirmed = any(
+            outcome.satisfied
+            and outcome.role in ("required", "any_of")
+            and not outcome.src.startswith("apis.")
+            for outcome in outcomes
+        )
+        if (
+            status == "detected"
+            and app_tiers
+            and app_tiers <= {"contextual"}
+            and not non_api_confirmed
+            and not arg_gate_satisfied
+        ):
+            status = "context_required"
+            result.cap_reason = "contextual_only"
+            result.reasons.append(
+                "[CAP] only contextual app-origin API evidence; a primary or "
+                "supporting API (or required manifest/indicator evidence) is "
+                "required for detected"
+            )
+
+        # C: a missing runtime permission must not keep a feature partial when
+        # app-origin API and indicator evidence both exist.  Report detected
+        # with permission_missing=true instead.
+        missing_evidence = [
+            item
+            for item in self.manifest.evidence.get(technique.technique_id, [])
+            if item.strength == "required" and not item.satisfied
+        ]
+        if (
+            status == "partial_evidence"
+            and missing_evidence
+            and all(item.kind == "permission" for item in missing_evidence)
+            and non_generic > 0
+            and self._app_strong_indicators(technique)
+        ):
+            status = "detected"
+            result.permission_missing = True
+            result.reasons.append(
+                "[GATE] required runtime permission(s) not declared ("
+                + "; ".join(item.detail for item in missing_evidence)
+                + "); app-origin API+indicator evidence is sufficient, "
+                "permission_missing=true"
+            )
+
         # FIX 4: only *required* manifest evidence may lift the loader cap.
         # Corroborating permissions (e.g. storage access) never do, and library
         # hits are not capability evidence at all.
-        bucket = self._technique_hits(technique.technique_id)
         capability_hits = [
             hit
             for tier, tier_hits in bucket.tiers.items()
@@ -524,15 +692,105 @@ class Engine:
                 "(corroborating permissions do not lift this cap)"
             )
 
+        # E: manifest-required components and capability preconditions.
+        if status not in ("not_detected", "not_evaluated") and self.manifest.available:
+            if (
+                self._requires_accessibility_service(technique)
+                and self._app_accessibility_service() is None
+            ):
+                status = "not_detected"
+                result.cap_reason = "no_accessibility_service"
+                result.reasons.append(
+                    "[GATE] no app-origin AccessibilityService declared with "
+                    "BIND_ACCESSIBILITY_SERVICE; accessibility APIs in androidx "
+                    "or other library classes are not evidence"
+                )
+            missing_component = self._missing_required_component(technique)
+            if missing_component:
+                status = "not_detected"
+                result.cap_reason = "required_component_missing"
+                result.reasons.append(
+                    f"[GATE] no manifest component declares {missing_component}"
+                )
+            if technique.technique_id == "F25_T02":
+                overlay_ids = set(
+                    (self.registries.primitives.get("PRIM_OVERLAY_WINDOW") or {}).get(
+                        "apis"
+                    )
+                    or []
+                )
+                app_overlay = any(
+                    hit.api_id in overlay_ids for hit in self._app_hits(technique.technique_id)
+                )
+                permission = "android.permission.SYSTEM_ALERT_WINDOW" in set(
+                    self.manifest.permissions
+                )
+                if not (permission and app_overlay):
+                    status = "context_required"
+                    result.cap_reason = "overlay_permission_or_api_missing"
+                    result.reasons.append(
+                        "[GATE] F25 needs SYSTEM_ALERT_WINDOW and app-origin "
+                        "TYPE_APPLICATION_OVERLAY/TYPE_PHONE window creation; the "
+                        "permission alone (or library-only overlay code) is not detected"
+                    )
+            if technique.technique_id.startswith("F26_"):
+                ime = any(
+                    "BIND_INPUT_METHOD" in (component.get("permission") or "")
+                    for component in self.manifest.components
+                )
+                if not (ime or self._accessibility_text_events()):
+                    status = "context_required"
+                    result.cap_reason = "no_keylogging_source"
+                    result.reasons.append(
+                        "[GATE] F26 needs accessibility typeViewTextChanged "
+                        "handling or a custom IME; generic text APIs are not keylogging"
+                    )
+            if technique.technique_id == "F29_T01":
+                overlay_primitive = self.primitives.get("PRIM_OVERLAY_WINDOW") or {}
+                has_form = overlay_primitive.get("status") == "satisfied" or bool(
+                    self.indicators.by_set.get("IND_WEBVIEW_FAKE_FORM")
+                )
+                if not (has_form and self._target_package_evidence()):
+                    status = "not_detected"
+                    result.cap_reason = "no_target_package_list"
+                    result.reasons.append(
+                        "[GATE] F29 needs an overlay or WebView form plus a "
+                        "target-package check against a known list; "
+                        "getRunningAppProcesses alone is not phishing"
+                    )
+
         if technique.max_status:
             cap = technique.max_status
             if STATUS_RANK.get(status, 0) > STATUS_RANK.get(cap, 3):
                 result.reasons.append(f"[CAP] max_status={cap} lowers {status}")
+                result.cap_reason = result.cap_reason or f"max_status:{cap}"
                 status = cap
 
         if technique.requires_arg_tracking:
             constraint_status = self.arguments.constraint_status.get(technique.technique_id)
-            if constraint_status == "violated":
+            if arg_gate_status == "context_required":
+                # D: an unresolved state/target/flags argument is context, not
+                # partial; a violated one (wrong state, not DONT_KILL_APP, not
+                # the app's own launcher) is no evidence at all.
+                if constraint_status == "violated":
+                    status = "not_detected"
+                    result.cap_reason = "arg_gate_violated"
+                    result.reasons.append(
+                        "[GATE] argument constraint violated (state must be "
+                        "COMPONENT_ENABLED_STATE_DISABLED=2 with DONT_KILL_APP)"
+                    )
+                elif constraint_status != "satisfied":
+                    if STATUS_RANK.get(status, 0) > STATUS_RANK.get(
+                        "context_required", 0
+                    ):
+                        status = "context_required"
+                    result.arg_gate_unresolved = True
+                    result.cap_reason = result.cap_reason or "arg_gate_unresolved"
+                    result.reasons.append(
+                        "[GATE] argument gate unresolved (state/flags/launcher "
+                        "target); context_required, not partial"
+                    )
+            elif constraint_status == "violated":
                 result.arg_gate_unresolved = False
                 if status == "detected":
                     status = "partial_evidence"
@@ -581,6 +839,7 @@ class Engine:
         result.evidence_origin_summary = self._evidence_origin_summary(technique)
         result.status = status  # type: ignore[assignment]
         result.evidence = self._collect_evidence(technique, outcomes)
+        result.library_evidence = self._library_evidence(technique)
         return result
 
     def _evidence_origin_summary(self, technique: TechniqueDef) -> str:
@@ -607,19 +866,38 @@ class Engine:
     def _collect_evidence(
         self, technique: TechniqueDef, outcomes: list[ClauseOutcome]
     ) -> list[EvidenceItem]:
+        """I: every detected/partial technique reports origin, API, class,
+        method and line for the evidence behind its status."""
         items: list[EvidenceItem] = []
         bucket = self._technique_hits(technique.technique_id)
         for tier, hits in bucket.tiers.items():
             for hit in hits[:10]:
-                if hit.origin != "app" and tier != "generic":
+                if hit.origin != "app":
                     continue
                 items.append(
-                    EvidenceItem(kind=f"api.{tier}", detail=f"{hit.api_id} {hit.match_type}", location=hit.location)
+                    EvidenceItem(
+                        kind=f"api.{tier}",
+                        detail=f"{hit.api_id} {hit.match_type}",
+                        location=hit.location,
+                        origin=hit.origin,
+                        api_id=hit.api_id,
+                        class_name=hit.calling_class,
+                        method=hit.location.method,
+                        line=hit.location.line,
+                    )
                 )
                 break
         for hit in self._indicator_hits(technique.technique_id)[:5]:
             items.append(
-                EvidenceItem(kind="indicator", detail=f"{hit.value} ({hit.strength})", location=hit.location)
+                EvidenceItem(
+                    kind="indicator",
+                    detail=f"{hit.value} ({hit.strength})",
+                    location=hit.location,
+                    origin=hit.origin,
+                    class_name=hit.location.class_name,
+                    method=hit.location.method,
+                    line=hit.location.line,
+                )
             )
         for item in self.manifest.evidence.get(technique.technique_id, []):
             if item.satisfied:
@@ -628,6 +906,44 @@ class Engine:
             if outcome.satisfied and outcome.src == "primitive":
                 items.append(EvidenceItem(kind="primitive", detail=outcome.detail))
         return items
+
+    def _library_evidence(self, technique: TechniqueDef) -> list[dict[str, Any]]:
+        """A3: non-app hits are reported separately, never as capability."""
+        rows: list[dict[str, Any]] = []
+        bucket = self._technique_hits(technique.technique_id)
+        for tier, hits in bucket.tiers.items():
+            for hit in hits:
+                if hit.origin == "app":
+                    continue
+                rows.append(
+                    {
+                        "kind": f"api.{tier}",
+                        "api_id": hit.api_id,
+                        "origin": hit.origin,
+                        "origin_reason": hit.origin_reason,
+                        "class": hit.calling_class,
+                        "method": hit.location.method,
+                        "line": hit.location.line,
+                        "smali_file": hit.location.smali_file,
+                    }
+                )
+        for hit in self._indicator_hits(technique.technique_id):
+            if hit.origin == "app":
+                continue
+            rows.append(
+                {
+                    "kind": "indicator",
+                    "api_id": "",
+                    "value": hit.value,
+                    "origin": hit.origin,
+                    "origin_reason": hit.origin_reason,
+                    "class": hit.location.class_name,
+                    "method": hit.location.method,
+                    "line": hit.location.line,
+                    "smali_file": hit.location.smali_file,
+                }
+            )
+        return rows[:40]
 
     def _related_hits(self, technique: TechniqueDef) -> list[ApiHit]:
         bucket = self._technique_hits(technique.technique_id)
@@ -673,6 +989,24 @@ class Engine:
                 continue
             technique = self.registries.techniques[technique_id]
             self.results[technique_id] = self.evaluate_technique(technique)
+        # G: a packed or encrypted payload was not unpacked.  Only the
+        # dropper-visible techniques (install/launch F35, hide-icon F36 and
+        # persistence F37) can be judged from the loader; everything else is
+        # not_evaluated(payload_unresolved) rather than partial from loader
+        # or library noise.
+        if self.payload_unresolved:
+            for technique_id, result in self.results.items():
+                if result.status == "not_evaluated":
+                    continue
+                if technique_id.startswith(self.DROPPER_VISIBLE):
+                    continue
+                result.status = "not_evaluated"
+                result.cap_reason = "payload_unresolved"
+                result.reasons.append(
+                    "[CAP] payload_unresolved: analysis completeness is "
+                    "incomplete because a packed/encrypted payload was not "
+                    "unpacked; this technique may be implemented in that payload"
+                )
         for cycle in cycles:
             for technique_id in cycle:
                 technique = self.registries.techniques.get(technique_id)

@@ -172,11 +172,20 @@ def test_library_denylist_is_exact_prefix_not_lookalike():
     assert classifier.confidence("Lcom/google/android/gmsevil/Payload;") == "low"
 
 
-def test_obfuscated_class_is_app_with_low_confidence():
+def test_short_obfuscated_root_is_never_app():
+    """A1: R8 output in one/two-character roots is unknown, not app."""
     registries = type("R", (), {"library_prefixes": ("Lcom/google/android/gms/",), "framework_ancestors": {}})()
     classifier = OriginClassifier(registries, "com.x.y")
     origin, confidence = classifier.classify_with_confidence("Lbc/a;")
-    assert (origin, confidence) == ("app", "low")
+    assert (origin, confidence) == ("unknown", "low")
+    assert classifier.origin_reason("Lbc/a;") == "obfuscated_root"
+
+
+def test_declared_component_root_is_app_even_when_short():
+    registries = type("R", (), {"library_prefixes": (), "framework_ancestors": {}})()
+    classifier = OriginClassifier(registries, "com.x.y", ["Lbc/"])
+    assert classifier.classify("Lbc/a;") == "app"
+    assert classifier.confidence("Lbc/a;") == "high"
 
 
 def test_framework_and_malformed_descriptors_stay_unknown():
@@ -197,4 +206,4 @@ def test_component_package_prefix_raises_confidence():
         "Lcom/rockliffe/Sync;",
     )
     assert (origin, confidence) == ("app", "high")
-    assert classifier.classify_with_confidence("Lq/a;") == ("app", "low")
+    assert classifier.classify_with_confidence("Lq/a;") == ("unknown", "low")

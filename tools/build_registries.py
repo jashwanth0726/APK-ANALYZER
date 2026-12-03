@@ -199,6 +199,10 @@ def build_feature_registry(api_ids: set[str]) -> dict:
         technique["detection_layer"] = layer
         if extras.get("max"):
             technique["max_status"] = extras["max"]
+        if extras.get("ags"):
+            # Round 6 (D): argument-gated techniques cap at context_required
+            # instead of partial_evidence while the arguments are unresolved.
+            technique["arg_gate_status"] = extras["ags"]
         if extras.get("todo"):
             technique["todo"] = extras["todo"]
         technique["confidence_weight"] = float(confidence)
@@ -234,8 +238,8 @@ def main() -> int:
         problems.append(f"expected 55 features, got {len(features)}")
     if techniques != 162:
         problems.append(f"expected 162 techniques, got {techniques}")
-    if len(feature_registry["indicator_sets"]) != 22:
-        problems.append("expected 22 indicator sets")
+    if len(feature_registry["indicator_sets"]) != 28:
+        problems.append("expected 28 indicator sets")
     if len(feature_registry["shared_primitives"]) != 5:
         problems.append("expected 5 shared primitives")
     if dangling:

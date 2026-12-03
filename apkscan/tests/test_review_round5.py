@@ -268,23 +268,25 @@ def test_reflective_execution_with_only_method_invoke_is_context_required(regist
     assert result.status == "context_required"
 
 
-def _corroborating_storage() -> ManifestEvidence:
+def _corroborating_sms_permission() -> ManifestEvidence:
+    # Round 6 demoted the F08 File APIs to the generic tier, so this check
+    # uses a primary API (SmsManager) to isolate the loader cap itself.
     return ManifestEvidence(
-        technique_id="F08_T01",
+        technique_id="F20_T01",
         kind="permission",
         strength="corroborating",
         satisfied=True,
-        detail="android.permission.READ_EXTERNAL_STORAGE",
-        values=["android.permission.READ_EXTERNAL_STORAGE"],
+        detail="android.permission.SEND_SMS",
+        values=["android.permission.SEND_SMS"],
     )
 
 
 def test_loader_cap_ignores_corroborating_permissions(registries):
     result = engine_result(
         registries,
-        "F08_T01",
-        ["API000113", "API000114", "API000115"],
-        evidence=[_corroborating_storage()],
+        "F20_T01",
+        ["API000089"],
+        evidence=[_corroborating_sms_permission()],
         loader_context=True,
     )
     assert result.status == "partial_evidence"
@@ -298,9 +300,9 @@ def test_loader_cap_ignores_corroborating_permissions(registries):
 def test_same_hits_from_a_non_loader_class_stay_detected(registries):
     result = engine_result(
         registries,
-        "F08_T01",
-        ["API000113", "API000114", "API000115"],
-        evidence=[_corroborating_storage()],
+        "F20_T01",
+        ["API000089"],
+        evidence=[_corroborating_sms_permission()],
         loader_context=False,
     )
     assert result.status == "detected"
@@ -334,23 +336,25 @@ def test_dropper_sample_regression(tmp_path):
     apk = build.dropper_apk(tmp_path)
     report, sample = analyze(tmp_path, apk, json_only=False)
 
-    for technique_id in ("F08_T01", "F08_T03"):
+    # G: the encrypted payload was not unpacked, so only the dropper-visible
+    # techniques are evaluated; everything else is not_evaluated, never partial
+    # from loader/library noise.
+    for technique_id in (
+        "F08_T01",
+        "F08_T03",
+        "F10_T01",
+        "F44_T02",
+        "F40_T02",
+        "F41_T02",
+        "F20_T02",
+        "F33_T02",
+        "F34_T03",
+        "F41_T03",
+    ):
         result = technique(report, technique_id)
-        assert result["status"] == "partial_evidence", (technique_id, result["reasons"])
-        assert result["loader_context_capped"] is True
-        assert any(
-            "corroborating permissions do not lift this cap" in reason
-            for reason in result["reasons"]
-        )
-
-    for technique_id in ("F10_T01", "F44_T02", "F40_T02", "F41_T02"):
-        assert technique(report, technique_id)["status"] not in (
-            "partial_evidence",
-            "detected",
-        ), technique_id
-
-    for technique_id in ("F20_T02", "F33_T02", "F34_T03", "F41_T03"):
-        assert technique(report, technique_id)["status"] == "context_required", technique_id
+        assert result["status"] == "not_evaluated", (technique_id, result["reasons"])
+        assert result["cap_reason"] == "payload_unresolved", technique_id
+        assert any("payload_unresolved" in reason for reason in result["reasons"])
 
     assert technique(report, "F35_T01")["status"] == "detected"
     assert report["dropper_verdict"] == "likely_dropper"

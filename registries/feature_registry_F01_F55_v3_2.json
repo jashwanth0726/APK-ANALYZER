@@ -138,9 +138,7 @@
        "API000002",
        "API000003",
        "API000004",
-       "API000005"
-      ],
-      "contextual": [
+       "API000005",
        "API000006",
        "API000007",
        "API000008",
@@ -721,13 +719,15 @@
      ],
      "api_detectability": "context_dependent",
      "apis": {
-      "generic": [
-       "API000079",
-       "API000080"
-      ],
       "contextual": [
        "API000081",
        "API000082"
+      ],
+      "generic": [
+       "API000079",
+       "API000080",
+       "API000096",
+       "API000104"
       ]
      },
      "severity": "high",
@@ -747,11 +747,18 @@
       "scope": "app_code_only",
       "all_of": [
        {
-        "src": "apis.contextual",
+        "src": "indicator_set",
+        "id": "IND_SMS_URI",
         "min": 1
        },
        {
         "src": "manifest.permissions",
+        "min": 1
+       }
+      ],
+      "apis_corroboration": [
+       {
+        "src": "apis.contextual",
         "min": 1
        }
       ]
@@ -915,16 +922,17 @@
      ],
      "api_detectability": "context_dependent",
      "apis": {
-      "generic": [
-       "API000079",
-       "API000096",
-       "API000097",
-       "API000101"
-      ],
       "contextual": [
        "API000098",
        "API000099",
        "API000100"
+      ],
+      "generic": [
+       "API000079",
+       "API000096",
+       "API000097",
+       "API000101",
+       "API000104"
       ]
      },
      "severity": "medium",
@@ -944,11 +952,18 @@
       "scope": "app_code_only",
       "all_of": [
        {
-        "src": "apis.contextual",
-        "min": 2
+        "src": "indicator_set",
+        "id": "IND_CONTACTS_URI",
+        "min": 1
        },
        {
         "src": "manifest.permissions",
+        "min": 1
+       }
+      ],
+      "apis_corroboration": [
+       {
+        "src": "apis.contextual",
         "min": 1
        }
       ]
@@ -1029,11 +1044,13 @@
      ],
      "api_detectability": "context_dependent",
      "apis": {
-      "generic": [
-       "API000079"
-      ],
       "contextual": [
        "API000105"
+      ],
+      "generic": [
+       "API000079",
+       "API000096",
+       "API000104"
       ]
      },
      "severity": "medium",
@@ -1053,11 +1070,18 @@
       "scope": "app_code_only",
       "all_of": [
        {
-        "src": "apis.contextual",
+        "src": "indicator_set",
+        "id": "IND_CALL_LOG_URI",
         "min": 1
        },
        {
         "src": "manifest.permissions",
+        "min": 1
+       }
+      ],
+      "apis_corroboration": [
+       {
+        "src": "apis.contextual",
         "min": 1
        }
       ]
@@ -1165,7 +1189,7 @@
      ],
      "api_detectability": "context_dependent",
      "apis": {
-      "contextual": [
+      "generic": [
        "API000113",
        "API000114",
        "API000115",
@@ -1212,14 +1236,16 @@
      "api_detectability": "context_dependent",
      "apis": {
       "contextual": [
-       "API000121",
-       "API000122",
-       "API000123",
-       "API000124",
        "API000125",
        "API000126",
        "API000127",
        "API000128"
+      ],
+      "generic": [
+       "API000121",
+       "API000122",
+       "API000123",
+       "API000124"
       ]
      },
      "severity": "medium",
@@ -1258,16 +1284,18 @@
      "api_detectability": "context_dependent",
      "apis": {
       "contextual": [
-       "API000129",
-       "API000130",
        "API000131",
        "API000132",
        "API000133",
-       "API000134",
+       "API000134"
+      ],
+      "generic": [
+       "API000117",
+       "API000118",
        "API000119",
        "API000120",
-       "API000117",
-       "API000118"
+       "API000129",
+       "API000130"
       ]
      },
      "role_detail": [
@@ -1401,6 +1429,7 @@
       "generic": [
        "API000079",
        "API000096",
+       "API000104",
        "API000142"
       ]
      },
@@ -1745,7 +1774,7 @@
      ],
      "api_detectability": "context_dependent",
      "apis": {
-      "contextual": [
+      "generic": [
        "API000181",
        "API000182",
        "API000183",
@@ -2532,6 +2561,16 @@
        "type": "content_uri",
        "value": "content://browser/searches",
        "strength": "strong"
+      },
+      {
+       "type": "content_uri",
+       "value": "content://com.android.chrome.browser/bookmarks",
+       "strength": "strong"
+      },
+      {
+       "type": "content_uri",
+       "value": "content://com.android.chrome.browser/history",
+       "strength": "strong"
       }
      ],
      "evidence_rule": {
@@ -2633,7 +2672,7 @@
      ],
      "api_detectability": "context_dependent",
      "apis": {
-      "contextual": [
+      "generic": [
        "API000255",
        "API000256",
        "API000257",
@@ -3177,7 +3216,9 @@
      ],
      "api_detectability": "context_dependent",
      "apis": {
-      "contextual": [
+      "generic": [
+       "API000008",
+       "API000010",
        "API000026",
        "API000027",
        "API000028",
@@ -3186,9 +3227,7 @@
        "API000032",
        "API000033",
        "API000034",
-       "API000008",
-       "API000154",
-       "API000010"
+       "API000154"
       ]
      },
      "role_detail": [
@@ -4408,6 +4447,13 @@
         "src": "apis.generic",
         "min": 1
        }
+      ],
+      "apis_corroboration": [
+       {
+        "src": "indicator_set",
+        "id": "IND_C2_DISPATCH",
+        "min": 1
+       }
       ]
      },
      "detection_layer": "api",
@@ -4484,12 +4530,12 @@
      ],
      "api_detectability": "context_dependent",
      "apis": {
-      "generic": [
-       "API000166"
-      ],
       "contextual": [
        "API000355",
-       "API000356",
+       "API000356"
+      ],
+      "generic": [
+       "API000166",
        "API000357"
       ]
      },
@@ -4771,11 +4817,13 @@
      "api_detectability": "context_dependent",
      "apis": {
       "contextual": [
-       "API000369",
+       "API000369"
+      ],
+      "generic": [
        "API000044",
-       "API000370",
        "API000046",
-       "API000047"
+       "API000047",
+       "API000370"
       ]
      },
      "severity": "high",
@@ -4796,13 +4844,14 @@
        "api": "API000369",
        "arg_index": 1,
        "allow_values": {
-        "DEFAULT": 0,
         "MIC": 1,
+        "VOICE_UPLINK": 2,
+        "VOICE_DOWNLINK": 3,
+        "VOICE_CALL": 4,
         "CAMCORDER": 5,
         "VOICE_RECOGNITION": 6,
-        "UNPROCESSED": 9
-       },
-       "note": "Excludes call-audio sources so F32 stays separate."
+        "VOICE_COMMUNICATION": 7
+       }
       }
      ],
      "evidence_rule": {
@@ -4810,7 +4859,7 @@
       "all_of": [
        {
         "src": "apis.contextual",
-        "min": 3
+        "min": 1
        },
        {
         "src": "manifest.permissions",
@@ -4819,6 +4868,7 @@
       ]
      },
      "detection_layer": "api+manifest",
+     "arg_gate_status": "context_required",
      "confidence_weight": 0.5
     },
     {
@@ -4934,7 +4984,9 @@
      "api_detectability": "context_dependent",
      "apis": {
       "contextual": [
-       "API000369",
+       "API000369"
+      ],
+      "generic": [
        "API000047"
       ]
      },
@@ -4956,12 +5008,14 @@
        "api": "API000369",
        "arg_index": 1,
        "allow_values": {
+        "MIC": 1,
         "VOICE_UPLINK": 2,
         "VOICE_DOWNLINK": 3,
         "VOICE_CALL": 4,
+        "CAMCORDER": 5,
+        "VOICE_RECOGNITION": 6,
         "VOICE_COMMUNICATION": 7
-       },
-       "note": "Without const-arg tracking, F32_T01 additionally requires F32_T02."
+       }
       }
      ],
      "evidence_rule": {
@@ -4969,7 +5023,7 @@
       "all_of": [
        {
         "src": "apis.contextual",
-        "min": 2
+        "min": 1
        },
        {
         "src": "manifest.permissions",
@@ -4988,6 +5042,7 @@
       "arg_gate": "requires_const_arg_tracking"
      },
      "detection_layer": "api+manifest",
+     "arg_gate_status": "context_required",
      "todo": "Needs constant-argument tracking in the matcher for full precision.",
      "confidence_weight": 0.7
     },
@@ -5560,6 +5615,23 @@
      ],
      "severity": "high",
      "mitre_attack_mobile": [],
+     "indicators": [
+      {
+       "type": "command",
+       "value": "am force-stop",
+       "strength": "weak"
+      },
+      {
+       "type": "command",
+       "value": "pm install",
+       "strength": "weak"
+      },
+      {
+       "type": "command",
+       "value": "pm uninstall",
+       "strength": "weak"
+      }
+     ],
      "evidence_rule": {
       "scope": "app_code_only",
       "all_of": [
@@ -5657,7 +5729,18 @@
        "arg_index": 2,
        "allow_values": {
         "COMPONENT_ENABLED_STATE_DISABLED": 2
-       },
+       }
+      },
+      {
+       "api": "API000394",
+       "arg_index": 3,
+       "allow_values": {
+        "DONT_KILL_APP": 1
+       }
+      },
+      {
+       "api": "API000394",
+       "arg_index": 1,
        "target": "own_launcher_component"
       }
      ],
@@ -5672,6 +5755,7 @@
       "arg_gate": "requires_const_arg_tracking"
      },
      "detection_layer": "api+manifest",
+     "arg_gate_status": "context_required",
      "todo": "Needs constant-argument tracking in the matcher for full precision.",
      "confidence_weight": 0.5
     },
@@ -5852,11 +5936,13 @@
      ],
      "api_detectability": "context_dependent",
      "apis": {
+      "supporting": [
+       "API000402"
+      ],
       "contextual": [
        "API000399",
        "API000400",
        "API000401",
-       "API000402",
        "API000403",
        "API000404"
       ]
@@ -5882,8 +5968,8 @@
       "scope": "app_code_only",
       "all_of": [
        {
-        "src": "apis.contextual",
-        "min": 3
+        "src": "apis.supporting",
+        "min": 1
        }
       ]
      },
@@ -6055,6 +6141,20 @@
      "arg_constraints": [
       {
        "api": "API000394",
+       "arg_index": 2,
+       "allow_values": {
+        "COMPONENT_ENABLED_STATE_DISABLED": 2
+       }
+      },
+      {
+       "api": "API000394",
+       "arg_index": 3,
+       "allow_values": {
+        "DONT_KILL_APP": 1
+       }
+      },
+      {
+       "api": "API000394",
        "arg_index": 1,
        "target": "package_in_IND_SECURITY_APP_PACKAGES"
       }
@@ -6074,6 +6174,7 @@
       ]
      },
      "detection_layer": "api",
+     "arg_gate_status": "context_required",
      "confidence_weight": 0.7
     },
     {
@@ -6176,8 +6277,10 @@
        "API000410",
        "API000411",
        "API000412",
-       "API000413",
        "API000414"
+      ],
+      "generic": [
+       "API000413"
       ]
      },
      "role_detail": [
@@ -7304,8 +7407,12 @@
      "api_detectability": "context_dependent",
      "apis": {
       "contextual": [
-       "API000089",
        "API000085"
+      ],
+      "generic": [
+       "API000089",
+       "API000090",
+       "API000091"
       ]
      },
      "role_detail": [
@@ -7614,7 +7721,9 @@
      "apis": {
       "contextual": [
        "API000305",
-       "API000307",
+       "API000307"
+      ],
+      "generic": [
        "API000073",
        "API000459"
       ]
@@ -8120,7 +8229,8 @@
    "description": "Contacts provider",
    "type": "content_uri",
    "values": [
-    "content://com.android.contacts"
+    "content://com.android.contacts",
+    "content://contacts"
    ]
   },
   "IND_CALENDAR_URI": {
@@ -8129,6 +8239,69 @@
    "values": [
     "content://com.android.calendar"
    ]
+  },
+  "IND_SMS_URI": {
+   "description": "SMS/MMS provider content URIs",
+   "type": "content_uri",
+   "values": [
+    "content://sms",
+    "content://mms-sms",
+    "content://mms"
+   ]
+  },
+  "IND_CALL_LOG_URI": {
+   "description": "Call-log provider content URI",
+   "type": "content_uri",
+   "values": [
+    "content://call_log"
+   ]
+  },
+  "IND_BROWSER_HISTORY_URI": {
+   "description": "Chrome and legacy browser bookmark/history providers",
+   "type": "content_uri",
+   "values": [
+    "content://com.android.chrome.browser/bookmarks",
+    "content://com.android.chrome.browser/history",
+    "content://browser/bookmarks",
+    "content://browser/history"
+   ]
+  },
+  "IND_SHELL_COMMANDS": {
+   "description": "Shell command strings executed through Runtime.exec or ProcessBuilder",
+   "type": "command",
+   "values": [
+    "am force-stop",
+    "pm install",
+    "pm uninstall",
+    "screencap",
+    "input tap",
+    "su"
+   ]
+  },
+  "IND_C2_TOKENS": {
+   "description": "Short command tokens used by remote-control dispatch loops",
+   "type": "command",
+   "values": [
+    "ping",
+    "pong",
+    "shell",
+    "upload",
+    "download",
+    "screenshot",
+    "tap",
+    "swipe",
+    "sms",
+    "call",
+    "lock",
+    "unlock",
+    "reboot",
+    "wake"
+   ]
+  },
+  "IND_C2_DISPATCH": {
+   "description": "Synthetic set: three or more IND_C2_TOKENS values dispatched from one method (switch/equals chain)",
+   "type": "method_cluster",
+   "values": []
   }
  },
  "library_attribution_note": "See defaults.evidence_policy.library_policy",

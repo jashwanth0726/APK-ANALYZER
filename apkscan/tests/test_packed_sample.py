@@ -41,7 +41,9 @@ def test_packed_sample_reports_incomplete_and_encrypted_payload(tmp_path, tmp_ap
     assert flags and all(flags.values())
 
     limitation_kinds = {item["kind"] for item in report["limitations"]}
-    assert {"fake_encryption_flag", "encrypted_payload", "loader_context_capped"} <= limitation_kinds
+    # Round 6 (G): payload-dependent techniques are not_evaluated instead of
+    # partial, so the loader-cap limitation no longer appears here.
+    assert {"fake_encryption_flag", "encrypted_payload", "not_evaluated"} <= limitation_kinds
 
 
 def test_accessibility_numeric_resource_resolves_by_root_tag(tmp_path, tmp_apks):
@@ -74,39 +76,36 @@ def test_nested_dex_is_analyzed_with_source(tmp_path, tmp_apks):
     assert nested_hits[0]["location"]["dex"] == "classes2.dex"
 
 
-def test_loader_only_evidence_is_capped_for_f08(tmp_path, tmp_apks):
+def test_packed_payload_dependent_techniques_are_not_evaluated(tmp_path, tmp_apks):
+    """G: F08 needs files the encrypted payload may contain, so it is not
+    evaluated rather than partial from loader-class File calls."""
     report, _sample = analyze(tmp_path, tmp_apks["packed"])
     result = technique(report, "F08_T01")
-    assert result["status"] == "partial_evidence"
-    assert result["loader_context_capped"] is True
-    assert any("loader/unpacker" in reason for reason in result["reasons"])
+    assert result["status"] == "not_evaluated"
+    assert result["cap_reason"] == "payload_unresolved"
+    assert any("payload_unresolved" in reason for reason in result["reasons"])
 
 
-def test_storage_permission_does_not_lift_the_loader_cap(tmp_path, tmp_apks):
-    """FIX 4: only *required* manifest evidence lifts the loader cap.
-
-    Storage permissions are corroborating evidence for F08, so they no longer
-    keep a loader-only detection at ``detected``.
-    """
+def test_storage_permission_does_not_lift_the_payload_cap(tmp_path, tmp_apks):
+    """FIX 4 + G: corroborating storage permissions never lift a cap."""
     report, _sample = analyze(tmp_path, tmp_apks["packed_storage"])
     result = technique(report, "F08_T01")
-    assert result["status"] == "partial_evidence"
-    assert result["loader_context_capped"] is True
-    assert any(
-        "corroborating permissions do not lift this cap" in reason
-        for reason in result["reasons"]
-    )
+    assert result["status"] == "not_evaluated"
+    assert result["cap_reason"] == "payload_unresolved"
+    assert result["loader_context_capped"] is False
 
 
-def test_declared_unverified_covers_sms_contacts_and_accessibility(tmp_path, tmp_apks):
+def test_packed_declared_sms_contacts_accessibility_are_payload_unresolved(
+    tmp_path, tmp_apks
+):
+    """G supersedes declared_unverified for a packed sample: satisfied manifest
+    evidence plus a missing code path now means payload_unresolved."""
     report, _sample = analyze(tmp_path, tmp_apks["packed"])
-    rows = report["declared_unverified"]
-    assert rows
-    feature_ids = {row["feature_id"] for row in rows}
-    assert {"F05", "F06", "F26"} <= feature_ids
-    for row in rows:
-        assert row["api_status"] in ("not_detected", "partial_evidence")
-        assert row["manifest_evidence_satisfied"]
+    statuses = {item["technique_id"]: item for item in report["techniques"]}
+    for technique_id in ("F05_T02", "F06_T01", "F26_T01"):
+        assert statuses[technique_id]["status"] == "not_evaluated"
+        assert statuses[technique_id]["cap_reason"] == "payload_unresolved"
+    assert report["declared_unverified"] == []
 
 
 def test_packed_manifest_triggers_all_overlay_signals(tmp_path, tmp_apks):
@@ -149,10 +148,9 @@ def test_html_banner_precedes_new_sections(tmp_path, tmp_apks):
     assert result.exit_code == 0, result.output
     html = (sample_dir(tmp_path) / "report.html").read_text(encoding="utf-8")
     banner = html.index("Analysis completeness: incomplete")
-    unverified = html.index("Declared in manifest, not confirmed in analyzed code")
     signals = html.index("Manifest signals")
     features = html.index("Features (")
-    assert banner < unverified < signals < features
+    assert banner < signals < features
     assert "cannot be treated as absence of capability" in html
 
 

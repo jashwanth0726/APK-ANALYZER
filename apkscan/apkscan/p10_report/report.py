@@ -323,6 +323,34 @@ def build_report(
             "target_sdk": (manifest.target_sdk or None) if manifest.available else None,
         }
     )
+    # I: "why not detected" rows: the required clauses each partial/context
+    # technique is still missing, plus the reason its status was capped.
+    why_not_detected: list[dict[str, Any]] = []
+    for technique in techniques:
+        if technique.status not in ("partial_evidence", "context_required"):
+            continue
+        missing = [
+            f"{clause.src}: {clause.detail}"
+            for clause in technique.clause_results
+            if not clause.satisfied and clause.role in ("required", "any_of")
+        ]
+        missing.extend(
+            f"manifest.{item.kind} ({item.strength}): {item.detail}"
+            for item in technique.manifest
+            if item.strength == "required" and not item.satisfied
+        )
+        why_not_detected.append(
+            {
+                "feature_id": technique.feature_id,
+                "technique_id": technique.technique_id,
+                "technique_name": technique.technique_name,
+                "status": technique.status,
+                "missing": missing[:8]
+                or [technique.cap_reason or "no required evidence clause satisfied"],
+                "cap_reason": technique.cap_reason,
+            }
+        )
+
     report = Report(
         tool_version=__version__,
         generated_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -381,6 +409,7 @@ def build_report(
         ),
         behavior_findings=behavior_findings or {},
         dropper_verdict=dropper_verdict,
+        why_not_detected=why_not_detected,
         parent_sha256=parent_sha256,
         status_legend=dict(STATUS_LEGEND),
         status_legend_note=STATUS_LEGEND_NOTE,

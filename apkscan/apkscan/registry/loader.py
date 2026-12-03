@@ -125,6 +125,9 @@ class Registries:
     manifest_signals: list[dict[str, Any]] = field(default_factory=list)
     signals_meta: dict[str, Any] = field(default_factory=dict)
     library_fingerprints: dict[str, set[str]] = field(default_factory=dict)
+    #: Library ancestor descriptor -> family, from
+    #: ``library_fingerprints.json``'s ``structural_ancestors`` section.
+    structural_ancestors: dict[str, str] = field(default_factory=dict)
     packer_fingerprints: list[dict[str, Any]] = field(default_factory=list)
     library_fingerprints_meta: dict[str, Any] = field(default_factory=dict)
 
@@ -238,9 +241,9 @@ PACKER_KEYS = frozenset(
 
 def _load_library_fingerprints(
     path: Path, issues: list[RegistryIssue]
-) -> tuple[dict[str, set[str]], dict[str, Any]]:
+) -> tuple[dict[str, set[str]], dict[str, str], dict[str, Any]]:
     if not path.is_file():
-        return {}, {}
+        return {}, {}, {}
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
@@ -251,8 +254,35 @@ def _load_library_fingerprints(
                 message=f"cannot read {path.name}: {exc}",
             )
         )
-        return {}, {}
+        return {}, {}, {}
     families: dict[str, set[str]] = {}
+    structural: dict[str, str] = {}
+    for family, values in (payload.get("structural_ancestors") or {}).items():
+        if not isinstance(values, list):
+            issues.append(
+                RegistryIssue(
+                    code="library_fingerprint_invalid",
+                    severity="error",
+                    message=(
+                        f"structural family {family!r} must be a list of class "
+                        "descriptors"
+                    ),
+                    context={"family": str(family)},
+                )
+            )
+            continue
+        for descriptor in values:
+            if not isinstance(descriptor, str) or not descriptor.endswith(";"):
+                issues.append(
+                    RegistryIssue(
+                        code="library_fingerprint_invalid",
+                        severity="error",
+                        message=f"structural family {family!r} has a bad descriptor",
+                        context={"family": str(family), "descriptor": str(descriptor)},
+                    )
+                )
+                continue
+            structural[descriptor] = str(family)
     for family, values in (payload.get("families") or {}).items():
         if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
             issues.append(
@@ -265,7 +295,7 @@ def _load_library_fingerprints(
             )
             continue
         families[str(family)] = {value.strip("/") for value in values if value.strip("/")}
-    return families, payload
+    return families, structural, payload
 
 
 def _load_packer_fingerprints(
@@ -333,7 +363,7 @@ def load_registries(registry_dir: Path | str) -> Registries:
         signals_meta = json.loads(signals_path.read_text(encoding="utf-8"))
 
     issues: list[RegistryIssue] = []
-    library_fingerprints, library_meta = _load_library_fingerprints(
+    library_fingerprints, structural_ancestors, library_meta = _load_library_fingerprints(
         root / LIBRARY_FINGERPRINTS_NAME, issues
     )
     packer_fingerprints = _load_packer_fingerprints(
@@ -425,6 +455,7 @@ def load_registries(registry_dir: Path | str) -> Registries:
         ],
         signals_meta=signals_meta,
         library_fingerprints=library_fingerprints,
+        structural_ancestors=structural_ancestors,
         packer_fingerprints=packer_fingerprints,
         library_fingerprints_meta=library_meta,
     )

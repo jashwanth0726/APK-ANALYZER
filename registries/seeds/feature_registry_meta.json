@@ -6,23 +6,72 @@
  "analysis_type": "static_api_analysis",
  "feature_range": "F01-F55",
  "status_definitions": {
-  "detected": {"description": "Technique's evidence_rule is satisfied.", "rule": "evidence_rule == true AND detection_layer != supporting_only AND all required manifest evidence present"},
-  "partial_evidence": {"description": "At least one non-generic evidence item matched, but the rule is not satisfied.", "rule": "non_generic_hits >= 1 AND evidence_rule == false, OR rule == true AND detection_layer == supporting_only"},
-  "context_required": {"description": "Only generic-strength evidence matched, or the technique is capped by max_status.", "rule": "generic_hits >= 1 AND non_generic_hits == 0, OR max_status == context_required"},
-  "not_detected": {"description": "No evidence matched.", "rule": "hits == 0"},
-  "not_evaluated": {"description": "The layer needed is unavailable (for example manifest analysis disabled for a manifest_only technique).", "rule": "required layer not run"}
+  "detected": {
+   "description": "Technique's evidence_rule is satisfied.",
+   "rule": "evidence_rule == true AND detection_layer != supporting_only AND all required manifest evidence present"
+  },
+  "partial_evidence": {
+   "description": "At least one non-generic evidence item matched, but the rule is not satisfied.",
+   "rule": "non_generic_hits >= 1 AND evidence_rule == false, OR rule == true AND detection_layer == supporting_only"
+  },
+  "context_required": {
+   "description": "Only generic-strength evidence matched, or the technique is capped by max_status.",
+   "rule": "generic_hits >= 1 AND non_generic_hits == 0, OR max_status == context_required"
+  },
+  "not_detected": {
+   "description": "No evidence matched.",
+   "rule": "hits == 0"
+  },
+  "not_evaluated": {
+   "description": "The layer needed is unavailable (for example manifest analysis disabled for a manifest_only technique).",
+   "rule": "required layer not run"
+  }
  },
  "defaults": {
   "evidence_policy": {
    "allow_generic_only_detection": false,
    "count_distinct_api_ids": true,
    "report_scope": "matched_technique_only",
-   "indicator_strength": {"strong": "counts as non-generic evidence", "weak": "counts as generic evidence"},
+   "indicator_strength": {
+    "strong": "counts as non-generic evidence",
+    "weak": "counts as generic evidence"
+   },
    "library_policy": {
-    "denylist_prefixes": ["Lcom/google/android/gms/","Lcom/google/firebase/","Lcom/google/android/play/","Lcom/google/ads/","Lcom/google/android/exoplayer2/","Landroidx/","Landroid/support/","Lokhttp3/","Lokio/","Lretrofit2/","Lcom/squareup/","Lcom/bumptech/glide/","Lcom/facebook/","Lcom/applovin/","Lcom/unity3d/","Lcom/ironsource/","Lcom/vungle/","Lcom/mbridge/","Lcom/chartboost/","Lcom/adjust/sdk/","Lcom/appsflyer/","Lcom/onesignal/","Lio/sentry/","Lkotlin/","Lkotlinx/","Lcom/google/gson/"],
+    "denylist_prefixes": [
+     "Lcom/google/android/gms/",
+     "Lcom/google/firebase/",
+     "Lcom/google/android/play/",
+     "Lcom/google/ads/",
+     "Lcom/google/android/exoplayer2/",
+     "Landroidx/",
+     "Landroid/support/",
+     "Lokhttp3/",
+     "Lokio/",
+     "Lretrofit2/",
+     "Lcom/squareup/",
+     "Lcom/bumptech/glide/",
+     "Lcom/facebook/",
+     "Lcom/applovin/",
+     "Lcom/unity3d/",
+     "Lcom/ironsource/",
+     "Lcom/vungle/",
+     "Lcom/mbridge/",
+     "Lcom/chartboost/",
+     "Lcom/adjust/sdk/",
+     "Lcom/appsflyer/",
+     "Lcom/onesignal/",
+     "Lio/sentry/",
+     "Lkotlin/",
+     "Lkotlinx/",
+     "Lcom/google/gson/"
+    ],
     "treatment": "Hits whose calling class is under a denylist prefix count as generic evidence only. Apply the denylist to exact vendor prefixes only, so a malicious app cannot hide behind a lookalike package."
    },
-   "evaluation_order": ["pass1: techniques without clause src=technique","pass2: techniques with clause src=technique (topological; the registry has no cycles)","pass3: feature composite_rule"],
+   "evaluation_order": [
+    "pass1: techniques without clause src=technique",
+    "pass2: techniques with clause src=technique (topological; the registry has no cycles)",
+    "pass3: feature composite_rule"
+   ],
    "rule_grammar": {
     "evidence_rule": "{scope, all_of[clause], any_of[clause] (at least one), min_distinct_total (across non-generic evidence)}",
     "clause": "{src: apis.primary|apis.supporting|apis.contextual|apis.generic|indicators|indicator_set|primitive|manifest.permissions|manifest.components|manifest.accessibility_config|technique, min, ids?, id?, types?, min_distinct?}",
@@ -31,56 +80,486 @@
    }
   },
   "detectability_rules": {
-   "direct": {"minimum_primary_matches": 1, "minimum_supporting_matches": 0, "note": "Superseded per technique by evidence_rule; kept as fallback."},
-   "context_dependent": {"minimum_non_generic_matches": 1, "note": "Superseded per technique by evidence_rule."},
-   "not_api_detectable": {"api_evaluation_enabled": false, "note": "Manifest-detectable techniques use detection_layer manifest_only."}
+   "direct": {
+    "minimum_primary_matches": 1,
+    "minimum_supporting_matches": 0,
+    "note": "Superseded per technique by evidence_rule; kept as fallback."
+   },
+   "context_dependent": {
+    "minimum_non_generic_matches": 1,
+    "note": "Superseded per technique by evidence_rule."
+   },
+   "not_api_detectable": {
+    "api_evaluation_enabled": false,
+    "note": "Manifest-detectable techniques use detection_layer manifest_only."
+   }
   }
  },
  "role_vocabulary": {
-  "read": "Retrieve data the app can already reach", "enumerate": "List or discover items (packages, accounts, files, hosts)",
-  "inspect": "Examine properties or state without extracting content", "capture": "Record screen, camera, audio, keystrokes or images",
-  "monitor": "Observe events or changes over time", "write": "Create or modify data", "delete": "Remove data",
-  "send": "Transmit a message or notification", "receive": "Receive a message, command or broadcast",
-  "acquire": "Obtain a token, permission, path or resource handle", "control": "Drive device, UI or telephony behaviour",
-  "overlay": "Draw or replace UI over other apps", "install": "Install or uninstall packages",
-  "persist": "Survive reboot, kill or removal", "evade": "Hide, resist removal, detect analysis or gate behaviour",
-  "execute": "Load or run code or models", "exfiltrate": "Move data off device or sync to a remote service",
-  "communicate": "General network or C2 channel", "fingerprint": "Collect device identifiers for profiling",
-  "transform": "Decode, parse or convert data", "declare": "Declare a component or capability in code or manifest"
+  "read": "Retrieve data the app can already reach",
+  "enumerate": "List or discover items (packages, accounts, files, hosts)",
+  "inspect": "Examine properties or state without extracting content",
+  "capture": "Record screen, camera, audio, keystrokes or images",
+  "monitor": "Observe events or changes over time",
+  "write": "Create or modify data",
+  "delete": "Remove data",
+  "send": "Transmit a message or notification",
+  "receive": "Receive a message, command or broadcast",
+  "acquire": "Obtain a token, permission, path or resource handle",
+  "control": "Drive device, UI or telephony behaviour",
+  "overlay": "Draw or replace UI over other apps",
+  "install": "Install or uninstall packages",
+  "persist": "Survive reboot, kill or removal",
+  "evade": "Hide, resist removal, detect analysis or gate behaviour",
+  "execute": "Load or run code or models",
+  "exfiltrate": "Move data off device or sync to a remote service",
+  "communicate": "General network or C2 channel",
+  "fingerprint": "Collect device identifiers for profiling",
+  "transform": "Decode, parse or convert data",
+  "declare": "Declare a component or capability in code or manifest"
  },
  "shared_primitives": {
-  "PRIM_ACCESSIBILITY_READ": {"description": "Reading UI content through an AccessibilityService. Shared by F10, F11, F12, F19, F26, F27; never sufficient alone for a feature-specific verdict.", "apis": ["API000158","API000159","API000160","API000161","API000162","API000163","API000164","API000165","API000200","API000201"], "min_distinct": 3, "requires": {"manifest": "accessibility_service_declared"}},
-  "PRIM_ACCESSIBILITY_ACT": {"description": "Injecting gestures or actions through an AccessibilityService. Shared by F27_T03, F28_T01, F44_T01.", "apis": ["API000341","API000342","API000343"], "min_distinct": 1, "requires": {"manifest": "accessibility_service_declared"}},
-  "PRIM_OVERLAY_WINDOW": {"description": "Adding a window over other apps. Shared by F10_T02, F11_T03, F12_T03, F25_T02, F26_T03, F29_T01, F42_T01.", "apis": ["API000166","API000167","API000168","API000211"], "min_distinct": 1, "requires": {"manifest_any_of": ["permission:android.permission.SYSTEM_ALERT_WINDOW","accessibility_service_declared"]}},
-  "PRIM_SMS_SEND": {"description": "Direct SMS sending. Shared by F20_T01, F45_T01, F50_T02.", "apis": ["API000089","API000090","API000091"], "min_distinct": 1, "requires": {"manifest": "permission:android.permission.SEND_SMS"}},
-  "PRIM_NOTIFICATION_LISTENER": {"description": "Reading notifications as a NotificationListenerService. Shared by F13 and F44_T02.", "apis": ["API000216","API000218"], "min_distinct": 1, "requires": {"manifest": "service_permission:android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"}}
+  "PRIM_ACCESSIBILITY_READ": {
+   "description": "Reading UI content through an AccessibilityService. Shared by F10, F11, F12, F19, F26, F27; never sufficient alone for a feature-specific verdict.",
+   "apis": [
+    "API000158",
+    "API000159",
+    "API000160",
+    "API000161",
+    "API000162",
+    "API000163",
+    "API000164",
+    "API000165",
+    "API000200",
+    "API000201"
+   ],
+   "min_distinct": 3,
+   "requires": {
+    "manifest": "accessibility_service_declared"
+   }
+  },
+  "PRIM_ACCESSIBILITY_ACT": {
+   "description": "Injecting gestures or actions through an AccessibilityService. Shared by F27_T03, F28_T01, F44_T01.",
+   "apis": [
+    "API000341",
+    "API000342",
+    "API000343"
+   ],
+   "min_distinct": 1,
+   "requires": {
+    "manifest": "accessibility_service_declared"
+   }
+  },
+  "PRIM_OVERLAY_WINDOW": {
+   "description": "Adding a window over other apps. Shared by F10_T02, F11_T03, F12_T03, F25_T02, F26_T03, F29_T01, F42_T01.",
+   "apis": [
+    "API000166",
+    "API000167",
+    "API000168",
+    "API000211"
+   ],
+   "min_distinct": 1,
+   "requires": {
+    "manifest_any_of": [
+     "permission:android.permission.SYSTEM_ALERT_WINDOW",
+     "accessibility_service_declared"
+    ]
+   }
+  },
+  "PRIM_SMS_SEND": {
+   "description": "Direct SMS sending. Shared by F20_T01, F45_T01, F50_T02.",
+   "apis": [
+    "API000089",
+    "API000090",
+    "API000091"
+   ],
+   "min_distinct": 1,
+   "requires": {
+    "manifest": "permission:android.permission.SEND_SMS"
+   }
+  },
+  "PRIM_NOTIFICATION_LISTENER": {
+   "description": "Reading notifications as a NotificationListenerService. Shared by F13 and F44_T02.",
+   "apis": [
+    "API000216",
+    "API000218"
+   ],
+   "min_distinct": 1,
+   "requires": {
+    "manifest": "service_permission:android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+   }
+  }
  },
  "indicator_sets": {
-  "IND_WALLET_TERMS": {"description": "Seed-phrase and wallet UI strings / package names", "type": "string_contains", "values": ["seed phrase","recovery phrase","secret recovery","mnemonic","wallet password","import wallet","io.metamask","com.wallet.crypto.trustapp","exodusmovement.exodus","app.phantom","com.coinbase.android"], "seed_list_extend": true},
-  "IND_CRYPTO_ADDRESS_REGEX": {"description": "Regex literals used for clipboard address swapping", "type": "string_contains", "values": ["0x[a-fA-F0-9]{40}","[13][a-km-zA-HJ-NP-Z1-9]{25,34}","bc1[a-z0-9]{39,59}","T[A-Za-z1-9]{33}"]},
-  "IND_CREDENTIAL_TERMS": {"description": "Credential-field strings and view ids", "type": "string_contains", "values": ["password","passwd","passcode","username","otp","cvv","card number","cardnumber","iban"]},
-  "IND_KEYGUARD_IDS": {"description": "Lock-screen, SystemUI and Settings credential view ids", "type": "string_contains", "values": ["com.android.systemui:id/","keyguard_pin_view","lockPatternView","com.android.settings:id/lockPassword","com.android.settings:id/lockPattern","com.android.keyguard"]},
-  "IND_OTP_TERMS": {"description": "OTP and verification-code strings or regex", "type": "string_contains", "values": ["otp","verification code","one-time","one time password","\\d{4,8}","[0-9]{4,8}"]},
-  "IND_TELEGRAM": {"description": "Telegram Bot API endpoints", "type": "host_or_path", "values": ["api.telegram.org","/sendMessage","/sendDocument","/sendPhoto","/getUpdates"]},
-  "IND_LLM_ENDPOINTS": {"description": "Hosted LLM API endpoints and paths", "type": "host_or_path", "values": ["api.openai.com","api.anthropic.com","generativelanguage.googleapis.com","api.groq.com","openrouter.ai","api.mistral.ai","api.deepseek.com","api.cohere.ai","api.together.xyz","api.x.ai","api-inference.huggingface.co","/v1/chat/completions","/v1/messages",":generateContent"]},
-  "IND_IP_GEO_HOSTS": {"description": "IP geolocation lookups", "type": "host_or_path", "values": ["ip-api.com","ipinfo.io","ipapi.co","ipwho.is","ipwhois.app","geolocation-db.com","extreme-ip-lookup.com","freegeoip.app","ipgeolocation.io","api.country.is"]},
-  "IND_USSD_FORWARDING": {"description": "GSM supplementary-service codes for call forwarding", "type": "uri_scheme", "values": ["tel:**21*","tel:*21*","tel:**61*","tel:**62*","tel:**67*","tel:##21#","tel:*%2321%23"]},
-  "IND_APK_MIME": {"description": "APK installation MIME type", "type": "mime_type", "values": ["application/vnd.android.package-archive"]},
-  "IND_PAYLOAD_EXTENSIONS": {"description": "Dropped payload file extensions", "type": "string_contains", "values": [".dex",".jar",".apk",".so",".zip",".bin",".enc"]},
-  "IND_OCR_ENGINES": {"description": "Bundled native OCR engines and models", "type": "string_contains", "values": ["libtesseract","tesseract","leptonica","tessdata",".traineddata","libpaddle","libncnn","libopencv_text"]},
-  "IND_SECURITY_APP_PACKAGES": {"description": "Package prefixes of AV and security apps plus Play Protect", "type": "package_name", "values": ["com.google.android.gms","com.android.vending","com.avast.android","com.kaspersky","com.eset.","com.bitdefender","com.mcafee","com.symantec","com.lookout","org.malwarebytes","com.avira","com.drweb","com.zimperium"], "seed_list_extend": true},
-  "IND_SETTINGS_INTERCEPT": {"description": "Settings and installer screens watched to block removal", "type": "string_contains", "values": ["com.android.settings","com.android.packageinstaller","com.google.android.packageinstaller","com.miui.securitycenter","Force stop","Uninstall","Deactivate","Device admin"]},
-  "IND_EMULATOR_ROOT_STRINGS": {"description": "Emulator, root and hooking-framework strings", "type": "string_contains", "values": ["goldfish","ranchu","vbox","genymotion","sdk_gphone","test-keys","/system/bin/su","/sbin/su","com.topjohnwu.magisk","frida","xposed"]},
-  "IND_PACKER_LIBS": {"description": "Known commercial packer native libraries", "type": "string_contains", "values": ["libjiagu","libDexHelper","libsecexe","libsecmain","libexec.so","libexecmain","libshell","libprotectClass","libmobisec","libnqshield","libegis"]},
-  "IND_WEBVIEW_JS_INJECT": {"description": "JavaScript injected into WebViews", "type": "string_contains", "values": ["javascript:","document.getElementById","document.querySelector","document.forms"]},
-  "IND_WEBVIEW_FAKE_FORM": {"description": "Local HTML form or password-field markers", "type": "string_contains", "values": ["type=\"password\"","type='password'","<form","file:///android_asset/"]},
-  "IND_FINANCIAL_APP_PACKAGES": {"description": "Targeted banking and wallet packages (seed list)", "type": "package_name", "values": ["com.paypal.android.p2pmobile","com.coinbase.android","piuk.blockchain.android","io.metamask","com.wallet.crypto.trustapp","com.binance.dev","com.google.android.apps.nbu.paisa.user","com.phonepe.app"], "seed_list_extend": true},
-  "IND_SYSTEM_PARTITION": {"description": "System partition paths and build properties", "type": "string_contains", "values": ["/system/priv-app","/system/app/","ro.build.tags","ro.boot.verifiedbootstate","ro.boot.flash.locked"]},
-  "IND_CONTACTS_URI": {"description": "Contacts provider", "type": "content_uri", "values": ["content://com.android.contacts"]},
-  "IND_CALENDAR_URI": {"description": "Calendar provider", "type": "content_uri", "values": ["content://com.android.calendar"]}
+  "IND_WALLET_TERMS": {
+   "description": "Seed-phrase and wallet UI strings / package names",
+   "type": "string_contains",
+   "values": [
+    "seed phrase",
+    "recovery phrase",
+    "secret recovery",
+    "mnemonic",
+    "wallet password",
+    "import wallet",
+    "io.metamask",
+    "com.wallet.crypto.trustapp",
+    "exodusmovement.exodus",
+    "app.phantom",
+    "com.coinbase.android"
+   ],
+   "seed_list_extend": true
+  },
+  "IND_CRYPTO_ADDRESS_REGEX": {
+   "description": "Regex literals used for clipboard address swapping",
+   "type": "string_contains",
+   "values": [
+    "0x[a-fA-F0-9]{40}",
+    "[13][a-km-zA-HJ-NP-Z1-9]{25,34}",
+    "bc1[a-z0-9]{39,59}",
+    "T[A-Za-z1-9]{33}"
+   ]
+  },
+  "IND_CREDENTIAL_TERMS": {
+   "description": "Credential-field strings and view ids",
+   "type": "string_contains",
+   "values": [
+    "password",
+    "passwd",
+    "passcode",
+    "username",
+    "otp",
+    "cvv",
+    "card number",
+    "cardnumber",
+    "iban"
+   ]
+  },
+  "IND_KEYGUARD_IDS": {
+   "description": "Lock-screen, SystemUI and Settings credential view ids",
+   "type": "string_contains",
+   "values": [
+    "com.android.systemui:id/",
+    "keyguard_pin_view",
+    "lockPatternView",
+    "com.android.settings:id/lockPassword",
+    "com.android.settings:id/lockPattern",
+    "com.android.keyguard"
+   ]
+  },
+  "IND_OTP_TERMS": {
+   "description": "OTP and verification-code strings or regex",
+   "type": "string_contains",
+   "values": [
+    "otp",
+    "verification code",
+    "one-time",
+    "one time password",
+    "\\d{4,8}",
+    "[0-9]{4,8}"
+   ]
+  },
+  "IND_TELEGRAM": {
+   "description": "Telegram Bot API endpoints",
+   "type": "host_or_path",
+   "values": [
+    "api.telegram.org",
+    "/sendMessage",
+    "/sendDocument",
+    "/sendPhoto",
+    "/getUpdates"
+   ]
+  },
+  "IND_LLM_ENDPOINTS": {
+   "description": "Hosted LLM API endpoints and paths",
+   "type": "host_or_path",
+   "values": [
+    "api.openai.com",
+    "api.anthropic.com",
+    "generativelanguage.googleapis.com",
+    "api.groq.com",
+    "openrouter.ai",
+    "api.mistral.ai",
+    "api.deepseek.com",
+    "api.cohere.ai",
+    "api.together.xyz",
+    "api.x.ai",
+    "api-inference.huggingface.co",
+    "/v1/chat/completions",
+    "/v1/messages",
+    ":generateContent"
+   ]
+  },
+  "IND_IP_GEO_HOSTS": {
+   "description": "IP geolocation lookups",
+   "type": "host_or_path",
+   "values": [
+    "ip-api.com",
+    "ipinfo.io",
+    "ipapi.co",
+    "ipwho.is",
+    "ipwhois.app",
+    "geolocation-db.com",
+    "extreme-ip-lookup.com",
+    "freegeoip.app",
+    "ipgeolocation.io",
+    "api.country.is"
+   ]
+  },
+  "IND_USSD_FORWARDING": {
+   "description": "GSM supplementary-service codes for call forwarding",
+   "type": "uri_scheme",
+   "values": [
+    "tel:**21*",
+    "tel:*21*",
+    "tel:**61*",
+    "tel:**62*",
+    "tel:**67*",
+    "tel:##21#",
+    "tel:*%2321%23"
+   ]
+  },
+  "IND_APK_MIME": {
+   "description": "APK installation MIME type",
+   "type": "mime_type",
+   "values": [
+    "application/vnd.android.package-archive"
+   ]
+  },
+  "IND_PAYLOAD_EXTENSIONS": {
+   "description": "Dropped payload file extensions",
+   "type": "string_contains",
+   "values": [
+    ".dex",
+    ".jar",
+    ".apk",
+    ".so",
+    ".zip",
+    ".bin",
+    ".enc"
+   ]
+  },
+  "IND_OCR_ENGINES": {
+   "description": "Bundled native OCR engines and models",
+   "type": "string_contains",
+   "values": [
+    "libtesseract",
+    "tesseract",
+    "leptonica",
+    "tessdata",
+    ".traineddata",
+    "libpaddle",
+    "libncnn",
+    "libopencv_text"
+   ]
+  },
+  "IND_SECURITY_APP_PACKAGES": {
+   "description": "Package prefixes of AV and security apps plus Play Protect",
+   "type": "package_name",
+   "values": [
+    "com.google.android.gms",
+    "com.android.vending",
+    "com.avast.android",
+    "com.kaspersky",
+    "com.eset.",
+    "com.bitdefender",
+    "com.mcafee",
+    "com.symantec",
+    "com.lookout",
+    "org.malwarebytes",
+    "com.avira",
+    "com.drweb",
+    "com.zimperium"
+   ],
+   "seed_list_extend": true
+  },
+  "IND_SETTINGS_INTERCEPT": {
+   "description": "Settings and installer screens watched to block removal",
+   "type": "string_contains",
+   "values": [
+    "com.android.settings",
+    "com.android.packageinstaller",
+    "com.google.android.packageinstaller",
+    "com.miui.securitycenter",
+    "Force stop",
+    "Uninstall",
+    "Deactivate",
+    "Device admin"
+   ]
+  },
+  "IND_EMULATOR_ROOT_STRINGS": {
+   "description": "Emulator, root and hooking-framework strings",
+   "type": "string_contains",
+   "values": [
+    "goldfish",
+    "ranchu",
+    "vbox",
+    "genymotion",
+    "sdk_gphone",
+    "test-keys",
+    "/system/bin/su",
+    "/sbin/su",
+    "com.topjohnwu.magisk",
+    "frida",
+    "xposed"
+   ]
+  },
+  "IND_PACKER_LIBS": {
+   "description": "Known commercial packer native libraries",
+   "type": "string_contains",
+   "values": [
+    "libjiagu",
+    "libDexHelper",
+    "libsecexe",
+    "libsecmain",
+    "libexec.so",
+    "libexecmain",
+    "libshell",
+    "libprotectClass",
+    "libmobisec",
+    "libnqshield",
+    "libegis"
+   ]
+  },
+  "IND_WEBVIEW_JS_INJECT": {
+   "description": "JavaScript injected into WebViews",
+   "type": "string_contains",
+   "values": [
+    "javascript:",
+    "document.getElementById",
+    "document.querySelector",
+    "document.forms"
+   ]
+  },
+  "IND_WEBVIEW_FAKE_FORM": {
+   "description": "Local HTML form or password-field markers",
+   "type": "string_contains",
+   "values": [
+    "type=\"password\"",
+    "type='password'",
+    "<form",
+    "file:///android_asset/"
+   ]
+  },
+  "IND_FINANCIAL_APP_PACKAGES": {
+   "description": "Targeted banking and wallet packages (seed list)",
+   "type": "package_name",
+   "values": [
+    "com.paypal.android.p2pmobile",
+    "com.coinbase.android",
+    "piuk.blockchain.android",
+    "io.metamask",
+    "com.wallet.crypto.trustapp",
+    "com.binance.dev",
+    "com.google.android.apps.nbu.paisa.user",
+    "com.phonepe.app"
+   ],
+   "seed_list_extend": true
+  },
+  "IND_SYSTEM_PARTITION": {
+   "description": "System partition paths and build properties",
+   "type": "string_contains",
+   "values": [
+    "/system/priv-app",
+    "/system/app/",
+    "ro.build.tags",
+    "ro.boot.verifiedbootstate",
+    "ro.boot.flash.locked"
+   ]
+  },
+  "IND_CONTACTS_URI": {
+   "description": "Contacts provider",
+   "type": "content_uri",
+   "values": [
+    "content://com.android.contacts",
+    "content://contacts"
+   ]
+  },
+  "IND_CALENDAR_URI": {
+   "description": "Calendar provider",
+   "type": "content_uri",
+   "values": [
+    "content://com.android.calendar"
+   ]
+  },
+  "IND_SMS_URI": {
+   "description": "SMS/MMS provider content URIs",
+   "type": "content_uri",
+   "values": [
+    "content://sms",
+    "content://mms-sms",
+    "content://mms"
+   ]
+  },
+  "IND_CALL_LOG_URI": {
+   "description": "Call-log provider content URI",
+   "type": "content_uri",
+   "values": [
+    "content://call_log"
+   ]
+  },
+  "IND_BROWSER_HISTORY_URI": {
+   "description": "Chrome and legacy browser bookmark/history providers",
+   "type": "content_uri",
+   "values": [
+    "content://com.android.chrome.browser/bookmarks",
+    "content://com.android.chrome.browser/history",
+    "content://browser/bookmarks",
+    "content://browser/history"
+   ]
+  },
+  "IND_SHELL_COMMANDS": {
+   "description": "Shell command strings executed through Runtime.exec or ProcessBuilder",
+   "type": "command",
+   "values": [
+    "am force-stop",
+    "pm install",
+    "pm uninstall",
+    "screencap",
+    "input tap",
+    "su"
+   ]
+  },
+  "IND_C2_TOKENS": {
+   "description": "Short command tokens used by remote-control dispatch loops",
+   "type": "command",
+   "values": [
+    "ping",
+    "pong",
+    "shell",
+    "upload",
+    "download",
+    "screenshot",
+    "tap",
+    "swipe",
+    "sms",
+    "call",
+    "lock",
+    "unlock",
+    "reboot",
+    "wake"
+   ]
+  },
+  "IND_C2_DISPATCH": {
+   "description": "Synthetic set: three or more IND_C2_TOKENS values dispatched from one method (switch/equals chain)",
+   "type": "method_cluster",
+   "values": []
+  }
  },
  "library_attribution_note": "See defaults.evidence_policy.library_policy",
- "severity_scale": {"low": "Common capability, weak signal alone", "medium": "Sensitive access, moderate abuse potential", "high": "Strong abuse potential", "critical": "Directly enables credential theft, fraud or remote control"},
+ "severity_scale": {
+  "low": "Common capability, weak signal alone",
+  "medium": "Sensitive access, moderate abuse potential",
+  "high": "Strong abuse potential",
+  "critical": "Directly enables credential theft, fraud or remote control"
+ },
  "mitre_note": "ATT&CK Mobile IDs were written from memory; verify against the current matrix before publishing. Empty list = no clean mapping.",
- "changelog_3_2": ["evidence_rule per technique (all_of, any_of, min_distinct_total, scope)", "indicator strength; indicator_sets referenced by id", "manifest_evidence layer with detection_layer per technique", "shared_primitives and feature composite_rule for F28, F29, F44, F45", "roles replaced by a 21-value vocabulary; originals kept in role_detail", "status rules, severity, mitre_attack_mobile, confidence_weight", "F04_T03 getGeofencingClient moved to F04_T04; F07_T02 no longer duplicates F33_T01 calls; F09_T04 constants moved to indicators; F44_T02 and F20_T04 depend on other techniques"]
+ "changelog_3_2": [
+  "evidence_rule per technique (all_of, any_of, min_distinct_total, scope)",
+  "indicator strength; indicator_sets referenced by id",
+  "manifest_evidence layer with detection_layer per technique",
+  "shared_primitives and feature composite_rule for F28, F29, F44, F45",
+  "roles replaced by a 21-value vocabulary; originals kept in role_detail",
+  "status rules, severity, mitre_attack_mobile, confidence_weight",
+  "F04_T03 getGeofencingClient moved to F04_T04; F07_T02 no longer duplicates F33_T01 calls; F09_T04 constants moved to indicators; F44_T02 and F20_T04 depend on other techniques"
+ ]
 }

@@ -83,6 +83,12 @@ class EvidenceItem(BaseModel):
     kind: str
     detail: str
     location: Location | None = None
+    #: Reporting detail (I): where the evidence came from and how strongly.
+    origin: str = ""
+    api_id: str = ""
+    class_name: str = ""
+    method: str = ""
+    line: int = 0
 
 
 class ClauseResult(BaseModel):
@@ -123,6 +129,13 @@ class TechniqueResult(BaseModel):
     confirming_apis: list[str] = Field(default_factory=list)
     corroborating_apis: list[str] = Field(default_factory=list)
     clause_results: list[ClauseResult] = Field(default_factory=list)
+    #: API+indicator evidence in app code, but a required runtime permission
+    #: is missing from the manifest (C): reported as detected with this flag.
+    permission_missing: bool = False
+    #: The rule/detector that limited the status (I), e.g. ``contextual_only``.
+    cap_reason: str = ""
+    #: Non-app API hits kept out of the technique's capability evidence (A3).
+    library_evidence: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class FeatureResult(BaseModel):
@@ -230,6 +243,9 @@ class Report(BaseModel):
     #: Report-only behaviour locator (FIX 6): dropper/decrypt/installer chains.
     behavior_findings: dict[str, Any] = Field(default_factory=dict)
     dropper_verdict: str = "none"
+    #: I: one row per partial/context_required technique with the evidence it
+    #: is still missing (its unsatisfied required clauses).
+    why_not_detected: list[dict[str, Any]] = Field(default_factory=list)
     #: Child-sample links written by opt-in static decryption (FIX 7).
     parent_sha256: str = ""
     children: list[dict[str, Any]] = Field(default_factory=list)

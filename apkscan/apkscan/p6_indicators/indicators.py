@@ -10,8 +10,13 @@ is case-insensitive.
   action.
 * ``uri_scheme``, ``host_or_path``, ``content_uri`` and ``mime_type`` keep
   their substring semantics; their values carry punctuation (``tel:**21*``,
-  ``/v1/messages``, ``application/vnd...``) and are matched inside larger
-  strings on purpose.
+  ``/v1/messages``,   ``application/vnd...``) and are matched inside larger strings on purpose.
+* ``content_uri`` is **anchored**: ``content://sms`` matches
+  ``content://sms/inbox`` but not ``content://smsfoo``; the value must be the
+  whole string or be followed by ``/``, ``?``, ``#`` or ``;``.
+* ``command`` matches shell command strings as whole tokens/phrases, so ``su``
+  does not match ``result`` and ``am force-stop`` does not match
+  ``xam force-stopped``.
 * ``string_contains`` is type-aware:
     - a value of at most four alphanumeric characters (``otp``, ``pin``,
       ``cvv``) matches whole tokens only; the haystack is split on
@@ -109,6 +114,32 @@ def _matches_extension(target: str, lowered: str) -> bool:
         start = index + 1
 
 
+_URI_TERMINATORS = frozenset("/?#;")
+
+
+def _matches_anchored_uri(target: str, lowered: str) -> bool:
+    start = 0
+    while True:
+        index = lowered.find(target, start)
+        if index < 0:
+            return False
+        end = index + len(target)
+        before_ok = index == 0 or not (
+            lowered[index - 1].isalnum() or lowered[index - 1] == "_"
+        )
+        if before_ok and (end == len(lowered) or lowered[end] in _URI_TERMINATORS):
+            return True
+        start = index + 1
+
+
+def _matches_command(needle: str, haystack: str) -> bool:
+    if " " not in needle.strip():
+        return needle.lower() in _tokens(haystack)
+    phrase = r"\s+".join(re.escape(part) for part in needle.lower().split())
+    pattern = r"(?<![A-Za-z0-9_])" + phrase + r"(?![A-Za-z0-9_])"
+    return re.search(pattern, haystack.lower()) is not None
+
+
 def _matches(kind: str, needle: str, haystack: str) -> bool:
     if not needle:
         return False
@@ -121,7 +152,12 @@ def _matches(kind: str, needle: str, haystack: str) -> bool:
         return re.search(pattern, lowered) is not None
     if kind == "intent_action":
         return lowered == target
-    if kind in ("uri_scheme", "host_or_path", "content_uri", "mime_type"):
+    if kind == "content_uri":
+        # Anchored so a specific provider path cannot match a lookalike prefix.
+        return _matches_anchored_uri(target, lowered)
+    if kind == "command":
+        return _matches_command(needle, haystack)
+    if kind in ("uri_scheme", "host_or_path", "mime_type"):
         # Values of these types are punctuation-heavy fragments and are matched
         # inside larger strings on purpose (``sms:`` in ``sms:12345``).
         return target in lowered
@@ -300,7 +336,43 @@ def evaluate_indicators(
             for line in text.splitlines():
                 if len(line) >= 4:
                     consider(line.strip(), location, "app", "resource")
+    _cluster_command_dispatch(result, registries)
     log.debug(
         "indicator hits: %d over %d unique strings", len(result.hits), result.unique_strings
     )
     return result
+
+
+def _cluster_command_dispatch(
+    result: IndicatorResult, registries: Registries
+) -> None:
+    """C2 protocol heuristic: 3+ command tokens dispatched from one method.
+
+    A remote-control loop usually switches on short command strings (``ping``,
+    ``shell``, ``upload`` ...).  Seeing three or more distinct tokens in one
+    class method is supporting evidence for F28_T03; a single token is not.
+    """
+    if "IND_C2_DISPATCH" not in registries.indicator_sets:
+        return
+    by_method: dict[tuple[str, str], list[IndicatorHit]] = {}
+    for hit in result.by_set.get("IND_C2_TOKENS", []):
+        if hit.origin != "app" or not hit.location.method:
+            continue
+        key = (hit.location.class_name, hit.location.method)
+        by_method.setdefault(key, []).append(hit)
+    for (_class, _method), hits in sorted(by_method.items()):
+        values = sorted({hit.value for hit in hits})
+        if len(values) < 3:
+            continue
+        synthetic = IndicatorHit(
+            set_id="IND_C2_DISPATCH",
+            value=f"dispatch method handles {len(values)} command tokens",
+            type="method_cluster",
+            strength="strong",
+            location=hits[0].location,
+            origin="app",
+            origin_reason="command_dispatch_cluster",
+            kind="indicator_set",
+        )
+        result.hits.append(synthetic)
+        result.by_set.setdefault("IND_C2_DISPATCH", []).append(synthetic)

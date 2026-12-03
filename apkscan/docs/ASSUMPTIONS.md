@@ -566,3 +566,85 @@ question was asked; each item below is implemented as described.
     `DALVIK_OPCODES_FORMAT`, which previously aborted kind resolution for
     `const/4` and lost the integer constant needed by the toggle state; the
     literal fallback then runs as intended.
+
+61. **Origin: app means trusted, not "not a library" (round 6, A).** A class is
+    `app` only under the manifest package, under the package of a
+    manifest-declared component (including the Application and launcher class),
+    or in a package whose root is longer than two characters. R8/ProGuard roots
+    of one or two characters (`La/a/`, `Lq/a;`, `Lt7/`, `Lk6/`) are `unknown`
+    unless a manifest component lives there. `library_fingerprints.json` gained
+    `structural_ancestors`: a class whose hierarchy contains a library class
+    (for example `Landroidx/appcompat/app/AppCompatActivity;`) is `library`
+    even when its own name is obfuscated. The check runs after the trusted-prefix
+    check, so an app activity in the manifest package is never reclassified.
+    Phase 4 maps every non-app origin to the generic tier, and each technique
+    exposes `library_evidence` (api, origin, reason, class, method, line) so the
+    report can show it separately.
+
+62. **Seed-level demotions (B).** `registries/seeds/feature_registry.tsv` moved
+    these ids to the generic tier: F01_T01 (all view/window capture),
+    F19_T03 (MediaProjection, Bitmap, Canvas, decor view), F29_T01
+    `getRunningAppProcesses`, F40_T02 `Build.MODEL`, F54_T01 `WifiManager`,
+    F10_T04 SharedPreferences/Cursor/SQLite, F15_T04 `Uri.parse`/`URL`,
+    F08_T01/T02/T03 File, FileInputStream/OutputStream and BufferedReader,
+    F05_T01/F06_T01/F07_T01/F09_T01 `ContentResolver.query/openInputStream/delete`,
+    F50_T02 `SmsManager`, and the MediaRecorder output methods in F31_T01/F32_T01.
+    The audio source call (`setAudioSource`) stays contextual and is
+    argument-gated. `JobScheduler.schedule` moved the other way, from contextual
+    to supporting for F37_T03, because it is a direct scheduling capability.
+    Rule tiers were adjusted only where the demotion emptied a clause. The API
+    registry (`registries/api_registry_v2_4_smali.json` and its seed) is
+    unchanged.
+
+63. **Indicators: exact provider URIs, shell commands and C2 dispatch (C/F).**
+    Six sets were added to `feature_registry_meta.json`:
+    `IND_SMS_URI`, `IND_CALL_LOG_URI`, `IND_BROWSER_HISTORY_URI`,
+    `IND_SHELL_COMMANDS`, `IND_C2_TOKENS` and the synthetic `IND_C2_DISPATCH`;
+    `IND_CONTACTS_URI` gained `content://contacts`. `content_uri` matching is
+    anchored (start boundary plus end, `/`, `?`, `#` or `;`) and the new
+    `command` type matches whole tokens/phrases. F05_T01, F06_T01 and F07_T01
+    now require their provider URI set plus the permission; when the permission
+    is absent but app-origin API and indicator evidence exist, the technique is
+    `detected` with `permission_missing: true`. `IND_C2_DISPATCH` is synthesised
+    when three or more distinct `IND_C2_TOKENS` values occur in one class method,
+    and is optional corroboration for F28_T03. F15_T01 also accepts the Chrome
+    bookmark/history provider URIs; F35_T03 lists shell command strings weakly.
+    The registry count check moved from 22 to 28 sets.
+
+64. **`setComponentEnabledSetting` and audio are argument-gated (D).** F36_T01,
+    F39_T01, F31_T01 and F32_T01 carry `arg_gate_status: context_required` and
+    `arg_constraints` for state 2, `DONT_KILL_APP` 1 and the target
+    ComponentName, or for the audio source constant. An unresolved argument
+    caps at `context_required`; a violated one is `not_detected`. A string where
+    an integer constant is required now counts as unresolved rather than
+    violated (`p7_args/args.py`).
+
+65. **Manifest and capability gates (E).** Accessibility techniques are
+    `not_detected` unless a declared service with `BIND_ACCESSIBILITY_SERVICE`
+    is app-origin and extends `AccessibilityService`; the CLI annotates the
+    parsed services after disassembly. Any technique with required component
+    evidence (notification listener, device admin, custom IME) is
+    `not_detected` when no component declares that permission. F25_T02 requires
+    `SYSTEM_ALERT_WINDOW` and app-origin overlay window calls; F26_* require
+    `typeViewTextChanged`/`typeAllMask` or a custom IME; F29_T01 requires an
+    overlay or WebView form plus a known target-package list.
+
+66. **Packed payloads (G).** `Engine` takes `payload_unresolved` from
+    `bool(encrypted_payloads) and verdict != "complete"`. In that mode every
+    technique outside F35/F36/F37 becomes `not_evaluated` with
+    `cap_reason: payload_unresolved`, replacing partial evidence from loader or
+    library classes. This supersedes the older loader-cap expectation on the
+    packed fixture; the loader cap itself still applies to complete samples.
+
+67. **Report and tests (H/I).** Every technique evidence item now carries
+    `origin`, `api_id`, `class_name`, `method` and `line`; techniques expose
+    `cap_reason`, `permission_missing` and `library_evidence`. `report.json` and
+    the HTML gained a "Why not detected" table with the unsatisfied required
+    clauses and the cap for each partial/context-required technique.
+    `tests/fixtures/build_round6.py` models the file-manager, cleaner and
+    SMS/contact/call-log shapes; `tests/test_review_round6.py` covers them, the
+    demoted-API matrix, library evidence, anchored URI/command matching and the
+    packed `not_evaluated` rule. The obsolete expectations in
+    `test_matching.py`, `test_obfuscated_origin.py`, `test_packed_sample.py` and
+    `test_review_round5.py` were rewritten to the new policy rather than
+    loosening assertions. The suite is 159 passed.

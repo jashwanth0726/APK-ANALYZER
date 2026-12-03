@@ -1,7 +1,8 @@
 {
-  "catalog_version": "library_fingerprints_1_0",
+  "catalog_version": "library_fingerprints_2_0",
   "description": "Sub-package paths of well-known libraries, used to recognise a library whose top-level package was renamed by a packer. Paths use '/' separators and are matched against the second- and third-level package segments below a class root.",
   "match_note": "A root with at least RENAMED_LIB_MIN_CLASSES classes is reclassified as library when at least RENAMED_LIB_MATCH_RATIO of its classes fall under a family's paths. Roots that hold the manifest package or a declared class are never reclassified.",
+  "structural_note": "structural_ancestors are framework/library classes whose subclasses are library code even when the subclass sits in a short obfuscated root (for example La/b; extends Landroidx/appcompat/app/AppCompatActivity;). They are matched against the class hierarchy, never against class names, and an app class under the manifest package or a declared component package is never reclassified.",
   "families": {
     "androidx": [
       "appcompat",
@@ -26,7 +27,22 @@
       "viewpager2",
       "transition",
       "vectordrawable",
-      "annotation"
+      "annotation",
+      "compose",
+      "paging",
+      "camera",
+      "biometric",
+      "security",
+      "swiperefreshlayout",
+      "coordinatorlayout",
+      "drawerlayout",
+      "preference",
+      "legacy",
+      "arch",
+      "concurrent",
+      "loader",
+      "print",
+      "share"
     ],
     "kotlin": [
       "kotlin",
@@ -34,6 +50,9 @@
     ],
     "okhttp3": [
       "okhttp3"
+    ],
+    "okhttp": [
+      "okhttp"
     ],
     "okio": [
       "okio"
@@ -50,6 +69,128 @@
       "com/bumptech/glide",
       "bumptech/glide",
       "glide"
+    ],
+    "google": [
+      "com/google/android/material",
+      "com/google/android/gms",
+      "com/google/firebase",
+      "com/google/common",
+      "com/google/android/play",
+      "com/google/android/exoplayer2",
+      "com/google/android/recaptcha",
+      "com/google/android/ump",
+      "com/google/android/datatransport",
+      "com/google/android/libraries"
+    ],
+    "grpc": [
+      "io/grpc"
+    ],
+    "lottie": [
+      "com/airbnb/lottie"
+    ],
+    "keeplive": [
+      "com/fanjun/keeplive"
+    ],
+    "squareup": [
+      "com/squareup"
+    ],
+    "facebook": [
+      "com/facebook"
+    ],
+    "unity": [
+      "com/unity3d"
+    ],
+    "applovin": [
+      "com/applovin"
+    ],
+    "ironsource": [
+      "com/ironsource"
+    ],
+    "vungle": [
+      "com/vungle"
+    ],
+    "mbridge": [
+      "com/mbridge"
+    ],
+    "chartboost": [
+      "com/chartboost"
+    ],
+    "adjust": [
+      "com/adjust/sdk"
+    ],
+    "appsflyer": [
+      "com/appsflyer"
+    ],
+    "onesignal": [
+      "com/onesignal"
+    ],
+    "sentry": [
+      "io/sentry"
+    ]
+  },
+  "structural_ancestors": {
+    "androidx": [
+      "Landroidx/appcompat/app/AppCompatActivity;",
+      "Landroidx/appcompat/app/AppCompatDialog;",
+      "Landroidx/appcompat/app/AppCompatDelegate;",
+      "Landroidx/fragment/app/Fragment;",
+      "Landroidx/fragment/app/FragmentActivity;",
+      "Landroidx/fragment/app/DialogFragment;",
+      "Landroidx/recyclerview/widget/RecyclerView$ViewHolder;",
+      "Landroidx/recyclerview/widget/RecyclerView$Adapter;",
+      "Landroidx/recyclerview/widget/RecyclerView$LayoutManager;",
+      "Landroidx/lifecycle/ViewModel;",
+      "Landroidx/lifecycle/LiveData;",
+      "Landroidx/lifecycle/Observer;",
+      "Landroidx/work/ListenableWorker;",
+      "Landroidx/work/Worker;",
+      "Landroidx/room/RoomDatabase;",
+      "Landroidx/core/content/FileProvider;",
+      "Landroidx/core/app/JobIntentService;",
+      "Landroidx/activity/ComponentActivity;",
+      "Landroidx/emoji2/text/EmojiCompat$Config;"
+    ],
+    "google": [
+      "Lcom/google/android/material/bottomsheet/BottomSheetDialogFragment;",
+      "Lcom/google/android/gms/common/api/GoogleApiActivity;",
+      "Lcom/google/android/gms/tasks/Task;",
+      "Lcom/google/android/gms/ads/AdView;",
+      "Lcom/google/firebase/messaging/FirebaseMessagingService;",
+      "Lcom/google/firebase/FirebaseApp;",
+      "Lcom/google/firebase/provider/FirebaseInitProvider;",
+      "Lcom/google/android/gms/measurement/AppMeasurementService;",
+      "Lcom/google/android/gms/measurement/AppMeasurementReceiver;",
+      "Lcom/google/android/gms/ads/identifier/AdvertisingIdClient;"
+    ],
+    "grpc": [
+      "Lio/grpc/ManagedChannel;",
+      "Lio/grpc/ServerCall;",
+      "Lio/grpc/stub/AbstractStub;"
+    ],
+    "lottie": [
+      "Lcom/airbnb/lottie/LottieAnimationView;",
+      "Lcom/airbnb/lottie/LottieDrawable;"
+    ],
+    "keeplive": [
+      "Lcom/fanjun/keeplive/Keeplive;"
+    ],
+    "okhttp3": [
+      "Lokhttp3/OkHttpClient;",
+      "Lokhttp3/Interceptor;",
+      "Lokhttp3/Call$Factory;",
+      "Lokhttp3/RequestBody;",
+      "Lokhttp3/ResponseBody;"
+    ],
+    "okio": [
+      "Lokio/ByteString;",
+      "Lokio/Buffer;",
+      "Lokio/Sink;",
+      "Lokio/Source;"
+    ],
+    "retrofit2": [
+      "Lretrofit2/Retrofit;",
+      "Lretrofit2/Converter$Factory;",
+      "Lretrofit2/CallAdapter$Factory;"
     ]
   }
 }

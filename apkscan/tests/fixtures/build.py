@@ -187,6 +187,24 @@ def obfuscated_dex() -> bytes:
             ("return-void",),
         ],
     )
+    # The manifest declares com.rockliffe.Main as its launcher, so this class is
+    # app code even though it is not under the manifest package.
+    activity = builder.add_class("Lcom/rockliffe/Main;", "Landroid/app/Activity;")
+    activity.add_method(
+        "<init>",
+        "()V",
+        ACC_PUBLIC | ACC_CONSTRUCTOR,
+        [("invoke-direct", [0], "Ljava/lang/Object;-><init>()V"), ("return-void",)],
+    )
+    activity.add_method(
+        "onCreate",
+        "(Landroid/os/Bundle;)V",
+        ACC_PUBLIC,
+        [
+            ("invoke-virtual/range", [0, 1, 1, 1, 1, 1], "Landroid/telephony/SmsManager;->sendTextMessage(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Landroid/app/PendingIntent;Landroid/app/PendingIntent;)V"),
+            ("return-void",),
+        ],
+    )
     return builder.build()
 
 

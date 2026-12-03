@@ -345,7 +345,7 @@ def validate(registries: Registries, feature_index: FeatureIndex) -> list[Regist
         )
 
     # Counts are part of the registry contract; a mismatch is worth reporting.
-    expected = {"apis": 464, "features": 55, "techniques": 162, "indicator_sets": 22, "primitives": 5}
+    expected = {"apis": 464, "features": 55, "techniques": 162, "indicator_sets": 28, "primitives": 5}
     actual = {
         "apis": len(registries.api_entries),
         "features": len(registries.features),

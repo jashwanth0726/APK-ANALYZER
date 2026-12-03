@@ -1,7 +1,8 @@
 """Phase 4: API -> technique tier mapping with distinct-API counting.
 
-Library-origin hits are downgraded to the ``generic`` tier: a UI helper in
-``Landroidx/`` must not produce feature-specific evidence.
+Hits from library, unknown (short obfuscated root) and native origins are
+downgraded to the ``generic`` tier: a UI helper in ``Landroidx/`` or an
+unattributed R8 class must not produce feature-specific evidence.
 """
 from __future__ import annotations
 
@@ -103,7 +104,9 @@ def map_hits(
         mapped += 1
         for feature_id, technique_id, tier in techniques:
             bucket = mapping.setdefault(technique_id, TechniqueHits(feature_id=feature_id))
-            effective = "generic" if hit.origin == "library" else tier
+            # A3: only app-origin hits may support a technique above the
+            # generic tier, so unknown-origin evidence is never capability.
+            effective = "generic" if hit.origin != "app" else tier
             hits = bucket.tiers.setdefault(effective, [])
             if len(hits) < max(hit_cap, 1):
                 hits.append(hit)

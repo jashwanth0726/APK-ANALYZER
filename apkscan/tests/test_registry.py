@@ -11,7 +11,7 @@ def test_registry_counts(registries):
     assert len(registries.api_entries) == 464
     assert len(registries.features) == 55
     assert len(registries.techniques) == 162
-    assert len(registries.indicator_sets) == 22
+    assert len(registries.indicator_sets) == 28
     assert len(registries.primitives) == 5
 
 

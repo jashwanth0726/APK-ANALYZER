@@ -103,14 +103,21 @@ def _well_formed(descriptor: str) -> bool:
 class OriginClassifier:
     """Classify the *calling* class: app, library (exact prefix) or unknown.
 
-    Obfuscation and repackaging mean an app's own code is rarely under the
-    manifest package, so "not a known library and not framework code" is the
-    app case.  The deny-list is applied as an exact prefix, never a substring,
-    so ``Lcom/google/android/gmsevil/`` stays app code.
+    A class counts as **app** only when it sits under the manifest package, the
+    package of a manifest-declared component (including the Application and
+    launcher class), or a non-obfuscated package.  R8/ProGuard output in short
+    roots (``La/a/``, ``Lt7/``, ``Lk6/``, ``Lq/a;``) is **unknown**, never app:
+    without a structural fingerprint there is no way to tell app code from a
+    re-rooted library, and assuming app was the largest source of false
+    positives on real samples.
 
-    ``origin_confidence`` is ``high`` when the class sits under the manifest
-    package or under the package of a declared component (activities,
-    services, receivers, providers, application class); otherwise ``low``.
+    Known library prefixes and the structural fingerprints in
+    ``library_fingerprints.json`` (a superclass/interface such as
+    ``Landroidx/appcompat/app/AppCompatActivity;``) are **library** even when
+    the class name is obfuscated.  The deny-list is an exact prefix, never a
+    substring, so ``Lcom/google/android/gmsevil/`` stays app code.
+
+    ``origin_confidence`` is ``high`` only for the trusted packages above.
     """
 
     def __init__(
@@ -119,6 +126,8 @@ class OriginClassifier:
         package: str | None,
         component_prefixes: Iterable[str] | None = None,
         renamed_prefixes: dict[str, str] | None = None,
+        structural_ancestors: dict[str, str] | None = None,
+        hierarchy: Hierarchy | None = None,
     ) -> None:
         self.prefixes = tuple(registries.library_prefixes)
         self.package_prefix = _package_prefix(package)
@@ -128,6 +137,10 @@ class OriginClassifier:
         #: Descriptor prefix -> reason, for roots reclassified by
         #: ``renamed_libs.detect_renamed_libraries``.
         self.renamed_prefixes = dict(renamed_prefixes or {})
+        #: Library ancestor descriptor -> family, from
+        #: ``library_fingerprints.json``'s ``structural_ancestors`` section.
+        self.structural_ancestors = dict(structural_ancestors or {})
+        self.hierarchy = hierarchy
 
     def renamed_reason(self, descriptor: str) -> str | None:
         best: str | None = None
@@ -138,6 +151,32 @@ class OriginClassifier:
                 best_length = len(prefix)
         return best
 
+    def structural_family(self, descriptor: str) -> str | None:
+        """The library family this class inherits from, if any.
+
+        Matched on the class hierarchy, not the class name, so an obfuscated
+        ``La/b;`` that extends ``AppCompatActivity`` is still library code.
+        """
+        if not self.structural_ancestors or self.hierarchy is None:
+            return None
+        for ancestor in self.hierarchy.ancestors(descriptor)[1:]:
+            family = self.structural_ancestors.get(ancestor)
+            if family:
+                return family
+        return None
+
+    def origin_reason(self, descriptor: str) -> str:
+        """Why a non-simple origin was assigned (report and debugging)."""
+        renamed = self.renamed_reason(descriptor)
+        if renamed:
+            return renamed
+        family = self.structural_family(descriptor)
+        if family:
+            return f"structural_library:{family}"
+        if not self.is_trusted(descriptor) and self._obfuscated_root(descriptor):
+            return "obfuscated_root"
+        return ""
+
     def is_library(self, descriptor: str) -> bool:
         if any(descriptor.startswith(prefix) for prefix in self.prefixes):
             return True
@@ -146,6 +185,24 @@ class OriginClassifier:
     def is_framework(self, descriptor: str) -> bool:
         return descriptor.startswith(FRAMEWORK_NAMESPACES)
 
+    def is_trusted(self, descriptor: str) -> bool:
+        """Under the manifest package or a declared component package."""
+        if self.package_prefix and descriptor.startswith(self.package_prefix):
+            return True
+        return any(descriptor.startswith(prefix) for prefix in self.component_prefixes)
+
+    @staticmethod
+    def _obfuscated_root(descriptor: str) -> bool:
+        """True for a one- or two-character root such as ``La/`` or ``Lk6/``.
+
+        R8/ProGuard emits its own classes into these roots, but also re-roots
+        bundled libraries there, so nothing in them is app evidence unless a
+        manifest component or a structural fingerprint says otherwise.
+        """
+        inner = descriptor[1:-1] if descriptor.endswith(";") else descriptor[1:]
+        root = inner.split("/", 1)[0]
+        return len(root) <= 2
+
     def classify(self, descriptor: str) -> str:
         if not _well_formed(descriptor):
             return "unknown"
@@ -153,12 +210,18 @@ class OriginClassifier:
             return "library"
         if self.is_framework(descriptor):
             return "unknown"
+        if self.is_trusted(descriptor):
+            return "app"
+        if self.structural_family(descriptor):
+            return "library"
+        if self._obfuscated_root(descriptor):
+            return "unknown"
         return "app"
 
     def confidence(self, descriptor: str) -> str:
-        # A renamed library is never the app's own code, however many classes
-        # it has: its origin is inferred from its package layout, so low.
-        if self.renamed_reason(descriptor):
+        # A renamed or structurally identified library is never the app's own
+        # code: its origin is inferred, so low.
+        if self.renamed_reason(descriptor) or self.structural_family(descriptor):
             return "low"
         if self.package_prefix and descriptor.startswith(self.package_prefix):
             return "high"
@@ -356,7 +419,7 @@ class Matcher:
             location=location,
             origin=origin,  # type: ignore[arg-type]
             origin_confidence=confidence,  # type: ignore[arg-type]
-            origin_reason=self.origins.renamed_reason(caller) or "",
+            origin_reason=self.origins.origin_reason(caller),
             calling_class=safe_text(caller),
             matched_via=via,
             match_type=match_type,

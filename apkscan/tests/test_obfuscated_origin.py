@@ -1,8 +1,10 @@
-"""Regression: obfuscated app code must count as app-origin evidence.
+"""Regression: short obfuscated roots are never app evidence.
 
-Before the origin fix every class outside the manifest package was
-``unknown``, so OEM/repackaged apps produced zero app-origin hits and every
-``apis.*`` clause failed with "0 app-origin distinct API id(s)".
+Round 6 (A1) made origin stricter: a class is app only under the manifest
+package or a manifest-declared component package.  R8/ProGuard output in
+one/two-character roots (``Lq/a;``, ``Lbc/a;``) is unknown, so it can never
+produce ``detected`` on its own; the sample's declared launcher in
+``com.rockliffe`` is still app code with low confidence.
 """
 from __future__ import annotations
 
@@ -17,7 +19,9 @@ def analyze(tmp_path, apk, *extra):
     return sample_dir(tmp_path)
 
 
-def test_obfuscated_origin_reaches_detected(tmp_path, tmp_apks):
+def test_short_obfuscated_roots_are_unknown_and_declared_component_is_app(
+    tmp_path, tmp_apks
+):
     sample = analyze(tmp_path, tmp_apks["obfuscated"])
     evaluation = json.loads((sample / "evaluation.json").read_text(encoding="utf-8"))
     techniques = {item["technique_id"]: item for item in evaluation["techniques"]}
@@ -26,7 +30,6 @@ def test_obfuscated_origin_reaches_detected(tmp_path, tmp_apks):
     api_reason = next(
         reason for reason in result["reasons"] if reason.startswith("[PASS] apis.primary")
     )
-    # Would have read "0 app-origin distinct API id(s)" before the fix.
     assert "1 app-origin distinct API id(s)" in api_reason
     assert result["status"] == "detected"
 
@@ -35,20 +38,17 @@ def test_obfuscated_origin_reaches_detected(tmp_path, tmp_apks):
         for line in (sample / "api_matches.jsonl").read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
+    send_hits = {hit["calling_class"]: hit for hit in hits if hit["api_id"] == "API000089"}
+    assert send_hits["Lcom/rockliffe/Main;"]["origin"] == "app"
+    assert send_hits["Lq/a;"]["origin"] == "unknown"
+    assert send_hits["Lq/a;"]["origin_reason"] == "obfuscated_root"
+    # No registry API call is made from the other short-root class.
+    assert "Lbc/a;" not in send_hits
+
     app_hits = [hit for hit in hits if hit["origin"] == "app"]
     assert app_hits
-    assert all(hit["calling_class"].startswith("Lq/") or hit["calling_class"].startswith("Lbc/")
-               for hit in app_hits)
-    assert all(hit["origin_confidence"] == "low" for hit in app_hits)
+    assert all(hit["calling_class"].startswith("Lcom/rockliffe/") for hit in app_hits)
 
     report = json.loads((sample / "report.json").read_text(encoding="utf-8"))
-    assert report["stats"]["unknown_origin_hits"] == 0
+    assert report["stats"]["unknown_origin_hits"] > 0
     assert report["stats"]["app_origin_hits"] > 0
-    assert report["stats"]["low_confidence_app_hits"] == report["stats"]["app_origin_hits"]
-    limitation = next(
-        item
-        for item in report["limitations"]
-        if item["kind"] == "low_confidence_app_share"
-    )
-    assert limitation["value"] == 1.0
-    assert "origin_confidence=low" in limitation["message"]
