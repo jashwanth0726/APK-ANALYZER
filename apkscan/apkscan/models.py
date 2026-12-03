@@ -117,6 +117,9 @@ class TechniqueResult(BaseModel):
     suppressed_by: list[str] = Field(default_factory=list)
     #: What actually satisfied the rule (see ``Engine._evidence_basis``).
     evidence_basis: str = ""
+    #: ``app``, ``library_only`` or ``mixed``.  Library-only techniques are
+    #: grouped separately in the HTML report and never change a status.
+    evidence_origin_summary: str = ""
     confirming_apis: list[str] = Field(default_factory=list)
     corroborating_apis: list[str] = Field(default_factory=list)
     clause_results: list[ClauseResult] = Field(default_factory=list)
@@ -133,6 +136,8 @@ class FeatureResult(BaseModel):
     composite: bool = False
     #: ``evidence_basis`` of the strongest technique of this feature.
     evidence_basis: str = ""
+    #: ``evidence_origin_summary`` of the strongest technique.
+    evidence_origin_summary: str = ""
     reasons: list[str] = Field(default_factory=list)
     techniques: list[TechniqueResult] = Field(default_factory=list)
 
@@ -222,6 +227,12 @@ class Report(BaseModel):
     native_libraries: list[dict[str, Any]] = Field(default_factory=list)
     packer_findings: list[dict[str, Any]] = Field(default_factory=list)
     payload_inventory: list[dict[str, Any]] = Field(default_factory=list)
+    #: Report-only behaviour locator (FIX 6): dropper/decrypt/installer chains.
+    behavior_findings: dict[str, Any] = Field(default_factory=dict)
+    dropper_verdict: str = "none"
+    #: Child-sample links written by opt-in static decryption (FIX 7).
+    parent_sha256: str = ""
+    children: list[dict[str, Any]] = Field(default_factory=list)
     status_legend: dict[str, str] = Field(default_factory=dict)
     status_legend_note: str = ""
     stats: AnalysisStats = Field(default_factory=AnalysisStats)

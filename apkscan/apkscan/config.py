@@ -136,6 +136,9 @@ class Config:
     entropy_threshold: float = 7.2
     max_hits_in_json: int = 200_000
     index_mode: str = "hits-only"
+    #: FIX 7, opt-in and experimental: apply a literal key found by the dropper
+    #: locator to its candidate asset and analyze validated output as a child.
+    try_static_decrypt: bool = False
     nested_max_depth: int = 3
     nested_max_unpacked_bytes: int = 64 * 1024 * 1024
     nested_max_entries: int = 5_000

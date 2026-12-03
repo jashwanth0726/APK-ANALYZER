@@ -19,6 +19,7 @@ from ..models import ApiHit, Location
 from ..p1_extract.extract import DexInput
 from ..p3_apimatch.matcher import Hierarchy, Matcher, OriginClassifier
 from ..p3_apimatch.renamed_libs import RenamedLibrary, detect_renamed_libraries
+from .trace import BehaviorTracer
 from ..registry.api_index import ApiIndex
 from ..registry.loader import Registries
 from ..textutil import safe_text
@@ -79,6 +80,11 @@ class DisasmResult:
     all_hits: list[ApiHit] = field(default_factory=list)
     class_names: set[str] = field(default_factory=set)
     renamed_libraries: list[RenamedLibrary] = field(default_factory=list)
+    #: Descriptor prefix -> reason, shared with phase 6 so indicator strings in
+    #: renamed-library classes get the same origin as API hits (FIX 1).
+    renamed_prefixes: dict[str, str] = field(default_factory=dict)
+    #: Ordered dropper-relevant instruction trace (FIX 6, report only).
+    behavior_tracer: BehaviorTracer = field(default_factory=BehaviorTracer)
 
 
 class Disassembly:
@@ -95,6 +101,7 @@ class Disassembly:
         self.config = config
         self.disasm_dir = outdir / "disasm"
         self.disasm_dir.mkdir(parents=True, exist_ok=True)
+        self._tracer: BehaviorTracer | None = None
 
     def run(
         self,
@@ -110,6 +117,7 @@ class Disassembly:
             strings_path=self.outdir / "strings.jsonl",
             hierarchy=Hierarchy(),
         )
+        self._tracer = result.behavior_tracer
         parsed: list[tuple[DexInput, DexFile]] = []
         for dex_input in dex_files:
             try:
@@ -152,6 +160,7 @@ class Disassembly:
             for finding in result.renamed_libraries
             if finding.prefix
         }
+        result.renamed_prefixes = dict(renamed_prefixes)
 
         matcher = Matcher(
             self.registries,
@@ -376,6 +385,8 @@ class Disassembly:
                     source=source,
                 )
                 hits = matcher.match_instruction(insn, owner, location)
+                if self._tracer is not None:
+                    self._tracer.observe(insn, location, owner, name)
                 string_hit = False
                 if insn.kind == "string" and isinstance(insn.literal, str):
                     value = safe_text(insn.literal)

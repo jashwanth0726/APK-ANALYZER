@@ -88,6 +88,7 @@
     <div class="card"><div class="k">API hits</div><div class="v">{{ report.stats.api_hits }}</div></div>
     <div class="card"><div class="k">Features detected</div><div class="v">{{ features | selectattr("status", "equalto", "detected") | list | length }}</div></div>
     <div class="card"><div class="k">Scope</div><div class="v" style="font-size:13px">{{ report.scope }}</div></div>
+    <div class="card"><div class="k">Library-only features</div><div class="v">{{ library_only|length }}</div></div>
   </div>
 </header>
 <div class="wrap">
@@ -162,6 +163,87 @@
     <td>{{ item.entropy }}</td>
     <td><span class="badge {{ 'detected' if item.outcome == 'unpacked_valid_dex' else '' }}">{{ item.outcome }}</span></td>
   </tr>
+  {% endfor %}
+</table>
+{% endif %}
+
+{% set behaviours = report.behavior_findings or {} %}
+{% if behaviours.get("payload_decryption") or behaviours.get("installer_session") or behaviours.get("component_toggle") %}
+<h2>Behaviour findings (dropper locator)</h2>
+<p class="section-note">Report-only chains found in the visible code: they never change a technique status. Keys are never printed &mdash; only their provenance and length.</p>
+{% if report.dropper_verdict == "likely_dropper" %}
+<div class="banner incomplete">
+  <h3>Dropper verdict: likely dropper</h3>
+  <p>A payload-decryption or installer-session chain was found together with an encrypted payload or an incomplete analysis: the visible app is probably a stager for code this report does not contain.</p>
+</div>
+{% endif %}
+{% if behaviours.get("payload_decryption") %}
+<div class="subhead">Payload decryption chains</div>
+<table>
+  <tr><th>Class &rarr; method</th><th>Algorithm</th><th>Key source</th><th>Key length</th><th>Asset</th><th>Location</th></tr>
+  {% for item in behaviours.get("payload_decryption") %}
+  <tr>
+    <td class="mono">{{ item.class }}<br><span class="muted">{{ item.method }}</span></td>
+    <td class="mono">{{ item.algorithm or "unknown" }}</td>
+    <td>{{ item.key_source }}</td>
+    <td>{{ item.key_length }}</td>
+    <td class="mono muted">{{ item.asset or "unresolved" }}</td>
+    <td><a href="viewer/{{ item.smali_file }}.html#L{{ item.line }}">{{ item.smali_file }}:{{ item.line }}</a></td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% if behaviours.get("installer_session") %}
+<div class="subhead">Installer session chains</div>
+<table>
+  <tr><th>Class &rarr; method</th><th>Steps</th><th>REQUEST_INSTALL_PACKAGES</th><th>Location</th></tr>
+  {% for item in behaviours.get("installer_session") %}
+  <tr>
+    <td class="mono">{{ item.class }}<br><span class="muted">{{ item.method }}</span></td>
+    <td class="mono muted">{{ item.steps|join(" &rarr; ") }}</td>
+    <td>{{ "declared" if item.permission_declared else "not declared" }}</td>
+    <td><a href="viewer/{{ item.smali_file }}.html#L{{ item.line }}">{{ item.smali_file }}:{{ item.line }}</a></td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% if behaviours.get("component_toggle") %}
+<div class="subhead">Self-component changes</div>
+<table>
+  <tr><th>Class &rarr; method</th><th>State</th><th>Target</th><th>Launcher activity</th><th>Location</th></tr>
+  {% for item in behaviours.get("component_toggle") %}
+  <tr>
+    <td class="mono">{{ item.class }}<br><span class="muted">{{ item.method }}</span></td>
+    <td>{{ item.state_name }}{% if item.state is not none %} ({{ item.state }}){% endif %}</td>
+    <td class="mono muted">{{ item.target or "unresolved" }}</td>
+    <td>{{ "yes" if item.target_launcher else "no" }}</td>
+    <td><a href="viewer/{{ item.smali_file }}.html#L{{ item.line }}">{{ item.smali_file }}:{{ item.line }}</a></td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% endif %}
+{% if behaviours.get("static_decrypt") %}
+<h2>Static decryption (opt-in)</h2>
+<table>
+  <tr><th>Asset</th><th>Algorithm</th><th>Status</th><th>Output</th><th>Reason</th></tr>
+  {% for item in behaviours.get("static_decrypt") %}
+  <tr>
+    <td class="mono">{{ item.asset or "unresolved" }}</td>
+    <td class="mono">{{ item.algorithm or "unknown" }}</td>
+    <td>{{ item.status }}</td>
+    <td class="mono muted">{{ item.output or "&mdash;" }}{% if item.sha256 %} <span class="muted">{{ item.sha256[:12] }}</span>{% endif %}</td>
+    <td class="muted">{{ item.reason }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% if report.children %}
+<h2>Child samples ({{ report.children|length }})</h2>
+<table>
+  <tr><th>SHA-256</th><th>Kind</th><th>Asset</th><th>Report</th></tr>
+  {% for child in report.children %}
+  <tr><td class="mono">{{ child.sha256 }}</td><td>{{ child.kind }}</td><td class="mono muted">{{ child.asset }}</td><td class="mono muted">{{ child.report or "not analyzed" }}</td></tr>
   {% endfor %}
 </table>
 {% endif %}
@@ -297,6 +379,27 @@
   </div>
 </details>
 {% endfor %}
+
+{% if library_only %}
+<h2>Library-only evidence (not attributed to app code) ({{ library_only|length }})</h2>
+<details>
+  <summary><strong>{{ library_only|length }} feature(s)</strong> <span class="muted">strongest evidence comes only from renamed or known library classes</span></summary>
+  <div class="body">
+    <table>
+      <tr><th>Feature</th><th>Status</th><th>Severity</th><th>Evidence basis</th></tr>
+      {% for feature in library_only %}
+      <tr>
+        <td>{{ feature.feature_id }} {{ feature.feature_name }}</td>
+        <td><span class="badge {{ feature.status }}">{{ report.status_legend.get(feature.status, feature.status) }}</span></td>
+        <td>{{ feature.severity }}</td>
+        <td class="mono">{{ feature.evidence_basis or "&mdash;" }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+    <p class="muted">These features stay in report.json. They are grouped here because the underlying strings or API calls come from library code, so they are not attributed to the app.</p>
+  </div>
+</details>
+{% endif %}
 
 <h2>Limitations</h2>
 <ul class="issues">

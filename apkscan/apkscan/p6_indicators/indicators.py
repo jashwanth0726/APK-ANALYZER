@@ -1,10 +1,36 @@
 """Phase 6: string/indicator analysis.
 
-Matching is literal substring matching (case-insensitive) for every declared
-type.  Values such as ``\\d{4,8}`` are registry literals and are matched as the
-literal text, never compiled as a regex.  ``package_name`` additionally
-requires token boundaries so ``com.foo.bar`` does not match
-``com.foo.barley``.
+Matching rules (FIX 2).  Values such as ``\\d{4,8}`` are registry literals and
+are matched as the literal text, never compiled as a regex.  Every comparison
+is case-insensitive.
+
+* ``package_name`` requires token boundaries, so ``com.foo.bar`` does not
+  match ``com.foo.barley``.
+* ``intent_action`` is an exact comparison: the whole string must be the
+  action.
+* ``uri_scheme``, ``host_or_path``, ``content_uri`` and ``mime_type`` keep
+  their substring semantics; their values carry punctuation (``tel:**21*``,
+  ``/v1/messages``, ``application/vnd...``) and are matched inside larger
+  strings on purpose.
+* ``string_contains`` is type-aware:
+    - a value of at most four alphanumeric characters (``otp``, ``pin``,
+      ``cvv``) matches whole tokens only; the haystack is split on
+      non-alphanumeric characters and camelCase boundaries, so ``hotpink``
+      and ``NotProvisionedException`` do not match ``otp`` while ``enter otp``,
+      ``OTP_CODE`` and ``getOtp`` do.
+    - a value that starts with a dot is a file extension and matches only at
+      the end of the string or immediately before a quote, slash,
+      backslash or whitespace; ``.so`` does not match ``.software`` and
+      ``.enc`` does not match ``.ENCODINGS``.
+    - a longer pure alphabetic word (five or more characters) matches
+      case-insensitively but never in the middle of a longer alphabetic word,
+      so ``xposed`` does not match ``exposeDummy`` while
+      ``de.robv.android.xposed`` still matches.
+    - every other value keeps plain case-insensitive substring matching.
+
+Indicator origin is the class that holds the string, classified by the same
+``OriginClassifier`` used for API hits (including renamed-library roots);
+library, native and asset-name origins are always ``weak`` (FIX 1).
 """
 from __future__ import annotations
 
@@ -51,6 +77,38 @@ class IndicatorResult:
         path.write_text(json.dumps(self.to_json(), indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
+_TOKEN_SPLIT = re.compile(r"[^A-Za-z0-9]+")
+_CAMEL_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+#: Characters that terminate a file extension.  A dot value must sit at the end
+#: of the string or immediately before one of these.
+_EXTENSION_TERMINATORS = frozenset("\"'`/\\!? \t\r\n")
+
+
+def _tokens(text: str) -> set[str]:
+    """Split on non-alphanumerics and camelCase boundaries, lowercased."""
+    tokens: set[str] = set()
+    for chunk in _TOKEN_SPLIT.split(text):
+        if not chunk:
+            continue
+        for part in _CAMEL_BOUNDARY.sub(" ", chunk).split():
+            if part:
+                tokens.add(part.lower())
+    return tokens
+
+
+def _matches_extension(target: str, lowered: str) -> bool:
+    """A dot value matches only a real extension boundary (FIX 2.2)."""
+    start = 0
+    while True:
+        index = lowered.find(target, start)
+        if index < 0:
+            return False
+        end = index + len(target)
+        if end == len(lowered) or lowered[end] in _EXTENSION_TERMINATORS:
+            return True
+        start = index + 1
+
+
 def _matches(kind: str, needle: str, haystack: str) -> bool:
     if not needle:
         return False
@@ -63,6 +121,20 @@ def _matches(kind: str, needle: str, haystack: str) -> bool:
         return re.search(pattern, lowered) is not None
     if kind == "intent_action":
         return lowered == target
+    if kind in ("uri_scheme", "host_or_path", "content_uri", "mime_type"):
+        # Values of these types are punctuation-heavy fragments and are matched
+        # inside larger strings on purpose (``sms:`` in ``sms:12345``).
+        return target in lowered
+    # ``string_contains`` (the default) is type-aware.
+    if len(needle) <= 4 and needle.isalnum():
+        return target in _tokens(haystack)
+    if needle.startswith("."):
+        return _matches_extension(target, lowered)
+    if len(needle) >= 5 and needle.isalpha():
+        # A pure word must be a whole token: ``xposed`` matches
+        # ``de.robv.android.xposed`` and ``XposedBridge`` but not
+        # ``exposeDummy`` (FIX 2.3).
+        return target in _tokens(haystack)
     return target in lowered
 
 

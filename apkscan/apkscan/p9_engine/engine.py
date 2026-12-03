@@ -86,26 +86,39 @@ class Engine:
         return self.mapping.techniques.get(technique_id, TechniqueHits())
 
     @staticmethod
-    def _is_non_generic(hit: ApiHit) -> bool:
-        return hit.origin == "app"
+    def _is_non_generic(hit: ApiHit, tier: str) -> bool:
+        """True only for app-origin hits in a non-generic tier (FIX 3).
 
-    def _hits_for_ids(self, technique_id: str, ids: list[str]) -> tuple[list[ApiHit], int, int]:
+        A hit in the technique's ``generic`` tier is generic evidence even
+        when its origin is ``app``, and a library-origin hit is generic for
+        every tier.  Neither may reach ``detected`` on its own.
+        """
+        return hit.origin == "app" and tier != "generic"
+
+    def _hits_for_ids(
+        self, technique_id: str, ids: list[str], tier: str = "primary"
+    ) -> tuple[list[ApiHit], int, int]:
         wanted = set(ids)
         bucket = self._technique_hits(technique_id)
         non_generic: dict[str, ApiHit] = {}
         generic: dict[str, ApiHit] = {}
-        candidates: list[ApiHit] = [
-            hit for hits in bucket.tiers.values() for hit in hits
-        ]
-        for api_id in wanted:
-            candidates.extend(self.mapping.by_api.get(api_id, []))
-        for hit in candidates:
+
+        def consider(hit: ApiHit, hit_tier: str) -> None:
             if hit.api_id not in wanted:
-                continue
-            if self._is_non_generic(hit):
+                return
+            if self._is_non_generic(hit, hit_tier):
                 non_generic.setdefault(hit.api_id, hit)
             else:
                 generic.setdefault(hit.api_id, hit)
+
+        for hit_tier, hits in bucket.tiers.items():
+            for hit in hits:
+                consider(hit, hit_tier)
+        for api_id in wanted:
+            # ``by_api`` is a fallback for ids no tier bucket carries; when a
+            # hit only exists there, the clause's own tier decides.
+            for hit in self.mapping.by_api.get(api_id, []):
+                consider(hit, tier)
         return (
             list(non_generic.values()),
             len(non_generic),
@@ -118,7 +131,7 @@ class Engine:
         non_generic: dict[str, ApiHit] = {}
         generic: dict[str, ApiHit] = {}
         for hit in hits:
-            if self._is_non_generic(hit):
+            if self._is_non_generic(hit, tier):
                 non_generic.setdefault(hit.api_id, hit)
             else:
                 generic.setdefault(hit.api_id, hit)
@@ -133,17 +146,28 @@ class Engine:
         minimum = int(clause.get("min") or 1)
         if src.startswith("apis."):
             ids = self._clause_ids(technique, clause)
-            hits, non_generic, generic = self._hits_for_ids(technique.technique_id, ids)
+            tier = src.split(".", 1)[1]
+            hits, capability, generic = self._hits_for_ids(
+                technique.technique_id, ids, tier
+            )
             if not ids:
                 return ClauseOutcome(clause, src, False, "no API ids in clause")
-            satisfied = non_generic >= minimum
+            # The clause itself passes on app-origin hits in its own tier, as
+            # before.  For ``apis.generic`` that count is generic evidence for
+            # status derivation, never ``non_generic`` (FIX 3).
+            satisfied = capability >= minimum
+            non_generic = 0 if tier == "generic" else capability
+            generic_total = generic + (capability if tier == "generic" else 0)
             return ClauseOutcome(
                 clause,
                 src,
                 satisfied,
-                f"{non_generic} app-origin distinct API id(s) of {len(ids)} candidate(s), min {minimum} (generic {generic})",
+                (
+                    f"{capability} app-origin distinct API id(s) of {len(ids)} "
+                    f"candidate(s), min {minimum} (generic {generic_total})"
+                ),
                 non_generic,
-                generic,
+                generic_total,
                 sorted({hit.api_id for hit in hits}),
             )
         if src == "indicators":
@@ -423,10 +447,15 @@ class Engine:
 
         rule_ok, outcomes = self._evaluate_rule(technique)
         result.reasons.extend(outcome.describe() for outcome in outcomes)
+        # ``apis_corroboration`` clauses and generic-tier hits are generic
+        # evidence only; they can never make a technique ``detected`` (FIX 3).
         non_generic = sum(
             outcome.non_generic
             for outcome in outcomes
-            if outcome.src.startswith(("apis.", "indicators", "indicator_set", "primitive", "manifest."))
+            if outcome.role in ("required", "any_of")
+            and outcome.src.startswith(
+                ("apis.", "indicators", "indicator_set", "primitive", "manifest.")
+            )
         )
         generic = sum(outcome.generic for outcome in outcomes)
         required_ok, missing = self._required_manifest_ok(technique)
@@ -467,30 +496,32 @@ class Engine:
         else:
             status = "not_detected"
 
-        # CHANGE 7: evidence produced only by an unpacker/loader class is not a
-        # capability of the visible app code unless the manifest backs it up.
+        # FIX 4: only *required* manifest evidence may lift the loader cap.
+        # Corroborating permissions (e.g. storage access) never do, and library
+        # hits are not capability evidence at all.
         bucket = self._technique_hits(technique.technique_id)
-        loader_hits = [
+        capability_hits = [
             hit
             for tier, tier_hits in bucket.tiers.items()
             if tier != "generic"
             for hit in tier_hits
             if hit.origin == "app"
         ]
-        manifest_any = any(
-            item.satisfied
+        required_manifest = any(
+            item.strength == "required" and item.satisfied
             for item in self.manifest.evidence.get(technique.technique_id, [])
         )
         if (
             status == "detected"
-            and loader_hits
-            and all(hit.loader_context for hit in loader_hits)
-            and not manifest_any
+            and capability_hits
+            and all(hit.loader_context for hit in capability_hits)
+            and not required_manifest
         ):
             status = "partial_evidence"
             result.loader_context_capped = True
             result.reasons.append(
-                "[CAP] evidence only from loader/unpacker classes"
+                "[CAP] evidence only from loader/unpacker classes "
+                "(corroborating permissions do not lift this cap)"
             )
 
         if technique.max_status:
@@ -547,9 +578,31 @@ class Engine:
         result.evidence_basis = basis
         result.confirming_apis = confirming
         result.corroborating_apis = corroborating
+        result.evidence_origin_summary = self._evidence_origin_summary(technique)
         result.status = status  # type: ignore[assignment]
         result.evidence = self._collect_evidence(technique, outcomes)
         return result
+
+    def _evidence_origin_summary(self, technique: TechniqueDef) -> str:
+        """``app``, ``library_only`` or ``mixed`` for the technique's evidence.
+
+        Renamed-library roots, native strings and asset names all count as
+        non-app evidence; only a technique with no evidence at all is reported
+        as ``app`` by default (FIX 5).
+        """
+        origins: set[str] = set()
+        bucket = self._technique_hits(technique.technique_id)
+        for hits in bucket.tiers.values():
+            for hit in hits:
+                origins.add(hit.origin)
+        for hit in self._indicator_hits(technique.technique_id):
+            origins.add(hit.origin)
+        non_app = origins - {"app"}
+        if not origins or not non_app:
+            return "app"
+        if "app" in origins:
+            return "mixed"
+        return "library_only"
 
     def _collect_evidence(
         self, technique: TechniqueDef, outcomes: list[ClauseOutcome]
@@ -656,6 +709,9 @@ class Engine:
                     status=status,  # type: ignore[arg-type]
                     composite=bool(feature.composite_rule),
                     evidence_basis=strongest.evidence_basis if strongest else "",
+                    evidence_origin_summary=(
+                        strongest.evidence_origin_summary if strongest else "app"
+                    ),
                     reasons=reasons,
                     techniques=results,
                 )

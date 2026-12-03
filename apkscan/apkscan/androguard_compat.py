@@ -60,7 +60,14 @@ def _androguard() -> tuple[Any, Any]:
 
 
 def _kind_name(insn: Any) -> str:
-    kind = getattr(insn, "get_kind", lambda: None)()
+    # A malformed or unusual encoding can make Androguard's own format lookup
+    # raise (``IndexError`` on ``DALVIK_OPCODES_FORMAT``).  Treat it as an
+    # unknown kind so the caller's literal fallback still runs.
+    try:
+        kind = getattr(insn, "get_kind", lambda: None)()
+    except Exception as exc:  # pragma: no cover - depends on the opcode
+        log.debug("instruction kind resolution failed: %s", exc)
+        return ""
     name = getattr(kind, "name", None) or str(kind)
     return name.lower()
 

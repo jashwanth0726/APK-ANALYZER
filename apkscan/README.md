@@ -26,6 +26,13 @@ pip install -e apkscan
 `androguard` is pinned to `4.1.3`; all accessor differences live in
 `apkscan/androguard_compat.py`.
 
+The optional `crypto` extra installs `cryptography`, which is only needed for
+the experimental `--try-static-decrypt` mode:
+
+```bash
+pip install -e "apkscan[crypto]"
+```
+
 The registry JSON files are looked up in this order:
 
 1. `--registry-dir`
@@ -57,6 +64,7 @@ Per-sample output is written to `<outdir>/<sha256>/`.
 | `--full` | Report every technique; the default scope is `matched_technique_only`. |
 | `--index-mode {hits-only,full}` | `hits-only` (default) indexes method headers plus only the instructions that produced an API or string hit; `full` indexes every instruction. |
 | `--extra-dex PATH` | Add an analyst-supplied unpacked DEX (repeatable). It must be a valid DEX (magic and header checksum); its sha256 is reported and it participates in the consistency verdict. |
+| `--try-static-decrypt` | Experimental and off by default: decrypt a literal-key payload located by the dropper locator and analyze the validated result as a child sample. See below. |
 | `--registry-dir` | Directory holding the registry JSON files (`api_registry_*.json`, `feature_registry_*.json`, optional `manifest_signals.json`). |
 | `--verbose` | Debug logging. |
 
@@ -103,6 +111,79 @@ installs anything; `--extra-dex` only adds a DEX the analyst already recovered.
 The HTML report opens with a banner when completeness is not `complete`, then
 shows `declared_unverified` and the manifest-signal overlay before the normal
 feature sections.
+
+### Indicator matching rules
+
+Strings are compared case-insensitively, but the match is boundary-aware so a
+substring inside an unrelated word does not create evidence:
+
+* `package_name` needs token boundaries (`com.foo.bar` ≠ `com.foo.barley`).
+* `intent_action` is an exact match of the whole string.
+* `uri_scheme`, `host_or_path`, `content_uri` and `mime_type` keep substring
+  matching: their values carry punctuation (`tel:**21*`, `/v1/messages`,
+  `application/vnd...`) and are meant to be found inside larger strings.
+* `string_contains` (the default) is type-aware:
+  * values of four or fewer alphanumeric characters (`otp`, `pin`, `cvv`) match
+    whole tokens only, where tokens are split on non-alphanumerics and camelCase
+    boundaries: `enter otp`, `OTP_CODE` and `getOtp` match, while `hotpink` and
+    `NotProvisionedException` do not;
+  * values starting with a dot are file extensions and match only at the end of
+    the string or before a quote, slash, backslash or whitespace: `.so` does
+    not match `.software` and `.enc` does not match `.ENCODINGS`;
+  * a longer pure alphabetic value (`xposed`, `frida`) must be a whole token:
+    `de.robv.android.xposed` matches, `exposeDummy` does not;
+  * every other value keeps plain substring matching.
+
+The registry values themselves are never rewritten. Indicator origin is the
+class that holds the string, classified by the same `OriginClassifier` used for
+API hits, so a string in a renamed-library root is `library` evidence and
+`weak` whatever the registry strength says. Strings read from native files or
+asset names keep their `native`/`asset_name` origin and are weak as well.
+
+### Behaviour findings and the dropper verdict
+
+`report.json` gains `behavior_findings`, a report-only locator that never
+changes a technique status:
+
+* `payload_decryption` — a class that reads an asset/file, initialises a cipher
+  (or XORs bytes) and writes the result. It records the class, method,
+  algorithm, the input asset when it resolves, and `key_source`
+  (`constant_string`, `derived`, `unknown`) with the key *length*. The key
+  value is never written to any report.
+* `installer_session` — `PackageInstaller.createSession` → `openSession` →
+  `openWrite` → `commit` in one class, plus whether
+  `REQUEST_INSTALL_PACKAGES` is declared.
+* `component_toggle` — `setComponentEnabledSetting` with the resolved state and
+  whether the target is the declared launcher activity.
+
+`dropper_verdict` is `likely_dropper` only when an installer session or a
+decryption chain coexists with `analysis_completeness != complete` or an
+`encrypted_payload` finding; otherwise it is `none`. A section of the HTML
+report renders the chains, and a banner names the verdict.
+
+Library-origin techniques are still listed in `report.json`, but features whose
+strongest technique is `context_required` and `library_only` are collapsed into
+"Library-only evidence (not attributed to app code)" in the HTML. Every
+technique carries `evidence_origin_summary` (`app`, `library_only`, `mixed`)
+and the summary counts the grouped features.
+
+### Opt-in static decryption (experimental)
+
+`--try-static-decrypt` is for analysts working in an isolated environment. Only
+when the dropper locator found a decryption chain with `key_source:
+constant_string` and the algorithm is one of `AES/ECB`, `AES/CBC` with a
+constant 16-byte IV, or `XOR` with a constant key does it apply that algorithm
+to the resolved asset using `cryptography`. **No code from the sample is ever
+executed.**
+
+The result is accepted only if it is a valid DEX, ZIP/APK or ELF. A validated
+payload is written to `<sample out>/unpacked/`; DEX and ZIP payloads are then
+analyzed as child samples under `<sample out>/child/<sha256>/` with their own
+report, and the two reports are linked (`parent_sha256` on the child,
+`children` on the parent). Invalid output is recorded as
+`static_decrypt_failed` with a reason. Limits: recursion depth 2 and 64 MB per
+payload, with the same zip-bomb guards as extraction. The key is never printed
+in a report; only its provenance and length are.
 
 ### Manifest-signal overlay format
 
@@ -283,7 +364,7 @@ The suite builds its own network-free fixtures: a minimal DEX writer
 const strings, SMS calls, callbacks and `/range` invokes, then packs them into
 APKs. No malware is downloaded or executed.
 
-Result at the time of writing: **88 passed** (see the table below for what they
+Result at the time of writing: **142 passed** (see the table below for what they
 cover).
 
 | Area | Tests |
@@ -298,7 +379,12 @@ cover).
 | Manifest resources | numeric `@7F...` ID via ARSC, root-tag fallback, ambiguity, full accessibility config decoding |
 | Nested payloads | nested DEX extraction and provenance, encrypted `classes.dex`, stored-block zlib, truncation, zip bomb, depth/entry limits |
 | Consistency and signals | packed sample is `incomplete` with 34/34 missing components, all ten overlay signals fire, declared-but-unverified rows for SMS/contacts/accessibility |
-| Loader context | loader-only F08 evidence is capped; a storage permission keeps it `detected` |
+| Loader context | loader-only F08 evidence is capped; corroborating storage permissions do not lift the cap |
+| Round 5: indicators | short-value/extensions/word boundaries, sample false strings, renamed-library indicator origin |
+| Round 5: engine | generic-tier hits are `context_required`, strong indicator still detects, loader cap ignores corroborating permissions |
+| Round 5: dropper | sample-shaped fixture (F08 capped, generic techniques `context_required`, F35_T01 detected, `likely_dropper`), key never in reports, plain `Cipher` class is not a dropper |
+| Round 5: static decrypt | literal AES/ECB key decrypts and analyzes a child; wrong key gives `static_decrypt_failed` |
+| Round 5: grouping | library-only feature is collapsed in the HTML |
 | `--extra-dex` | supplied payload completes the analysis, its sha256/source are reported, invalid input exits 2 |
 | Overlay validation | all ten signals validate; an unknown `match` key is an error in `registry_issues.json` |
 

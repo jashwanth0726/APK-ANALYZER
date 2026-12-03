@@ -846,6 +846,314 @@ SHELL_EXPORTS = (
 SHELL_IMPORTS = ("dlopen", "mmap", "mprotect", "__android_log_print")
 
 
+# ---------------------------------------------------------------------------
+# Fifth review round: dropper sample (renamed libs, decryptor, installer).
+# ---------------------------------------------------------------------------
+
+DROPPER_PACKAGE = RENAMED_PACKAGE
+DROPPER_ASSET = "assets/rpaaTzm.vex"
+DROPPER_KEY = "0123456789abcdef"
+DROPPER_CIPHER = "AES/ECB/PKCS5PADDING"
+DROPPER_RECEIVER = "LR9ec6339AX/Re49eaf5AX/Rb76c0a5AX/Ra420a12AX/R6158429AX;"
+
+
+def dropper_manifest() -> str:
+    """Storage permissions (corroborating) + install permission + launcher."""
+    return f"""<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="{DROPPER_PACKAGE}"
+    android:versionCode="5"
+    android:versionName="5.0">
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
+  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
+  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+  <application android:label="System Update">
+    <activity android:name=".Main" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity>
+    <receiver android:name=".R6158429AX" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED"/>
+      </intent-filter>
+    </receiver>
+  </application>
+</manifest>
+"""
+
+
+def dropper_dex() -> bytes:
+    """The sample's shape: renamed lib, decryptor, installer, receiver, loader."""
+    builder = DexBuilder("Dropper.java")
+    # A renamed androidx root with credential-looking strings inside it.
+    for path, count in RENAMED_ANDROIDX_LAYOUT.items():
+        for index in range(count):
+            klass = builder.add_class(f"Ltlydtdl/{path}/K{index};")
+            klass.add_method(
+                "<init>",
+                "()V",
+                ACC_PUBLIC | ACC_CONSTRUCTOR,
+                [("invoke-direct", [0], "Ljava/lang/Object;-><init>()V"), ("return-void",)],
+            )
+    credentials = builder.add_class("Ltlydtdl/credentials/PasswordCredential;")
+    credentials.add_method(
+        "<init>",
+        "()V",
+        ACC_PUBLIC | ACC_CONSTRUCTOR,
+        [("invoke-direct", [0], "Ljava/lang/Object;-><init>()V"), ("return-void",)],
+    )
+    credentials.add_method(
+        "collect",
+        "()V",
+        ACC_PUBLIC | ACC_STATIC,
+        [
+            ("const-string", 0, "password"),
+            ("const-string", 0, "otp"),
+            ("const-string", 0, "xposed"),
+            ("const-string", 0, ".so"),
+            ("const-string", 0, ".enc"),
+            ("return-void",),
+        ],
+    )
+
+    installer = builder.add_class("LR9554ed3AX;")
+    installer.add_method(
+        "<init>",
+        "()V",
+        ACC_PUBLIC | ACC_CONSTRUCTOR,
+        [("invoke-direct", [0], "Ljava/lang/Object;-><init>()V"), ("return-void",)],
+    )
+    installer.add_method(
+        "install",
+        "()V",
+        ACC_PUBLIC | ACC_STATIC,
+        [
+            ("const-string", 1, DROPPER_ASSET),
+            (
+                "invoke-virtual",
+                [0, 1],
+                "Landroid/content/pm/PackageInstaller;->createSession(Landroid/content/pm/PackageInstaller$SessionParams;)I",
+            ),
+            (
+                "invoke-virtual",
+                [0, 1],
+                "Landroid/content/pm/PackageInstaller;->openSession(I)Landroid/content/pm/PackageInstaller$Session;",
+            ),
+            (
+                "invoke-virtual",
+                [0, 1],
+                "Landroid/content/pm/PackageInstaller$Session;->openWrite(Ljava/lang/String;JJ)Ljava/io/OutputStream;",
+            ),
+            (
+                "invoke-virtual",
+                [0, 1],
+                "Landroid/content/pm/PackageInstaller$Session;->commit(Landroid/content/IntentSender;)V",
+            ),
+            ("return-void",),
+        ],
+    )
+
+    decryptor = builder.add_class("LR4d236d9AX/R08de05aAX/R9a46f36AX;")
+    decryptor.add_method(
+        "<init>",
+        "()V",
+        ACC_PUBLIC | ACC_CONSTRUCTOR,
+        [("invoke-direct", [0], "Ljava/lang/Object;-><init>()V"), ("return-void",)],
+    )
+    decryptor.add_method(
+        "decrypt",
+        "()V",
+        ACC_PUBLIC | ACC_STATIC,
+        [
+            ("const-string", 1, DROPPER_CIPHER),
+            (
+                "invoke-static",
+                [1],
+                "Ljavax/crypto/Cipher;->getInstance(Ljava/lang/String;)Ljavax/crypto/Cipher;",
+            ),
+            ("const-string", 2, DROPPER_KEY),
+            (
+                "invoke-direct",
+                [0, 2, 1],
+                "Ljavax/crypto/spec/SecretKeySpec;-><init>([BLjava/lang/String;)V",
+            ),
+            ("const-string", 3, DROPPER_ASSET),
+            (
+                "invoke-virtual",
+                [3],
+                "Landroid/content/res/AssetManager;->open(Ljava/lang/String;)Ljava/io/InputStream;",
+            ),
+            ("invoke-virtual", [1], "Ljavax/crypto/Cipher;->doFinal([B)[B"),
+            (
+                "invoke-static",
+                [1],
+                "Ljava/io/File;->createTempFile(Ljava/lang/String;Ljava/lang/String;)Ljava/io/File;",
+            ),
+            (
+                "invoke-direct",
+                [0, 1],
+                "Ljava/io/FileWriter;-><init>(Ljava/io/File;)V",
+            ),
+            ("return-void",),
+        ],
+    )
+
+    receiver = builder.add_class(DROPPER_RECEIVER, "Landroid/content/BroadcastReceiver;")
+    receiver.add_method(
+        "<init>",
+        "()V",
+        ACC_PUBLIC | ACC_CONSTRUCTOR,
+        [("invoke-direct", [0], "Ljava/lang/Object;-><init>()V"), ("return-void",)],
+    )
+    receiver.add_method(
+        "onReceive",
+        "(Landroid/content/Context;Landroid/content/Intent;)V",
+        ACC_PUBLIC,
+        [
+            # Substrings that must NOT match otp/xposed/.so/.enc.
+            ("const-string", 2, "hotpink"),
+            ("const-string", 2, "NotProvisionedException"),
+            ("const-string", 2, "exposeDummySeekMap"),
+            ("const-string", 2, ".software"),
+            ("const-string", 2, ".ENCODINGS"),
+            ("const/4", 0, 2),
+            ("const-string", 1, "LR6158429AX;"),
+            (
+                "invoke-virtual",
+                [0, 1, 0],
+                "Landroid/content/pm/PackageManager;->setComponentEnabledSetting(Landroid/content/ComponentName;II)V",
+            ),
+            # Generic-tier API evidence: composition calls with no indicator.
+            ("invoke-direct", [0, 1], "Landroid/content/Intent;-><init>()V"),
+            (
+                "invoke-virtual",
+                [0, 1],
+                "Landroid/content/Intent;->setData(Landroid/net/Uri;)Landroid/content/Intent;",
+            ),
+            (
+                "invoke-virtual",
+                [0, 1, 2],
+                "Landroid/content/Intent;->putExtra(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",
+            ),
+            (
+                "invoke-virtual",
+                [0, 1],
+                "Ljava/lang/reflect/Method;->invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;",
+            ),
+            ("return-void",),
+        ],
+    )
+
+    loader = builder.add_class("Lzload/aa;")
+    loader.add_method(
+        "<init>",
+        "()V",
+        ACC_PUBLIC | ACC_CONSTRUCTOR,
+        [("invoke-direct", [0], "Ljava/lang/Object;-><init>()V"), ("return-void",)],
+    )
+    loader.add_method(
+        "scan",
+        "()V",
+        ACC_PUBLIC | ACC_STATIC,
+        [
+            ("const-string", 1, "/sdcard/"),
+            ("invoke-virtual", [1], "Ljava/io/File;->list()[Ljava/lang/String;"),
+            ("invoke-virtual", [1], "Ljava/io/File;->listFiles()[Ljava/io/File;"),
+            ("invoke-virtual", [1], "Ljava/io/File;->exists()Z"),
+            ("invoke-virtual", [1], "Ljava/io/File;->mkdirs()Z"),
+            ("invoke-virtual", [1], "Ljava/io/File;->delete()Z"),
+            ("invoke-virtual", [1], "Ljava/io/File;->renameTo(Ljava/io/File;)Z"),
+            (
+                "invoke-static",
+                [1],
+                "Ljavax/crypto/Cipher;->getInstance(Ljava/lang/String;)Ljavax/crypto/Cipher;",
+            ),
+            (
+                "invoke-direct",
+                [0, 1, 1, 1, 1],
+                "Ldalvik/system/DexClassLoader;-><init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/ClassLoader;)V",
+            ),
+            (
+                "invoke-direct",
+                [0, 1, 1],
+                "Ldalvik/system/PathClassLoader;-><init>(Ljava/lang/String;Ljava/lang/ClassLoader;)V",
+            ),
+            ("return-void",),
+        ],
+    )
+    return builder.build()
+
+
+def dropper_apk(tmp: Path, payload: bytes | None = None) -> Path:
+    """Sample-shaped dropper APK; ``payload`` becomes ``assets/rpaaTzm.vex``."""
+    return _write_apk(
+        tmp / "dropper.apk",
+        dropper_manifest(),
+        {"classes.dex": dropper_dex()},
+        extra_files={DROPPER_ASSET: payload if payload is not None else os.urandom(1024 * 1024)},
+    )
+
+
+def library_only_apk(tmp: Path) -> Path:
+    """Generic SMS-composition hits that come only from ``Landroidx/`` code."""
+    builder = DexBuilder("Lib.java")
+    klass = builder.add_class("Landroidx/test/Compose;")
+    klass.add_method(
+        "<init>",
+        "()V",
+        ACC_PUBLIC | ACC_CONSTRUCTOR,
+        [("invoke-direct", [0], "Ljava/lang/Object;-><init>()V"), ("return-void",)],
+    )
+    klass.add_method(
+        "compose",
+        "()V",
+        ACC_PUBLIC | ACC_STATIC,
+        [
+            ("invoke-direct", [0, 1], "Landroid/content/Intent;-><init>()V"),
+            (
+                "invoke-virtual",
+                [0, 1],
+                "Landroid/content/Intent;->setData(Landroid/net/Uri;)Landroid/content/Intent;",
+            ),
+            ("return-void",),
+        ],
+    )
+    dex = builder.build()
+    return _write_apk(tmp / "library-only.apk", BENIGN_MANIFEST, {"classes.dex": dex})
+
+
+def plain_cipher_apk(tmp: Path) -> Path:
+    """A class that only calls ``Cipher.getInstance``: no read/write chain."""
+    builder = DexBuilder("Plain.java")
+    klass = builder.add_class("Lcom/example/benign/Plain;")
+    klass.add_method(
+        "<init>",
+        "()V",
+        ACC_PUBLIC | ACC_CONSTRUCTOR,
+        [("invoke-direct", [0], "Ljava/lang/Object;-><init>()V"), ("return-void",)],
+    )
+    klass.add_method(
+        "load",
+        "()V",
+        ACC_PUBLIC | ACC_STATIC,
+        [
+            ("const-string", 1, DROPPER_CIPHER),
+            (
+                "invoke-static",
+                [1],
+                "Ljavax/crypto/Cipher;->getInstance(Ljava/lang/String;)Ljavax/crypto/Cipher;",
+            ),
+            ("return-void",),
+        ],
+    )
+    return _write_apk(
+        tmp / "plain-cipher.apk", BENIGN_MANIFEST, {"classes.dex": builder.build()}
+    )
+
+
 def renamed_packed_sample(tmp: Path) -> Path:
     """Reproduce the packed-sample facts: renamed libs, shell, encrypted blobs."""
     shell = minimal_elf(exports=SHELL_EXPORTS, imports=SHELL_IMPORTS)

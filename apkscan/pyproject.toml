@@ -22,6 +22,8 @@ dev = ["pytest>=7.4"]
 # Optional: a faster, more complete native symbol parser.  The tool falls back
 # to a pure-Python ELF reader when this is not installed.
 native = ["pyelftools>=0.30"]
+# Optional: only needed for the experimental --try-static-decrypt mode.
+crypto = ["cryptography>=41"]
 
 [project.scripts]
 apkscan = "apkscan.cli:main"

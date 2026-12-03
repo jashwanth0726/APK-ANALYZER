@@ -25,6 +25,7 @@ from .p5_manifest.consistency import (
     declared_unverified,
 )
 from .p1_extract.native import find_packers
+from .p1_extract.static_unpack import decrypt_payload
 from .p5_manifest.manifest import (
     component_package_prefixes,
     declared_class_names,
@@ -35,6 +36,7 @@ from .p5_manifest.roles import app_role_hints
 from .p5_manifest.signals import evaluate_signals
 from .p6_indicators.indicators import evaluate_indicators
 from .p7_args.args import analyze_arguments
+from .p7_args.droppers import analyze_behaviors, dropper_verdict
 from .p8_primitives.primitives import evaluate_primitives
 from .p9_engine.engine import Engine
 from .p10_report.report import build_report, write_reports
@@ -53,6 +55,8 @@ def _pipelines(
     config: Config,
     registries_dir: Path,
     json_only: bool,
+    parent_sha256: str = "",
+    depth: int = 0,
 ) -> int:
     registries = load_registries(registries_dir)
     api_index = ApiIndex(registries.api_entries)
@@ -161,7 +165,11 @@ def _pipelines(
     )
 
     click.echo("phase 6: string indicators")
-    origins = OriginClassifier(registries, package, origin_prefixes)
+    # FIX 1: indicator strings use the same classifier as API hits, including
+    # the renamed-library roots detected in phase 2.
+    origins = OriginClassifier(
+        registries, package, origin_prefixes, disasm.renamed_prefixes
+    )
     indicators = evaluate_indicators(
         disasm.strings_path, registries, origins, extracted, config
     )
@@ -192,6 +200,22 @@ def _pipelines(
             f"{key}={value['status']}" for key, value in primitives.primitives.items()
         )
     )
+
+    # FIX 6: report-only dropper/decryptor/installer locator.  It never changes
+    # a technique status; the trace was recorded during disassembly.
+    behaviors = analyze_behaviors(
+        disasm.behavior_tracer, extracted, manifest, config
+    )
+    dropper = dropper_verdict(behaviors, verdict, extracted)
+    behavior_json = behaviors.to_json()
+    if not behaviors.empty:
+        click.echo(
+            "  behaviour locator: "
+            f"{len(behaviors.payload_decryption)} decrypt chain(s), "
+            f"{len(behaviors.installer_session)} installer chain(s), "
+            f"{len(behaviors.component_toggle)} component toggle(s), "
+            f"verdict={dropper}"
+        )
 
     click.echo("phase 9: rule engine")
     engine = Engine(
@@ -235,14 +259,118 @@ def _pipelines(
         native_libraries=[library.to_json() for library in extracted.native_libraries],
         packer_findings=packer_findings,
         payload_inventory=extracted.payload_inventory,
+        behavior_findings=behavior_json,
+        dropper_verdict=dropper,
+        parent_sha256=parent_sha256,
     )
     write_reports(outdir, report, disasm, config, json_only=json_only)
+    if config.try_static_decrypt and not behaviors.empty:
+        children = _static_decrypt(
+            extracted,
+            behaviors,
+            outdir,
+            config,
+            registries_dir,
+            json_only,
+            depth,
+            report,
+        )
+        # Rewrite even when nothing decrypted: the failure entries and the
+        # extraction finding are part of the report.
+        report.children = children
+        write_reports(outdir, report, disasm, config, json_only=json_only)
     click.echo(f"report: {outdir / 'report.json'}")
     if not json_only:
         click.echo(f"html:   {outdir / 'report.html'}")
     if detected:
         click.echo("detected: " + ", ".join(sorted(feature.feature_id for feature in detected)))
     return 0
+
+
+def _static_decrypt(
+    extracted,
+    behaviors,
+    outdir: Path,
+    config: Config,
+    registries_dir: Path,
+    json_only: bool,
+    depth: int,
+    report,
+) -> list[dict]:
+    """FIX 7: decrypt literal-key payloads and analyze them as child samples.
+
+    Opt-in (``--try-static-decrypt``), bounded to a recursion depth of two and
+    64 MB per payload.  Only validated DEX/ZIP payloads get a child report; a
+    validated ELF is linked without running the DEX pipeline on it.
+    """
+    entries = report.behavior_findings.setdefault("static_decrypt", [])
+    children: list[dict] = []
+    apk_path = Path(extracted.sample.path)
+    for finding in behaviors.payload_decryption:
+        if depth >= 2:
+            entry = dict(finding.to_json())
+            entry.update(
+                {
+                    "status": "static_decrypt_failed",
+                    "reason": "maximum recursion depth (2) reached",
+                }
+            )
+            entries.append(entry)
+            continue
+        outcome = decrypt_payload(finding, apk_path, outdir, config)
+        entries.append(outcome.to_json())
+        if not outcome.ok or outcome.path is None:
+            extracted.finding(
+                "static_decrypt_failed",
+                f"{finding.asset or finding.class_name}: {outcome.reason}",
+                path=finding.asset,
+                severity="info",
+                reason=outcome.reason,
+            )
+            continue
+        child = {
+            "sha256": outcome.sha256,
+            "kind": outcome.magic,
+            "asset": finding.asset,
+            "path": str(outcome.path),
+            "report": "",
+        }
+        if outcome.magic == "elf":
+            # A native payload has no DEX pipeline; link it without analysis.
+            children.append(child)
+            continue
+        child_dir = outdir / "child" / outcome.sha256
+        try:
+            child_dir.mkdir(parents=True, exist_ok=True)
+            if outcome.magic == "zip":
+                child_extracted = extract_apk(outcome.path, child_dir, config)
+            else:
+                child_extracted = load_dex_only(outcome.path, child_dir, config)
+            _pipelines(
+                child_extracted,
+                child_dir,
+                config,
+                registries_dir,
+                json_only,
+                parent_sha256=extracted.sample.sha256,
+                depth=depth + 1,
+            )
+            child["report"] = str(child_dir / "report.json")
+        except ScanError as exc:
+            extracted.finding(
+                "static_decrypt_failed",
+                f"{finding.asset}: child analysis failed: {exc}",
+                path=finding.asset,
+                severity="info",
+                reason=str(exc),
+            )
+            continue
+        children.append(child)
+    write_extraction_report(extracted, outdir)
+    report.extraction["findings"] = [
+        item.model_dump() for item in extracted.findings
+    ]
+    return children
 
 
 @click.group(context_settings={"help_option_names": ["-h", "--help"]})
@@ -274,8 +402,16 @@ def main(verbose: bool) -> None:
     help="Add an analyst-supplied unpacked DEX to the analysis (repeatable).",
 )
 @click.option("--registry-dir", type=click.Path(path_type=Path), default=None)
+@click.option(
+    "--try-static-decrypt",
+    is_flag=True,
+    help=(
+        "Experimental: decrypt a literal-key payload found by the dropper "
+        "locator and analyze the validated result as a child sample."
+    ),
+)
 @click.option("--verbose", is_flag=True, help="Debug logging.")
-def analyze(apk, outdir, no_manifest, max_class_errors, json_only, full_report, index_mode, registry_dir, extra_dex, verbose):
+def analyze(apk, outdir, no_manifest, max_class_errors, json_only, full_report, index_mode, registry_dir, extra_dex, try_static_decrypt, verbose):
     """Analyze an APK and write per-sample output under OUTDIR/<sha256>/."""
     configure(verbose)
     config = Config.from_cli(
@@ -285,6 +421,7 @@ def analyze(apk, outdir, no_manifest, max_class_errors, json_only, full_report, 
         verbose=verbose,
         index_mode=index_mode,
     )
+    config.try_static_decrypt = bool(try_static_decrypt)
     from .p1_extract.extract import hashes
 
     try:

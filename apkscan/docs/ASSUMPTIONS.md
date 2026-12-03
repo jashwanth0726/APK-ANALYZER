@@ -468,3 +468,101 @@ question was asked; each item below is implemented as described.
     `pt`) and a zlib-wrapped valid DEX. Two existing test expectations were
     updated because the registry now legitimately has 14 signals and the packed
     fixture also matches the new microphone signal; no assertion was weakened.
+
+53. **Indicator origin parity (FIX 1).** Phase 6 classifies the class holding a
+    string with the *same* `OriginClassifier` as API hits, including the
+    renamed-library prefixes found in phase 2 (`DisasmResult.renamed_prefixes`).
+    Hits from `library`, `native` and `asset_name` origins are always `weak`,
+    whatever the registry strength, so a `password` string in
+    `Ltlydtdl/credentials/...` cannot satisfy a strong indicator clause while
+    the same string in an app class is `strong`. Native strings and asset names
+    keep their own origins; only the origin classifier changed, not the
+    registry.
+
+54. **Boundary-aware indicator matching (FIX 2).** `string_contains` values are
+    matched by one of four rules: values of at most four alphanumeric
+    characters match whole tokens (split on non-alphanumerics and camelCase
+    boundaries); values that start with a dot are file extensions and must end
+    the string or precede a quote, slash, backslash or whitespace; longer pure
+    alphabetic values must be a whole token; everything else keeps
+    case-insensitive substring matching. `package_name` (token boundaries) and
+    `intent_action` (exact) keep their semantics; `uri_scheme`, `host_or_path`,
+    `content_uri` and `mime_type` keep substring matching because their values
+    are punctuation-heavy fragments. CamelCase counts as a token boundary, so
+    `XposedBridge` matches `xposed` while `exposeDummy` does not. No registry
+    value was edited.
+
+55. **Generic-tier evidence (FIX 3).** A hit is capability (non-generic)
+    evidence only when its origin is `app` *and* its tier for that technique is
+    not `generic`. App-origin hits in the `generic` tier, library-origin hits in
+    any tier, `apis.generic` clause outcomes and `apis_corroboration` clauses all
+    contribute to `generic` only. The clause itself still passes on app-origin
+    hits in its own tier (as before), so `detected` remains reachable when the
+    rule also contains non-generic evidence, but a technique whose only matched
+    evidence is generic now lands on `context_required`.
+
+56. **Loader cap (FIX 4).** `manifest_any` became `required_manifest`: only
+    manifest evidence with `strength == "required"` that is satisfied may lift
+    the cap. Corroborating permissions (storage access for F08) never do, and
+    library hits are not capability evidence. The cap applies when every
+    app-origin non-generic hit comes from a loader-context class, and the
+    reason text is "[CAP] evidence only from loader/unpacker classes
+    (corroborating permissions do not lift this cap)". Because this is a
+    deliberate behaviour change, `test_storage_permission_keeps_f08_detected`
+    was renamed to `test_storage_permission_does_not_lift_the_loader_cap` and
+    now asserts `partial_evidence`; no assertion was weakened.
+
+57. **Library-only grouping (FIX 5).** Every technique and feature carries
+    `evidence_origin_summary` (`app`, `library_only`, `mixed`) derived from the
+    origins of its related hits and indicator hits; no evidence counts as
+    `app`. In the HTML only, features whose strongest technique is
+    `context_required` and `library_only` move to a collapsed "Library-only
+    evidence (not attributed to app code)" section, and the header card counts
+    them. `report.json` is unchanged, and no status is affected.
+
+58. **Dropper locator (FIX 6).** The instruction trace lives in
+    `p2_disasm/trace.py` rather than in `p7_args/droppers.py`: importing the
+    phase-4/7 packages from the disassembler creates an import cycle
+    (`p7_args -> p4_mapping -> p2_disasm`). The tracer records only the
+    instructions the locator needs (asset/file read or write, cipher, key
+    material, XOR, installer steps, `setComponentEnabledSetting`, the current
+    method's strings and integer constants). Findings are report-only and stay
+    in memory until serialised; the key value is excluded from `to_json`.
+    Heuristics documented as approximations: the algorithm is the nearest
+    constant containing a cipher name; the key is the last printable 16/24/32-
+    byte constant in the method (XOR accepts the last printable constant); the
+    asset resolves only when a constant equals an extracted asset path/basename;
+    the toggle state is the last integer constant in the method and the target
+    is the last string constant, with `target_launcher` true when that string
+    names a declared launcher or the class is the launcher itself. The
+    completeness used for `dropper_verdict` is the same verdict phase 5
+    computed, and `encrypted_payload` findings count as the second condition.
+
+59. **Opt-in static decryption (FIX 7).** `--try-static-decrypt` (default off)
+    decrypts only when the locator recorded `key_source: constant_string`, the
+    asset resolved, and the algorithm is AES/ECB, AES/CBC with a constant
+    16-byte IV, or XOR with a constant key. `cryptography` is an optional
+    dependency (`apkscan[crypto]`); its absence is reported as
+    `static_decrypt_failed`. PKCS#5/PKCS#7 padding is tried first and the raw
+    output second; the result is accepted only with DEX, ZIP/APK or ELF magic.
+    Valid bytes are written to `<sample>/unpacked/`; DEX and ZIP payloads get a
+    full child report under `<sample>/child/<sha256>/` (linked through
+    `parent_sha256`/`children`), while a validated ELF is linked without a DEX
+    pipeline. Recursion is limited to depth 2 and 64 MB per payload, and the
+    key value is never serialised -- only `key_source` and `key_length`.
+
+60. **Round-5 fixture and one compatibility fix.** `build.dropper_apk` builds
+    the sample's shape in `tests/fixtures/build.py`: a `tlydtdl` androidx
+    re-root with `password`/`otp`/`xposed`/`.so`/`.enc` strings, a decryptor
+    class with `Cipher.getInstance` + `SecretKeySpec` + a constant key +
+    `AssetManager.open` + `File.createTempFile`/`FileWriter`, an installer class
+    with the full `PackageInstaller` chain, a receiver with
+    `setComponentEnabledSetting` and the five false substrings from the sample,
+    and a loader class that supplies the F08 evidence. The decryptor writes with
+    `FileWriter` rather than `FileOutputStream` so the only F08 write evidence
+    stays in the loader class; the sample uses `FileOutputStream`, and that
+    difference is deliberate in the fixture only. `_kind_name` in
+    `androguard_compat.py` now catches Androguard's own `IndexError` from
+    `DALVIK_OPCODES_FORMAT`, which previously aborted kind resolution for
+    `const/4` and lost the integer constant needed by the toggle state; the
+    literal fallback then runs as intended.

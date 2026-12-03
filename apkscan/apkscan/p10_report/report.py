@@ -278,6 +278,9 @@ def build_report(
     native_libraries: list[dict[str, Any]] | None = None,
     packer_findings: list[dict[str, Any]] | None = None,
     payload_inventory: list[dict[str, Any]] | None = None,
+    behavior_findings: dict[str, Any] | None = None,
+    dropper_verdict: str = "none",
+    parent_sha256: str = "",
 ) -> Report:
     hits: list[ApiHit] = []
     for api_hits in mapping.by_api.values():
@@ -376,6 +379,9 @@ def build_report(
         payload_inventory=(
             payload_inventory if payload_inventory is not None else extracted.payload_inventory
         ),
+        behavior_findings=behavior_findings or {},
+        dropper_verdict=dropper_verdict,
+        parent_sha256=parent_sha256,
         status_legend=dict(STATUS_LEGEND),
         status_legend_note=STATUS_LEGEND_NOTE,
         stats=stats,
@@ -471,6 +477,16 @@ def write_reports(
     features = sorted(
         features, key=lambda feature: (SEVERITY_ORDER.get(feature.severity, 9), feature.feature_id)
     )
+    # FIX 5: context_required features whose strongest technique rests on
+    # library-only evidence are collapsed into their own section.  They stay in
+    # report.json untouched; this is presentation only.
+    library_only = [
+        feature
+        for feature in features
+        if feature.status == "context_required"
+        and feature.evidence_origin_summary == "library_only"
+    ]
+    features = [feature for feature in features if feature not in library_only]
     techniques = {feature.feature_id: feature.techniques for feature in features}
     for technique_list in techniques.values():
         technique_list.sort(
@@ -485,6 +501,7 @@ def write_reports(
     rendered = template.render(
         report=report,
         features=features,
+        library_only=library_only,
         techniques=techniques,
         hit_groups=technique_hit_groups(report.techniques),
         hit_group_cap=_HIT_GROUP_CAP,

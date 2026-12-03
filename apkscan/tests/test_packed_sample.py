@@ -82,11 +82,20 @@ def test_loader_only_evidence_is_capped_for_f08(tmp_path, tmp_apks):
     assert any("loader/unpacker" in reason for reason in result["reasons"])
 
 
-def test_storage_permission_keeps_f08_detected(tmp_path, tmp_apks):
+def test_storage_permission_does_not_lift_the_loader_cap(tmp_path, tmp_apks):
+    """FIX 4: only *required* manifest evidence lifts the loader cap.
+
+    Storage permissions are corroborating evidence for F08, so they no longer
+    keep a loader-only detection at ``detected``.
+    """
     report, _sample = analyze(tmp_path, tmp_apks["packed_storage"])
     result = technique(report, "F08_T01")
-    assert result["status"] == "detected"
-    assert result["loader_context_capped"] is False
+    assert result["status"] == "partial_evidence"
+    assert result["loader_context_capped"] is True
+    assert any(
+        "corroborating permissions do not lift this cap" in reason
+        for reason in result["reasons"]
+    )
 
 
 def test_declared_unverified_covers_sms_contacts_and_accessibility(tmp_path, tmp_apks):
