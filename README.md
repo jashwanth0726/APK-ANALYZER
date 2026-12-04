@@ -1,3 +1,5 @@
+> **Round 12 (0.2.1):** See [Round 12 changes and validation](ROUND12_CHANGES.md) for the current report/evidence policy, installation instructions and remaining limitations. Historical notes below may describe earlier releases.
+
 # APK-ANALYZER
 
 Static Android APK malware-capability analyzer.

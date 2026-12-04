@@ -1,0 +1,53 @@
+{
+  "catalog_version": "packer_fingerprints_1_0",
+  "description": "Native shell and packer fingerprints. Every entry is matched against ELF symbols, ELF strings and asset names found in the APK; two or more distinct evidence kinds make a high-confidence finding.",
+  "match_note": "All comparisons are case-insensitive substring matches. Unknown keys are reported as errors in registry_issues.json.",
+  "packers": [
+    {
+      "packer_id": "NP_PROTECT",
+      "name": "NP Manager / np-protect",
+      "string_any_of": ["np/protect", "np.protect", "lsplant"],
+      "symbol_any_of": ["Shell2Application", "np_protect"],
+      "jni_prefix_any_of": ["Java_np_protect_"],
+      "asset_extension_any_of": [".vex"]
+    },
+    {
+      "packer_id": "JIAGU",
+      "name": "360 Jiagu",
+      "string_any_of": ["libjiagu"],
+      "asset_name_any_of": ["libjiagu"]
+    },
+    {
+      "packer_id": "DEXHELPER",
+      "name": "DexHelper",
+      "string_any_of": ["libdexhelper"],
+      "asset_name_any_of": ["libdexhelper"]
+    },
+    {
+      "packer_id": "BANGCLE",
+      "name": "Bangcle / SecNeo",
+      "asset_name_any_of": ["libsecexe", "libsecmain"]
+    },
+    {
+      "packer_id": "LEGU",
+      "name": "Tencent Legu",
+      "string_any_of": ["libshell"],
+      "asset_name_any_of": ["libshell"]
+    },
+    {
+      "packer_id": "LSPLANT",
+      "name": "lsplant hooking framework",
+      "symbol_any_of": ["lsplant"]
+    },
+    {
+      "packer_id": "EPIC",
+      "name": "Epic hooking framework",
+      "symbol_any_of": ["epic"]
+    },
+    {
+      "packer_id": "WHALE",
+      "name": "Whale hooking framework",
+      "symbol_any_of": ["whale"]
+    }
+  ]
+}

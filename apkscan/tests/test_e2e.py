@@ -6,7 +6,7 @@ from conftest import run_cli, sample_dir
 
 
 def evaluation(tmp_path, apk):
-    result = run_cli("analyze", str(apk), "-o", str(tmp_path), "--json-only")
+    result = run_cli("analyze", str(apk), "-o", str(tmp_path), "--json-only", "--debug")
     assert result.exit_code == 0, result.output
     sample = sample_dir(tmp_path)
     data = json.loads((sample / "evaluation.json").read_text(encoding="utf-8"))
@@ -53,7 +53,10 @@ def test_dex_only_mode_marks_manifest_techniques_not_evaluated(tmp_path, tmp_apk
 
     dex_path = tmp_path / "classes.dex"
     dex_path.write_bytes(build.sms_dex())
-    result = invoke("analyze-dex", str(dex_path), "-o", str(tmp_path / "out"), "--json-only")
+    result = invoke(
+        "analyze-dex", str(dex_path), "-o", str(tmp_path / "out"),
+        "--json-only", "--debug",
+    )
     assert result.exit_code == 0, result.output
     sample = sample_dir(tmp_path / "out")
     data = json.loads((sample / "evaluation.json").read_text(encoding="utf-8"))

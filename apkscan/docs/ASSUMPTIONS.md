@@ -12,7 +12,7 @@ question was asked; each item below is implemented as described.
    `tools/build_registries.py` into the canonical
    `registries/api_registry_v2_4_smali.json` and
    `registries/feature_registry_F01_F55_v3_2.json`.
-   The builder asserts the contract counts (464 APIs, 55 features, 162
+   The builder asserts the contract counts (472 APIs, 55 features, 162
    techniques, 22 indicator sets, 5 primitives) and that no technique
    references an unknown API id, so structural drift is caught immediately.
    Seed transcription is compact by design (tier letters + id ranges); a future
@@ -760,3 +760,104 @@ question was asked; each item below is implemented as described.
     asserts a library component's hits are `library_evidence`, not dead code.
     `test_matching.py` adds characteristic-string and declared-component
     fingerprint cases. Suite: 167 passed.
+
+78. **Reachability is opt-in (round 9).** Phase 3.5 only runs with
+    `--call-graph`; without it `Disassembly` records neither method nodes nor
+    edges, `analyze_reachability` is never called, hits keep their origin only,
+    and `report.json`/`api_matches.json` omit every `reach_*` key (a recursive
+    prune is applied at write time). `--no-reachability` is a deprecated alias
+    that does nothing in normal mode and falls back to the graph-free engine.
+    `reachability.json` is written only with `--call-graph --debug`.
+
+79. **Graph edges beyond invoke-*.** With `--call-graph` the same pass also
+    records `new-instance` constructor edges and callback edges: listener
+    registration (`setOnClickListener`, `setOnCheckedChangeListener`, …),
+    `Handler.post`/`postDelayed`, `Thread.start`, `Executor.execute`/`submit`/
+    `executeOnExecutor`. A name-only edge (`Lcls;->run`) resolves to the first
+    overload with that name, so the target need not have been seen yet.
+    Thread/Runnable targets are also direct entry points, which over-approximates
+    reachability but never hides an app entry point.
+
+80. **Incomplete reachability, not dead code.** Unreached methods are reported
+    `unreachable` only when the analysis can prove absence. App-origin loader
+    or native-load sites, unresolved reflective calls, an unpacked
+    encrypted/unknown payload, a native loader with JNI exports, or a
+    manifest component missing from the analysed DEX make the result
+    `unknown` (`reachability incomplete: <reason>`), so those techniques cap at
+    `partial_evidence` instead of being called dead. This is deliberately
+    conservative: with `DexClassLoader` in app code, almost nothing is provably
+    unreachable.
+
+81. **Dynamic loading needs no graph.** All loader/reflection call sites are
+    recorded during disassembly in both modes; only their origin (and, in
+    call-graph mode, reach class) is decided afterwards. The constant loaded
+    path/class name comes from a per-method register map of `const-string`
+    values that is cleared on any other write to the register; anything else is
+    `unresolved`. The banner requires an app (or unknown) origin and, for
+    reflective/class-loading APIs, an unresolved target, so an ordinary
+    `Class.forName("com.example.Foo")` does not raise it. Library call sites
+    stay in `library_dynamic_loading` unless `--call-graph` proves app code
+    drives them.
+
+82. **Two report layouts and verified links.** `report.html` is a single
+    template with clearly separated sections selected by `mode`; normal mode
+    contains no reachability columns, paths, dead-code or "why not detected"
+    table. Viewer pages are written only for files the report references
+    (at most 300). Links are relative, percent-encoded and point at
+    `#L<line>` anchors whose ids are emitted from the same line counter as the
+    smali files. A missing target or a path escape renders as plain text;
+    nothing is ever emitted as a link to a file that was not written. Manifest
+    components link to a rendered `viewer/manifest.xml.html` line when the
+    decoded manifest is textual, otherwise to `manifest.xml`.
+
+83. **Tests (round 9).** `build_callgraph.py` adds the four-case fixture (same
+    SMS API reachable, dead, library-driven, and via `Thread.start`), loader
+    fixtures with a missing declared component and an optional encrypted blob,
+    a library-only loader APK and an inner class (`Foo$1`). Normal-mode
+    `test_reachability.py` now passes `--call-graph`; the old
+    `--no-reachability` test became a normal-mode test. Suite: 178 passed.
+
+84. Reachability is computed once per root category (app, manifest-library,
+    heuristic) and classification reads the whole set of categories that reach
+    a method. BFS discovery order is never used to decide app versus library
+    (Round 9 labelled an app path library_driven when a library component was
+    closer).
+85. A heuristic root (ordinary lifecycle method, static initializer, thread or
+    listener target) yields `possibly_reachable`, not `app_reachable`, and never
+    raises a technique to detected on its own.
+86. Constant class-name strings are call edges from the caller, never entry
+    points: a reflected class name in dead code cannot make that class run.
+87. The dynamic-loading banner needs proven app origin. Unknown origin is not
+    app evidence; library and constant-target reflection is informational.
+88. Only a real loader reachable from app code, an undecrypted payload, a
+    native loader or a missing declared component may make reachability
+    incomplete. Reflection never does.
+89. Debug artefacts are opt-in. The default report keeps the extracted `dex/`
+    directory (the analysed input) but no per-phase JSON/JSONL files.
+90. An installed wheel resolves registries from its own packaged copies; the
+    repository copies under `registries/` stay the source of truth and a test
+    asserts the two are byte-identical.
+91. Class, method and location columns of every evidence table link to the same
+    recorded `smali_file` + evidence line. The link target is the location the
+    disassembler recorded, never a path rebuilt from a class descriptor, so
+    multidex, inner classes, overloaded methods and unusual filenames resolve
+    correctly.
+92. `ReportLinks.prepare()` still stops pre-generating viewer pages at 300, but
+    a page a displayed finding needs is written on demand up to 1500 pages. A
+    missing source file or an out-of-range line renders as plain text rather
+    than a dead anchor.
+93. The HTML dynamic-loading section shows at most 20 findings across all five
+    collections combined, deduplicated and prioritised for the analyst. The
+    detection result, the banner, completeness and `report.json` are unchanged;
+    the limit is presentation only.
+94. Viewer pages are generated for displayed dynamic findings only; findings
+    omitted from the HTML do not cause extra viewer files unless some other
+    displayed evidence (for example a reach path) needs the page.
+95. Registry count validation uses 472 APIs (55 features, 162 techniques, 28
+    indicator sets, 5 primitives). A mismatch is still a warning; the count
+    check is never removed to silence it.
+96. Registry errors and warnings are shown as such in the HTML; informational
+    validation messages (optional corroboration, inactive APIs, the
+    registry-wide API000201 reference in F10_T01, composite technique
+    requirements, the acyclic dependency graph and the registry counts) stay in
+    a collapsed section and in `report.json`.

@@ -87,7 +87,7 @@ def test_f09_t04_needs_a_strong_intent_action(registries):
     )
 
 
-def test_f09_t04_detected_with_a_strong_app_intent_action(registries):
+def test_f09_t04_string_only_requires_context_even_with_strong_intent_action(registries):
     by_technique = {
         "F09_T04": [
             indicator("image/*", "mime_type"),
@@ -95,7 +95,7 @@ def test_f09_t04_detected_with_a_strong_app_intent_action(registries):
         ]
     }
     result = results_by_id(registries, by_technique)["F09_T04"]
-    assert result.status == "detected"
+    assert result.status == "context_required"
     assert result.evidence_basis == "indicator_only"
     assert result.confirming_apis == []
 

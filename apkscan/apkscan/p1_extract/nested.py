@@ -115,20 +115,26 @@ def _kind(data: bytes) -> str:
     return "unknown"
 
 
-def _read_zip_entry(zf: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
+def _read_zip_entry(zf: zipfile.ZipFile, info: zipfile.ZipInfo, limit: int) -> bytes:
     if info.flag_bits & 0x1:
         info.flag_bits &= ~0x1
     with zf.open(info) as handle:
-        return handle.read()
+        data = handle.read(limit + 1)
+    if len(data) > limit:
+        raise RuntimeError("nested entry exceeds output budget")
+    return data
 
 
 def _decompress_zlib(data: bytes, limit: int) -> tuple[bytes, bool]:
     """Decompress a zlib stream; tolerate stored blocks and truncation."""
     try:
         decompressor = zlib.decompressobj()
+        if limit <= 0:
+            return b"", False
         out = decompressor.decompress(data, limit)
-        out += decompressor.flush()
-        return out, decompressor.eof
+        # max_length is a hard output limit; flush() is not. Do not flush an
+        # incomplete stream past the budget.
+        return out, decompressor.eof and not decompressor.unconsumed_tail
     except zlib.error as exc:
         log.debug("zlib payload failed: %s", exc)
         return b"", False
@@ -255,7 +261,7 @@ def _inspect_zip(
                 )
                 continue
             try:
-                inner = _read_zip_entry(archive, info)
+                inner = _read_zip_entry(archive, info, min(budget.remaining_bytes, config.max_uncompressed_bytes))
             except (RuntimeError, zlib.error, zipfile.BadZipFile, OSError) as exc:
                 report.finding(
                     "nested_extraction_failed",

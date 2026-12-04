@@ -72,7 +72,9 @@ def test_file_manager_does_not_detect_surveillance_features(tmp_path):
         )
 
     html = (sample / "report.html").read_text(encoding="utf-8")
-    assert "Why not detected" in html
+    # The normal layout has no call-graph sections; it says so explicitly.
+    assert "Reachability not analysed" in html
+    assert "Why not detected" not in html
 
 
 def test_why_not_detected_lists_missing_evidence(tmp_path):

@@ -202,11 +202,28 @@ class OriginClassifier:
                 return family
         return None
 
+    def declared_library_component(self, descriptor: str) -> str | None:
+        """A manifest-declared component that lives in a known library root.
+
+        ``androidx.core.app.CoreComponentFactory``, ``androidx.work.*`` and
+        ``androidx.core.content.FileProvider`` are registered by the manifest
+        but are library code, never app code.  The evidence is the declaration
+        *plus* a curated library prefix: neither alone is enough.
+        """
+        if not (descriptor in self.declared_classes or any(
+            descriptor.startswith(prefix) for prefix in self.component_prefixes
+        )):
+            return None
+        return self.library_name_hint(descriptor)
+
     def origin_reason(self, descriptor: str) -> str:
         """Why a non-simple origin was assigned (report and debugging)."""
         renamed = self.renamed_reason(descriptor)
         if renamed:
             return renamed
+        declared_library = self.declared_library_component(descriptor)
+        if declared_library:
+            return f"declared_library_component:{declared_library}"
         if self.structural_family(descriptor):
             return f"structural_library:{self.structural_family(descriptor)}"
         signature_family = self.method_signature_family(descriptor)
@@ -285,6 +302,7 @@ class OriginClassifier:
     def is_library(self, descriptor: str) -> bool:
         return bool(
             self.renamed_reason(descriptor)
+            or self.declared_library_component(descriptor)
             or self.structural_family(descriptor)
             or self.method_signature_family(descriptor)
             or self.characteristic_string_family(descriptor)

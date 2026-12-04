@@ -1,3 +1,5 @@
+> **Round 12 (0.2.1):** See [Round 12 changes and validation](../ROUND12_CHANGES.md) for the current report/evidence policy, installation instructions and remaining limitations. Historical notes below may describe earlier releases.
+
 # apkscan
 
 `apkscan` is a **static** Android APK malware-capability analyzer written in
@@ -50,6 +52,8 @@ apkscan analyze sample.apk -o out/ --no-manifest --max-class-errors 10
 apkscan analyze sample.apk -o out/ --json-only --full
 apkscan analyze sample.apk -o out/ --index-mode full
 apkscan analyze sample.apk -o out/ --extra-dex unpacked/classes.dex
+apkscan analyze sample.apk -o out/ --call-graph
+apkscan analyze sample.apk -o out/ --call-graph --debug
 apkscan analyze-dex classes.dex -o out/ --json-only
 ```
 
@@ -60,6 +64,9 @@ Per-sample output is written to `<outdir>/<sha256>/`.
 | `-o, --outdir` | Output root (required). |
 | `--no-manifest` | Skip manifest analysis; manifest-dependent techniques become `not_evaluated`. |
 | `--max-class-errors N` | Stop processing further classes after N class failures (default 50). |
+| `--call-graph` | Opt in to the call graph and entry-point reachability (phase 3.5). Off by default: without it every DEX is scanned and matched exactly as before, and no reachability is computed or reported. |
+| `--debug` | Write debug artefacts. `reachability.json` is written only with `--debug` **and** `--call-graph`. |
+| `--no-reachability` | Deprecated alias. Reachability is opt-in via `--call-graph`; in normal mode there is nothing to disable. |
 | `--json-only` | Skip `report.html` and the smali viewer. |
 | `--full` | Report every technique; the default scope is `matched_technique_only`. |
 | `--index-mode {hits-only,full}` | `hits-only` (default) indexes method headers plus only the instructions that produced an API or string hit; `full` indexes every instruction. |
@@ -212,46 +219,89 @@ Gates added in round 6:
   dropper-visible families (F35 install/launch, F36 hide-icon, F37 persistence)
   are still evaluated.
 
-### Reachability, entry points and dead code
+### Reachability, entry points and dead code (opt-in)
 
-Every hit is annotated with `reachable_from_entry`, `reach_entry`, the shortest
-`reach_path` (up to 8 hops, phase 3.5) and a `reach_class`:
-`app_reachable` (a path from an APP entry point exists), `library_driven`
-(reachable only from a library manifest component), `unreachable` (dead code)
-or `unknown` (the entry point's ownership itself cannot be decided). The call
-graph is built in
-the same disassembly pass as the hits: every `invoke-*` instruction is an edge,
-and `const-string` values that name analysed classes are reflection targets.
-Entry points are the manifest components, lifecycle/callback methods
-(`onCreate`, `onStartCommand`, `onReceive`, `onAccessibilityEvent`,
-`onNotificationPosted`, …), static initializers, `Thread`/`Runnable`/
-`AsyncTask`/`Handler` targets, listener callbacks and reflected classes.
+Reachability is **optional**: it only runs with `--call-graph`. In the default
+normal mode every class, method and `invoke-*` instruction is still scanned and
+matched, origin is classified, and the engine applies manifest/indicator/arg/
+primitive rules. What does *not* happen is the call graph: no edges, no entry
+points, no `reach_*` fields, no `reachability` object and no reachability
+section — `report.html` says "Reachability not analysed (run with --call-graph)".
+
+With `--call-graph` the graph is built in the same disassembly pass as the hits
+(so a 700k-instruction APK costs one pass, not two): every `invoke-*` is an
+edge, resolved through the class hierarchy; `new-instance` adds a constructor
+edge; listener registration (`setOnClickListener`, …), `Handler.post`,
+`Thread.start`, `Executor.execute`/`submit`/`executeOnExecutor` and `AsyncTask`
+add callback edges (`run`, `onClick`, `handleMessage`, …); and a `const-string`
+naming an analysed class adds a reflection edge. Entry points are the manifest
+components (classified by the origin of the component class itself, so an
+app Activity extending an androidx base class is an APP entry while a declared
+WorkManager/FileProvider service is a LIBRARY entry), the Application class,
+static initializers, lifecycle/callback methods, thread/listener targets and
+reflected classes.
+
+Every hit gets `reachable_from_entry`, `reach_entry`, the shortest `reach_path`
+(up to 8 hops) and a `reach_class`: `app_reachable`, `library_driven`,
+`unreachable` or `unknown`.
 
 Behaviour gating:
 
 * `detected` needs app-origin evidence in a method an entry point can reach;
 * an app-origin hit in a method no entry point reaches goes to the `dead_code`
-bucket, is listed in `technique.dead_code_evidence` and the
-`dead_code_evidence` limitation, and never raises a status;
-* when reachability cannot be decided (no entry point resolved) the technique
-  is capped at `partial_evidence` with `cap_reason: reachability_unknown`;
+  bucket, is listed in `technique.dead_code_evidence` and the report's
+  `dead_code` section, and never raises a status;
+* when reachability cannot be decided the technique is capped at
+  `partial_evidence` with `cap_reason: reachability_unknown`;
 * library-origin hits stay `library_evidence` whatever their reachability, and
   an app-origin hit reached only from a library entry (`library_driven`) is
-  library evidence too: no app entry point can drive it;
+  library evidence too;
 * a path through a library wrapper still counts when it starts at an APP entry
   point; `reach_intent_frame` records the first app-origin frame whose callee
-  is library/unknown code (the place where app code hands control to a bundled
-  library on the way to the hit).
+  is library/unknown code.
 
-The JSON report gains `reachability` (entry-point kinds and origins,
-graph/reached counts, `reach_classes`, intent-frame count) and
+**Incomplete reachability.** Dead code is only claimed when the analysis can
+actually prove absence. If dynamic code loading is present (app-origin loader
+or native load, or unresolved reflection), an encrypted/unknown payload was not
+unpacked, a native loader with JNI exports is present, or a manifest-declared
+component is missing from the analysed DEX, then `unreachable` becomes
+`unknown` (never `dead_code`) and the report states
+`reachability incomplete: <reason>`. `report.reachability.incomplete_reason`
+carries the same text.
+
+The JSON report gains `mode` (`normal` or `call_graph`), `reachability`
+(entry-point kinds and origins, graph/reached counts, `reach_classes`,
+intent-frame count, `incomplete`, `incomplete_reason`) and, in call-graph mode,
 `stats.entry_points`, `reachable_hits`, `library_driven_hits`,
-`unreachable_hits` and `unknown_reach_hits` (app-origin only, except
-`library_driven_hits`). Every evidence, library-evidence and dead-code row
-carries `reachable`, `reach_class`, `reach_entry`, `reach_path` and
-`reach_intent_frame`. `--no-reachability` disables the phase and restores the
-pure static-evidence behaviour; `reachability.json` is always written and
-records `enabled`.
+`unreachable_hits` and `unknown_reach_hits`. Every evidence, library-evidence
+and dead-code row carries `reachable`, `reach_class`, `reach_entry`,
+`reach_path` and `reach_intent_frame`. Normal-mode `report.json` and
+`api_matches.json` omit every `reach_*` key. `reachability.json` is written
+only with `--debug` **and** `--call-graph`.
+
+### Dynamic code loading (always on)
+
+Dynamic-code-loading detection does **not** need the call graph, so it runs in
+both modes. The disassembly pass records app-origin use of
+`DexClassLoader`, `InMemoryDexClassLoader`, `PathClassLoader`,
+`BaseDexClassLoader`, `DexFile.loadDex`, `ClassLoader.loadClass` /
+`Class.forName`, `Class.getMethod`/`getDeclaredMethod` / `Method.invoke` /
+`setAccessible`, `System.load`/`loadLibrary` and `Runtime.load`/`loadLibrary`,
+`Context.createPackageContext`, and `PackageInstaller` sessions, together with
+the constant path/class name the same method loaded into the argument register
+(or `unresolved` when it is computed at runtime).
+
+`report.json` gains a top-level `dynamic_code_loading` object:
+`present`, a one-line `summary` such as
+"Dynamic code loading present: DEX/class loader (Ldalvik/system/DexClassLoader;-><init>) at Lx/y;->z (line N), loaded target '/…/payload.dex'",
+every `call_sites` row (class, method, line, smali file, api, kind, origin,
+constant/state) and `library_dynamic_loading` for loader calls in library code.
+`report.html` shows a prominent "Dynamic code loading is present in this app"
+banner only when `present` is true, and the console summary prints the one-line
+summary. Library loader calls are listed separately and never raise the banner,
+unless `--call-graph` proves app code drives them (`app_reachable`) or their
+origin is unknown. When a loader site exists the caller origin is also part of
+the console output.
 
 ### Behaviour findings and the dropper verdict
 
@@ -354,12 +404,28 @@ Unknown keys are reported as `unknown_manifest_signal_match_key` errors in
 ├── manifest.xml              # decoded manifest, when available
 ├── dex/                      # extracted classes*.dex in numeric order
 ├── disasm/                   # smali-style text, one file per class
-└── viewer/                   # HTML copies of hit-bearing smali files (line anchors)
+├── viewer/                   # HTML copies of the classes the report links to (line anchors)
+└── reachability.json         # only with --call-graph AND --debug
 ```
 
-`report.html` links each hit to `viewer/<class>.smali.html#L<line>`. Line
-numbers are produced by the single `emit()` writer used while disassembling, so
-they always match the files on disk.
+`report.html` has two layouts: the normal layout lists
+features → techniques → evidence with origin/API/class/method/line and no
+reachability columns or paths; the call-graph layout adds the reachability
+summary, per-evidence reach class/entry/shortest path/intent frame, separate
+`library_evidence` and `dead_code` sections and the "why not detected" table.
+
+Every location in `report.html` is a hyperlink: evidence rows, API hits,
+indicator hits, call-graph path frames, dynamic-loading call sites, library and
+dead-code rows all open `viewer/<class>.smali.html#L<line>`, and manifest
+components open `viewer/manifest.xml.html#L<line>` (or `manifest.xml` when the
+manifest is binary AXML). Viewer pages are generated **only** for classes the
+report actually references, so the default output stays small. The URLs are
+relative, use forward slashes and percent-encode special characters (`$` in
+`Foo$1` becomes `%24`, spaces `%20`), so the folder opens directly from disk on
+Windows and Linux without a web server. Every link target is verified when the
+report is written: a location whose page cannot be written is rendered as plain
+text, never as a dead link. Line numbers are produced by the single `emit()`
+writer used while disassembling, so they always match the files on disk.
 
 ---
 
@@ -409,7 +475,8 @@ writer's counter at the moment the instruction is emitted.
 | 1 | `p1_extract/` | APK/DEX | `dex/`, `manifest.xml`, `extraction_report.json` |
 | 2 | `p2_disasm/` | DEX bytes | `disasm/`, `disassembly_index.jsonl`, `strings.jsonl` |
 | 3 | `p3_apimatch/` | instructions | `api_matches.jsonl` |
-| 3.5 | `p11_reach/` | call graph + manifest | `reachability.json`, reach fields in `api_matches.jsonl` |
+| 3.4 | `p12_dynamic/` | loader/reflection call sites | `dynamic_code_loading` in `report.json` |
+| 3.5 | `p11_reach/` (opt-in) | call graph + manifest | `reachability.json` (with `--debug`), reach fields in `api_matches.jsonl` |
 | 4 | `p4_mapping/` | hits | `preliminary_features.json` |
 | 5 | `p5_manifest/` | manifest + res/xml | `manifest_evidence.json` |
 | 6 | `p6_indicators/` | strings | `indicators.json` |
@@ -478,7 +545,7 @@ The suite builds its own network-free fixtures: a minimal DEX writer
 const strings, SMS calls, callbacks and `/range` invokes, then packs them into
 APKs. No malware is downloaded or executed.
 
-Result at the time of writing: **159 passed** (see the table below for what they
+Result at the time of writing: **178 passed** (see the table below for what they
 cover).
 
 | Area | Tests |
@@ -504,6 +571,11 @@ cover).
 | Round 5: grouping | library-only feature is collapsed in the HTML |
 | `--extra-dex` | supplied payload completes the analysis, its sha256/source are reported, invalid input exits 2 |
 | Overlay validation | all ten signals validate; an unknown `match` key is an error in `registry_issues.json` |
+| Round 9: call-graph opt-in | a spy proves `p11_reach` never runs without `--call-graph`; normal `report.json` has no `reach_*` key and no reachability section |
+| Round 9: four cases | detected (app-reachable), `dead_code` (unreachable app method), `library_evidence` (`library_driven` service), detected via `Thread.start` → `run`; declared app component stays an APP entry |
+| Round 9: incomplete | missing declared component + `DexClassLoader` turns `unreachable` into `unknown` (`cap_reason=reachability_unknown`); encrypted payload → `payload_unresolved`; banner present |
+| Round 9: dynamic loading | loader detected in both modes with constant path; unresolved `Class.forName` listed unresolved; library-only loader does not raise the banner |
+| Round 9: report links | every href resolves to an existing file and anchor, inner classes (`Foo$1` → `%24`) and spaced paths pass, missing targets render as plain text |
 
 ---
 
@@ -526,3 +598,75 @@ cover).
   against that interface and its app subclasses, not against all implementors.
 
 See `docs/ASSUMPTIONS.md` for every interpretation decision.
+
+## Round 10: evidence contract, uncertainty-aware reachability, small output
+
+* **One evidence policy** (`apkscan/evidence.py`). Every API hit carries a
+  `contract` with `api_id`, `registry_tier`, `code_origin {type, confidence,
+  reasons}`, `reachability {state, from_app_entry, from_library_entry,
+  resolution_confidence}`, `invocation_present`, `runtime_execution`
+  (always `not_evaluated`), `coverage` and `location {dex, class, method,
+  descriptor, instruction_offset, smali_line}`. Origin never changes the
+  registry tier; API presence, origin, graph reachability, runtime execution
+  and coverage stay separate concepts in JSON and HTML.
+* **Reachability states** are `reachable`, `possibly_reachable`,
+  `not_reached`, `unknown` and `not_evaluated`. Entry points are split into
+  confirmed roots (manifest components, the Application class) and heuristic
+  possible roots (other lifecycle methods, static initializers, thread and
+  listener targets). Reachability is computed once per root category
+  (`app`, `manifest_library`, `heuristic`) and classification is derived from
+  the full set, so a method an app entry reaches is `app_reachable` even when a
+  library component reaches it in fewer hops. Only `app_reachable` evidence can
+  raise a technique to `detected`.
+* **Dynamic code loading** raises the banner only for app-origin real loaders
+  (`DexClassLoader`, `PathClassLoader`/`BaseDexClassLoader`, `InMemoryDexClassLoader`,
+  `DexFile.loadDex`, `System.load`/`Runtime.load`) or non-constant reflection in
+  app code. Constant-name reflection and reflection/class loading in library or
+  unknown-origin code are listed under `reflection_sites`; `System.loadLibrary`
+  is `ordinary_native_loading` (a native coverage note). Only a real loader, an
+  encrypted payload, a native loader or a missing declared component can make
+  reachability `incomplete`; reflection never does.
+* **Default output is small**: `report.json`, `report.html`, `manifest.xml`,
+  `disasm/` and `viewer/` pages for referenced classes only. Every other
+  artefact is written with `--debug`; `api_matches.json` is gone (only
+  `api_matches.jsonl` remains, debug-only), and `registry_issues.json` /
+  `disasm_errors.json` are written only when non-empty (summarised in
+  `report.json` as `registry_issue_summary` / `disasm_error_summary`).
+* **HTML is autoescaped** (`Environment(autoescape=True)`; the `.html.j2`
+  suffix never matched `select_autoescape(["html"])`).
+* **Registry/packaging**: `API000344` is the nested
+  `Landroid/accessibilityservice/GestureDescription$Builder;-><init>()V`
+  constructor; the wheel ships `p10_report/templates/*.html.j2` and the
+  registry JSON files as package data, so a clean install resolves them with no
+  `APKSCAN_REGISTRY_DIR`.
+
+## Round 11: source navigation, bounded dynamic view, clean registry validation
+
+* **Class and method names are clickable.** Every evidence table that shows a
+  class or method (feature/technique evidence, confirming and other matched
+  APIs, dynamic loading, library evidence, dead code, behaviour findings) links
+  the class, the method and the location to the *same* recorded
+  `smali_file#L<line>` in the offline viewer. The `loc()`/`ReportLinks.link()`
+  helper is reused; nothing is reconstructed from class descriptors, so
+  multidex, inner classes (`Foo$1` -> `Foo%241`), overloaded methods, obfuscated
+  names and paths with spaces/nested directories all resolve. Missing files,
+  out-of-range line numbers and failed writes render as plain text, never as a
+  dead link.
+* **Viewer pages are written on demand.** `ReportLinks.prepare()` still
+  pre-generates at most 300 pages; a page a *displayed* finding still needs is
+  written lazily (hard ceiling 1500) so evidence past the pre-generation budget
+  keeps its link. Pages for findings omitted from the HTML are not generated.
+* **The HTML shows at most 20 dynamic-loading findings across all five
+  collections combined**, ordered by analyst usefulness (app DEX/executable
+  loaders, other app-reachable dynamic loading, app class loading/reflection,
+  library dynamic loading, routine reflection and native loads), deduplicated by
+  call site. A summary states "Showing N of M ... the remaining K findings are
+  available in report.json". Detection, the warning banner, completeness and
+  `report.json` are untouched; the limit is a separate presentation view
+  (`dynamic_presentation()`).
+* **Registry validation is clean.** The expected API count is 472, so the
+  bundled registries validate with zero errors and zero warnings. The HTML
+  registry section separates errors/warnings from informational messages and
+  shows a compact "Registry validation successful — 472 APIs, ..." summary,
+  with the informational messages kept inside a collapsed section and still
+  present in `report.json` / `registry_issues.json`.

@@ -232,8 +232,8 @@ def main() -> int:
     features = feature_registry["features"]
     techniques = sum(len(feature["techniques"]) for feature in features)
     problems = []
-    if len(api_registry["api_signatures"]) != 464:
-        problems.append(f"expected 464 API signatures, got {len(api_registry['api_signatures'])}")
+    if len(api_registry["api_signatures"]) != 472:
+        problems.append(f"expected 472 API signatures, got {len(api_registry['api_signatures'])}")
     if len(features) != 55:
         problems.append(f"expected 55 features, got {len(features)}")
     if techniques != 162:

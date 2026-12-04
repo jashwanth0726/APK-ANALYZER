@@ -34,6 +34,8 @@
   th { color:var(--muted); font-weight:500; text-transform:uppercase; font-size:10.5px; letter-spacing:.06em; }
   a { color:#7cc4ff; text-decoration:none; }
   a:hover { text-decoration:underline; }
+  a.loc { font-family: ui-monospace,Consolas,monospace; }
+  span.loc { font-family: ui-monospace,Consolas,monospace; }
   ul.reasons { margin:6px 0 12px; padding-left:18px; }
   ul.reasons li { margin:2px 0; }
   .pass { color:#86efac; } .fail { color:#fca5a5; }
@@ -42,6 +44,8 @@
   .banner { margin:22px 0 10px; padding:14px 16px; border-radius:10px; border:1px solid; }
   .banner.incomplete { background:#3f1212; border-color:#7f1d1d; color:#fecaca; }
   .banner.partial { background:#3a2a0c; border-color:#78350f; color:#fde68a; }
+  .banner.dynamic { background:#3a1d0c; border-color:#9a3412; color:#fed7aa; }
+  .banner.info { background:#12212e; border-color:#1e3a5f; color:#bfdbfe; }
   .banner h3 { margin:0 0 4px; font-size:15px; } .banner p { margin:4px 0; }
   .banner ul { margin:6px 0 0; padding-left:18px; }
   .section-note { margin:4px 0 12px; color:var(--muted); }
@@ -54,20 +58,24 @@
 </style>
 </head>
 <body>
+{% macro code_link(rel, line, label) %}{% if label %}{{ loc(rel, line, label) }}{% else %}<span class="muted">&mdash;</span>{% endif %}{% endmacro %}
+{% macro class_method(rel, line, class_name, method) %}<span class="mono">{{ code_link(rel, line, class_name) }}</span><br><span class="muted mono">{{ code_link(rel, line, method) }}</span>{% endmacro %}
 {% macro api_table(title, hits, cap) %}
 <div class="subhead">{{ title }}{% if hits %} ({{ hits|length }}){% endif %}</div>
 {% if hits %}
 <table>
-  <tr><th>API</th><th>Class &rarr; method</th><th>Reachability</th><th>Match</th><th>Origin</th><th>Confidence</th><th>Location</th></tr>
+  <tr><th>API</th><th>Class &rarr; method</th>{% if call_graph %}<th>Reachability</th>{% endif %}<th>Match</th><th>Origin</th><th>Confidence</th><th>Location</th></tr>
   {% for hit in hits[:cap] %}
   <tr>
     <td class="mono">{{ hit.api_id }}</td>
-    <td class="mono">{{ hit.calling_class }}<br><span class="muted">{{ hit.location.method }}{{ hit.location.descriptor }}</span></td>
-    <td>{% if hit.reachable_from_entry is true %}<span class="pass">reachable</span>{% elif hit.reachable_from_entry is false %}<span class="fail">dead code</span>{% else %}<span class="muted">unknown</span>{% endif %}{% if hit.reach_path %}<br><span class="mono muted" style="font-size:10px">{{ hit.reach_path|join(" &rarr; ") }}</span>{% endif %}</td>
+    <td class="mono">{{ class_method(hit.location.smali_file, hit.location.line, hit.calling_class, hit.location.method ~ hit.location.descriptor) }}</td>
+    {% if call_graph %}
+    <td>{% if hit.reachable_from_entry is true %}<span class="pass">{{ hit.reach_class or "reachable" }}</span>{% elif hit.reachable_from_entry is false %}<span class="fail">not reached</span>{% else %}<span class="muted">{{ hit.reach_class or "unknown" }}</span>{% endif %}{% if hit.reach_intent_frame %}<br><span class="mono muted" style="font-size:10px">intent: {{ hit.reach_intent_frame }}</span>{% endif %}</td>
+    {% endif %}
     <td>{{ hit.match_type }}<br><span class="muted">{{ hit.matched_via }}</span></td>
     <td>{{ hit.origin }}</td>
     <td>{{ hit.origin_confidence }}</td>
-    <td><a href="viewer/{{ hit.location.smali_file }}.html#L{{ hit.location.line }}">{{ hit.location.dex }}:{{ hit.location.line }}</a></td>
+    <td>{{ loc(hit.location.smali_file, hit.location.line, hit.location.dex ~ ":" ~ hit.location.line) }}</td>
   </tr>
   {% endfor %}
 </table>
@@ -87,14 +95,42 @@
     <div class="card"><div class="k">Classes</div><div class="v">{{ report.stats.classes }}</div></div>
     <div class="card"><div class="k">Instructions</div><div class="v">{{ report.stats.instructions }}</div></div>
     <div class="card"><div class="k">API hits</div><div class="v">{{ report.stats.api_hits }}</div></div>
+    <div class="card"><div class="k">Analysis mode</div><div class="v" style="font-size:13px">{{ report.mode }}</div></div>
+    {% if call_graph %}
     <div class="card"><div class="k">Entry points</div><div class="v">{{ report.stats.entry_points }}</div></div>
     <div class="card"><div class="k">Reachable / library-driven / dead app hits</div><div class="v">{{ report.stats.reachable_hits }} / {{ report.stats.library_driven_hits }} / {{ report.stats.unreachable_hits }}</div></div>
+    {% endif %}
     <div class="card"><div class="k">Features detected</div><div class="v">{{ features | selectattr("status", "equalto", "detected") | list | length }}</div></div>
     <div class="card"><div class="k">Scope</div><div class="v" style="font-size:13px">{{ report.scope }}</div></div>
     <div class="card"><div class="k">Library-only features</div><div class="v">{{ library_only|length }}</div></div>
   </div>
 </header>
 <div class="wrap">
+
+{% if not call_graph %}
+<div class="banner info">
+  <h3>Reachability not analysed (run with --call-graph)</h3>
+  <p>Every class, method and <code>invoke-*</code> instruction was scanned and matched. Technique statuses rest on origin evidence only: app-origin evidence counts, library and unknown-origin evidence stays weak. No call graph, entry points or dead-code analysis was computed.</p>
+</div>
+{% endif %}
+
+<h2>What this report separates</h2>
+<table>
+  <tr><th>Concept</th><th>This sample</th><th>Meaning</th></tr>
+  <tr><td>API presence</td><td>{{ report.stats.api_hits }} hit(s), {{ report.stats.distinct_api_ids }} distinct API id(s)</td><td>An instruction or declaration matches a registry API. Never proof of malware or of execution.</td></tr>
+  <tr><td>Code origin</td><td>{{ report.stats.app_origin_hits }} app / {{ report.stats.library_origin_hits }} library / {{ report.stats.unknown_origin_hits }} unknown</td><td>Who wrote the calling class, with confidence and reasons. A package name is a hint, never proof.</td></tr>
+  <tr><td>Modelled reachability</td><td>{% if call_graph %}{{ report.stats.reachable_hits }} reachable / {{ report.stats.unreachable_hits }} not reached / {{ report.stats.unknown_reach_hits }} unknown{% else %}not analysed{% endif %}</td><td>A static call graph from entry points. Not evidence that the code ran.</td></tr>
+  <tr><td>Runtime execution</td><td>{{ report.runtime_execution.status or "not_evaluated" }}</td><td>The sample is never executed, installed or emulated.</td></tr>
+  <tr><td>Coverage</td><td>{{ report.coverage.analysis or "complete" }}</td><td>Which layers were analysed: extraction, manifest, DEX, native, payloads, graph.</td></tr>
+</table>
+
+{% if dynamic and dynamic.present %}
+<div class="banner dynamic">
+  <h3>Dynamic code loading is present in this app</h3>
+  <p>{{ dynamic.summary }}</p>
+  {% if dynamic.reachability_used %}<p class="muted">Selected call-site reachability is shown below; all call sites are in report.json.</p>{% endif %}
+</div>
+{% endif %}
 
 {% if report.analysis_completeness != "complete" %}
 <div class="banner {{ report.analysis_completeness }}">
@@ -111,9 +147,15 @@
 </div>
 {% endif %}
 
-{% if report.reachability.enabled %}
+{% if call_graph and report.reachability.enabled %}
 <h2>Reachability</h2>
-<p class="section-note">The call graph is built from every <code>invoke-*</code> instruction, starting at manifest components, lifecycle/callback methods, static initializers, thread and listener targets, and reflected classes. App-origin hits in methods no entry point reaches are reported as dead code and never raise a technique status; hits with unknown reachability cap their technique at partial evidence.</p>
+<p class="section-note">The call graph is built from every <code>invoke-*</code> instruction, starting at manifest components and the Application class (confirmed roots) and ordinary lifecycle, static-initializer, thread and listener targets (heuristic roots, reported as possibly reachable). Classification is derived from every root category that reaches a method, never from traversal order, so a method an app entry reaches is app-reachable even when a shorter library path also exists. Eligible hits reachable from modeled app or manifest library roots can support capability rules. No identified path is not proof of dead code.</p>
+{% if report.reachability.incomplete %}
+<div class="banner partial">
+  <h3>Reachability incomplete: {{ report.reachability.incomplete_reason }}</h3>
+  <p>The app can load or generate code this analysis cannot see, so methods no entry point reaches are reported as <strong>unknown</strong>, never as dead code.</p>
+</div>
+{% endif %}
 <table>
   <tr><th>Reachability entry kind</th><th>Count</th></tr>
   {% for kind, count in report.reachability.entry_point_kinds.items() %}
@@ -122,9 +164,37 @@
   <tr><td class="mono">reachable methods</td><td>{{ report.reachability.reached_nodes }} / {{ report.reachability.graph_nodes }}</td></tr>
   <tr><td class="mono">reached from app entries</td><td>{{ report.reachability.reach_classes.app_reachable or 0 }}</td></tr>
   <tr><td class="mono">reached only from library entries (library driven)</td><td>{{ report.reachability.reach_classes.library_driven or 0 }}</td></tr>
+  <tr><td class="mono">reached only from heuristic roots (possibly reachable)</td><td>{{ report.reachability.reach_classes.possibly_reachable or 0 }}</td></tr>
   <tr><td class="mono">unreachable (dead code)</td><td>{{ report.reachability.unreachable_nodes or 0 }}</td></tr>
   <tr><td class="mono">unknown entry ownership</td><td>{{ report.reachability.reach_classes.unknown or 0 }}</td></tr>
+  <tr><td class="mono">confirmed / heuristic entry points</td><td>{{ report.reachability.confirmed_entry_points }} / {{ report.reachability.heuristic_entry_points }}</td></tr>
+  <tr><td class="mono">truncated paths / depth-capped BFS</td><td>{{ report.reachability.truncated_paths }} / {{ "yes" if report.reachability.depth_capped else "no" }}</td></tr>
   <tr><td class="mono">paths with an intent frame</td><td>{{ report.reachability.intent_frames or 0 }}</td></tr>
+</table>
+{% if report.reachability.entries %}
+<div class="subhead">Entry points (first {{ report.reachability.entries|length }})</div>
+<table>
+  <tr><th>Entry</th><th>Kind</th><th>Origin</th><th>Category</th><th>Detail</th></tr>
+  {% for entry in report.reachability.entries[:40] %}
+  <tr><td>{{ frame(entry.node) }}</td><td class="mono">{{ entry.kind }}</td><td>{{ entry.origin }}</td><td class="mono">{{ entry.category }}{% if not entry.confirmed %} (possible){% endif %}</td><td class="muted">{{ entry.detail }}</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% endif %}
+
+{% if report.manifest.components %}
+<h2>Manifest components ({{ report.manifest.components|length }})</h2>
+<p class="section-note">Every declared component, linked to its line in {{ manifest_link() }}.</p>
+<table>
+  <tr><th>Name</th><th>Type</th><th>Exported</th><th>Source</th></tr>
+  {% for component in report.manifest.components[:60] %}
+  <tr>
+    <td>{{ manifest_link(component.name) }}</td>
+    <td>{{ component.type }}</td>
+    <td>{{ "yes" if component.exported else "no" }}</td>
+    <td>{{ manifest_link() }}</td>
+  </tr>
+  {% endfor %}
 </table>
 {% endif %}
 
@@ -203,12 +273,12 @@
   <tr><th>Class &rarr; method</th><th>Algorithm</th><th>Key source</th><th>Key length</th><th>Asset</th><th>Location</th></tr>
   {% for item in behaviours.get("payload_decryption") %}
   <tr>
-    <td class="mono">{{ item.class }}<br><span class="muted">{{ item.method }}</span></td>
+    <td class="mono">{{ class_method(item.smali_file, item.line, item.class, item.method) }}</td>
     <td class="mono">{{ item.algorithm or "unknown" }}</td>
     <td>{{ item.key_source }}</td>
     <td>{{ item.key_length }}</td>
     <td class="mono muted">{{ item.asset or "unresolved" }}</td>
-    <td><a href="viewer/{{ item.smali_file }}.html#L{{ item.line }}">{{ item.smali_file }}:{{ item.line }}</a></td>
+    <td>{{ loc(item.smali_file, item.line, item.smali_file ~ ":" ~ item.line) }}</td>
   </tr>
   {% endfor %}
 </table>
@@ -219,10 +289,10 @@
   <tr><th>Class &rarr; method</th><th>Steps</th><th>REQUEST_INSTALL_PACKAGES</th><th>Location</th></tr>
   {% for item in behaviours.get("installer_session") %}
   <tr>
-    <td class="mono">{{ item.class }}<br><span class="muted">{{ item.method }}</span></td>
+    <td class="mono">{{ class_method(item.smali_file, item.line, item.class, item.method) }}</td>
     <td class="mono muted">{{ item.steps|join(" &rarr; ") }}</td>
     <td>{{ "declared" if item.permission_declared else "not declared" }}</td>
-    <td><a href="viewer/{{ item.smali_file }}.html#L{{ item.line }}">{{ item.smali_file }}:{{ item.line }}</a></td>
+    <td>{{ loc(item.smali_file, item.line, item.smali_file ~ ":" ~ item.line) }}</td>
   </tr>
   {% endfor %}
 </table>
@@ -233,11 +303,11 @@
   <tr><th>Class &rarr; method</th><th>State</th><th>Target</th><th>Launcher activity</th><th>Location</th></tr>
   {% for item in behaviours.get("component_toggle") %}
   <tr>
-    <td class="mono">{{ item.class }}<br><span class="muted">{{ item.method }}</span></td>
+    <td class="mono">{{ class_method(item.smali_file, item.line, item.class, item.method) }}</td>
     <td>{{ item.state_name }}{% if item.state is not none %} ({{ item.state }}){% endif %}</td>
     <td class="mono muted">{{ item.target or "unresolved" }}</td>
     <td>{{ "yes" if item.target_launcher else "no" }}</td>
-    <td><a href="viewer/{{ item.smali_file }}.html#L{{ item.line }}">{{ item.smali_file }}:{{ item.line }}</a></td>
+    <td>{{ loc(item.smali_file, item.line, item.smali_file ~ ":" ~ item.line) }}</td>
   </tr>
   {% endfor %}
 </table>
@@ -252,7 +322,7 @@
     <td class="mono">{{ item.asset or "unresolved" }}</td>
     <td class="mono">{{ item.algorithm or "unknown" }}</td>
     <td>{{ item.status }}</td>
-    <td class="mono muted">{{ item.output or "&mdash;" }}{% if item.sha256 %} <span class="muted">{{ item.sha256[:12] }}</span>{% endif %}</td>
+    <td class="mono muted">{{ item.output or "—" }}{% if item.sha256 %} <span class="muted">{{ item.sha256[:12] }}</span>{% endif %}</td>
     <td class="muted">{{ item.reason }}</td>
   </tr>
   {% endfor %}
@@ -318,12 +388,16 @@
     <td>{{ feature.feature_id }} {{ feature.feature_name }}</td>
     <td><span class="badge {{ feature.status }}">{{ report.status_legend.get(feature.status, feature.status) }}</span></td>
     <td>{{ feature.severity }}</td>
-    <td class="mono">{{ feature.evidence_basis or "&mdash;" }}</td>
+    <td class="mono">{{ feature.evidence_basis or "—" }}</td>
   </tr>
   {% endfor %}
 </table>
 {% endif %}
-{% for feature in features %}
+{% for status in status_order %}
+{% set group = features|selectattr('status', 'equalto', status)|list %}
+{% if group %}
+<details class="status-group" {% if status == "detected" %}open{% endif %}><summary><strong>{{ status|replace('_', ' ')|title }} ({{ group|length }})</strong></summary><div class="body">
+{% for feature in group %}
 <details {% if feature.status == "detected" %}open{% endif %}>
   <summary>
     <span class="badge {{ feature.status }}">{{ feature.status }}</span>
@@ -337,7 +411,7 @@
       {% for reason in feature.reasons %}<li class="{{ 'pass' if reason.startswith('[PASS]') else ('fail' if reason.startswith('[FAIL]') else 'muted') }}">{{ reason }}</li>{% endfor %}
     </ul>
     {% for technique in techniques[feature.feature_id] %}
-    <details>
+    <details {% if technique.status == "detected" %}open{% endif %}>
       <summary>
         <span class="badge {{ technique.status }}">{{ technique.status }}</span>
         <strong>{{ technique.technique_id }}</strong> {{ technique.technique_name }}
@@ -360,38 +434,55 @@
         </table>
         {% endif %}
         {% if technique.evidence %}
+        {% if call_graph %}
         <div class="subhead">Evidence (origin / reachability / API / class &rarr; method / line)</div>
         <table>
-          <tr><th>Kind</th><th>Detail</th><th>Origin</th><th>Reachability</th><th>Entry path / intent frame</th><th>API</th><th>Class</th><th>Method</th><th>Line</th></tr>
+          <tr><th>Kind</th><th>Detail</th><th>Origin</th><th>Reachability</th><th>Entry path / intent frame</th><th>API</th><th>Class</th><th>Method</th><th>Location</th></tr>
           {% for item in technique.evidence[:30] %}
           <tr>
             <td class="mono">{{ item.kind }}</td>
             <td class="muted">{{ item.detail }}</td>
-            <td>{{ item.origin or "&mdash;" }}</td>
-            <td>{% if item.reachable is true %}<span class="pass">{{ item.reach_class or "reachable" }}</span>{% elif item.reachable is false %}<span class="fail">dead code</span>{% else %}<span class="muted">{{ item.reach_class or "unknown" }}</span>{% endif %}{% if item.reach_intent_frame %}<br><span class="mono muted" style="font-size:10px">intent: {{ item.reach_intent_frame }}</span>{% endif %}</td>
-            <td class="mono muted" style="font-size:10px">{{ item.reach_path|join(" &rarr; ") or "&mdash;" }}</td>
-            <td class="mono">{{ item.api_id or "&mdash;" }}</td>
-            <td class="mono">{{ item.class_name or "&mdash;" }}</td>
-            <td class="mono">{{ item.method or "&mdash;" }}</td>
-            <td>{{ item.line or "&mdash;" }}</td>
+            <td>{{ item.origin or "—" }}</td>
+            <td>{% if item.reachable is true %}<span class="pass">{{ item.reach_class or "reachable" }}</span>{% elif item.reachable is false %}<span class="fail">not reached</span>{% else %}<span class="muted">{{ item.reach_class or "unknown" }}</span>{% endif %}{% if item.reach_intent_frame %}<br><span class="mono muted" style="font-size:10px">intent: {{ item.reach_intent_frame }}</span>{% endif %}</td>
+            <td class="mono muted" style="font-size:10px">{% for node in item.reach_path %}{{ frame(node) }}{% if not loop.last %} &rarr; {% endif %}{% else %}&mdash;{% endfor %}</td>
+            <td class="mono">{{ item.api_id or "—" }}</td>
+            <td class="mono">{% if item.location and item.location.smali_file %}{{ loc(item.location.smali_file, item.line, item.class_name or "—") }}{% else %}{{ item.class_name or "—" }}{% endif %}</td>
+            <td class="mono">{% if item.location and item.location.smali_file %}{{ loc(item.location.smali_file, item.line, item.method or "—") }}{% else %}{{ item.method or "—" }}{% endif %}</td>
+            <td>{% if item.location and item.location.smali_file %}{{ loc(item.location.smali_file, item.line, item.line) }}{% else %}{{ item.line or "—" }}{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </table>
+        {% else %}
+        <div class="subhead">Evidence (origin / API / class &rarr; method / line)</div>
+        <table>
+          <tr><th>Kind</th><th>Detail</th><th>Origin</th><th>API</th><th>Class</th><th>Method</th><th>Location</th></tr>
+          {% for item in technique.evidence[:30] %}
+          <tr>
+            <td class="mono">{{ item.kind }}</td>
+            <td class="muted">{{ item.detail }}</td>
+            <td>{{ item.origin or "—" }}</td>
+            <td class="mono">{{ item.api_id or "—" }}</td>
+            <td class="mono">{% if item.location and item.location.smali_file %}{{ loc(item.location.smali_file, item.line, item.class_name or "—") }}{% else %}{{ item.class_name or "—" }}{% endif %}</td>
+            <td class="mono">{% if item.location and item.location.smali_file %}{{ loc(item.location.smali_file, item.line, item.method or "—") }}{% else %}{{ item.method or "—" }}{% endif %}</td>
+            <td>{% if item.location and item.location.smali_file %}{{ loc(item.location.smali_file, item.line, item.line) }}{% else %}{{ item.line or "—" }}{% endif %}</td>
           </tr>
           {% endfor %}
         </table>
         {% endif %}
-        {% if technique.dead_code_evidence %}
-        <div class="subhead">Dead code (app-origin, unreachable from every entry point; never capability)</div>
+        {% endif %}
+        {% if call_graph and technique.dead_code_evidence %}
+        <details><summary>Unreached code ({{ technique.dead_code_evidence|length }})</summary><div class="body">
         <table>
-          <tr><th>API</th><th>Class &rarr; method</th><th>Reach class</th><th>Line</th><th>File</th></tr>
+          <tr><th>API</th><th>Class &rarr; method</th><th>Reach class</th><th>Location</th></tr>
           {% for item in technique.dead_code_evidence[:20] %}
           <tr>
             <td class="mono">{{ item.api_id }}</td>
-            <td class="mono">{{ item.class }}<br><span class="muted">{{ item.method }}</span></td>
+            <td class="mono">{{ class_method(item.smali_file, item.line, item.class, item.method) }}</td>
             <td class="muted">{{ item.reach_class or "unreachable" }}</td>
-            <td>{{ item.line }}</td>
-            <td class="mono muted">{{ item.smali_file }}</td>
+            <td>{{ loc(item.smali_file, item.line, item.line) }}</td>
           </tr>
           {% endfor %}
-        </table>
+        </table></div></details>
         {% endif %}
         {% if technique.cap_reason %}<div class="notice">Status capped: <span class="mono">{{ technique.cap_reason }}</span></div>{% endif %}
         {% if technique.permission_missing %}<div class="notice">Detected from app-origin API and indicator evidence, but a required runtime permission is missing from the manifest (<code>permission_missing=true</code>).</div>{% endif %}
@@ -401,9 +492,9 @@
         </ul>
         {% if technique.manifest %}
         <table>
-          <tr><th>Manifest evidence</th><th>Strength</th><th>State</th><th>Detail</th></tr>
+          <tr><th>Manifest evidence</th><th>Strength</th><th>State</th><th>Detail</th><th>Source</th></tr>
           {% for item in technique.manifest %}
-          <tr><td>{{ item.kind }}</td><td>{{ item.strength }}</td><td>{{ "yes" if item.satisfied else "no" }}</td><td class="muted">{{ item.detail }}</td></tr>
+          <tr><td>{{ item.kind }}</td><td>{{ item.strength }}</td><td>{{ "yes" if item.satisfied else "no" }}</td><td class="muted">{{ item.detail }}</td><td>{{ manifest_link("manifest.xml") }}</td></tr>
           {% endfor %}
         </table>
         {% endif %}
@@ -415,10 +506,10 @@
           <tr>
             <td class="mono">{{ hit.set_id or "technique" }}</td>
             <td>{{ hit.value }}</td>
-            <td class="mono">{{ hit.type or "&mdash;" }}</td>
+            <td class="mono">{{ hit.type or "—" }}</td>
             <td>{{ hit.strength }}</td>
             <td>{{ hit.origin }}</td>
-            <td>{% if hit.location.dex == "resources" %}<span class="mono muted">{{ hit.location.smali_file }}:{{ hit.location.line }}</span>{% else %}<a href="viewer/{{ hit.location.smali_file }}.html#L{{ hit.location.line }}">{{ hit.location.dex }}:{{ hit.location.line }}</a>{% endif %}</td>
+            <td>{% if hit.location.dex == "resources" %}<span class="mono muted">{{ hit.location.smali_file }}:{{ hit.location.line }}</span>{% else %}{{ loc(hit.location.smali_file, hit.location.line, hit.location.dex ~ ":" ~ hit.location.line) }}{% endif %}</td>
           </tr>
           {% endfor %}
         </table>
@@ -427,33 +518,67 @@
         <div class="notice">No API call confirms this technique. The status rests on string constants/manifest entries.</div>
         {% endif %}
         {% if technique.library_evidence %}
-        <div class="subhead">Library-only evidence (never capability)</div>
+        <details><summary>Unconfirmed library / generic evidence ({{ technique.library_evidence|length }})</summary><div class="body">
         <table>
-          <tr><th>Kind</th><th>API / value</th><th>Origin</th><th>Why</th><th>Class &rarr; method</th><th>Line</th></tr>
+          <tr><th>Kind</th><th>API / value</th><th>Origin</th><th>Why</th><th>Class &rarr; method</th>{% if call_graph %}<th>Reach class</th>{% endif %}<th>Location</th></tr>
           {% for item in technique.library_evidence[:20] %}
           <tr>
             <td class="mono">{{ item.kind }}</td>
-            <td class="mono">{{ item.api_id or item.value or "&mdash;" }}</td>
+            <td class="mono">{{ item.api_id or item.value or "—" }}</td>
             <td>{{ item.origin }}</td>
-            <td class="muted">{{ item.origin_reason or "&mdash;" }}</td>
-            <td class="mono">{{ item.class }}<br><span class="muted">{{ item.method }}</span></td>
-            <td>{{ item.line }}</td>
+            <td class="muted">{{ item.origin_reason or "—" }}</td>
+            <td class="mono">{{ class_method(item.smali_file, item.line, item.class, item.method) }}</td>
+            {% if call_graph %}<td class="muted">{{ item.reach_class or "—" }}</td>{% endif %}
+            <td>{{ loc(item.smali_file, item.line, item.line) }}</td>
           </tr>
           {% endfor %}
-        </table>
+        </table></div></details>
         {% endif %}
         {% set groups = hit_groups.get(technique.technique_id, {}) %}
         {{ api_table("Confirming APIs", groups.confirming or [], hit_group_cap) }}
-        {{ api_table("Other matched APIs of this technique", groups.other or [], hit_group_cap) }}
+        {% if groups.other %}<details><summary>Other matched APIs ({{ groups.other|length }})</summary><div class="body">{{ api_table("Other matched APIs of this technique", groups.other or [], hit_group_cap) }}</div></details>{% endif %}
       </div>
     </details>
     {% endfor %}
   </div>
 </details>
 {% endfor %}
+</div></details>
+{% endif %}
+{% endfor %}
+{% if inactive_features %}
+<details><summary><strong>Not detected / not evaluated ({{ inactive_features|length }})</strong></summary><div class="body"><p class="muted">Absence of evidence is not proof of absence. Full technique evidence is in report.json.</p><table><tr><th>Feature</th><th>Status</th><th>Severity</th></tr>{% for feature in inactive_features %}<tr><td>{{ feature.feature_id }} {{ feature.feature_name }}</td><td>{{ feature.status }}</td><td>{{ feature.severity }}</td></tr>{% endfor %}</table></div></details>
+{% endif %}
 
-{% if report.why_not_detected %}
-<h2>Why not detected ({{ report.why_not_detected|length }})</h2>
+{% if dynamic %}
+<h2>Dynamic code loading</h2>
+<p class="section-note">Class loaders, native loaders, reflective lookups and package installers found while disassembling. Detection always runs, with or without <code>--call-graph</code>. A constant loaded target is shown with its value; anything computed at runtime stays unresolved.</p>
+{% if dynamic_view.omitted %}
+<p class="notice">Showing {{ dynamic_view.shown }} of {{ dynamic_view.total }} dynamic loading and reflection findings. The remaining {{ dynamic_view.omitted }} findings are available in report.json.</p>
+{% elif dynamic_view.total %}
+<p class="muted">Showing all {{ dynamic_view.total }} dynamic loading and reflection findings. Full details are in report.json.</p>
+{% endif %}
+<details><summary>Selected dynamic loading and reflection findings ({{ dynamic_view.shown }})</summary><div class="body">
+<table id="dynamic-findings">
+  <tr><th>Kind</th><th>API</th><th>Class &rarr; method</th><th>Target / state</th><th>Origin</th>{% if call_graph %}<th>Reachability</th>{% endif %}<th>Location</th></tr>
+  {% for site in dynamic_view.rows %}
+  <tr>
+    <td>{{ site.kind_label }}</td>
+    <td class="mono">{{ site.api }}</td>
+    <td class="mono">{{ class_method(site.smali_file, site.line, site.class, site.method) }}</td>
+    <td class="mono">{% if site.constant %}{{ site.constant }}{% elif site.constant_state %}<span class="muted">{{ site.constant_state }}</span>{% else %}&mdash;{% endif %}</td>
+    <td>{{ site.origin }}</td>
+    {% if call_graph %}<td class="muted">{{ site.reach_class or "unknown" }}</td>{% endif %}
+    <td>{{ loc(site.smali_file, site.line, site.smali_file ~ ":" ~ site.line) }}</td>
+  </tr>
+  {% endfor %}
+</table>
+</div></details>
+{% endif %}
+
+
+{% if call_graph and report.why_not_detected %}
+<details><summary><strong>Why not detected ({{ report.why_not_detected|length }})</strong></summary><div class="body">
 <p class="section-note">For every partial or context-required technique, the required evidence that is still missing. A missing result is not proof of absence.</p>
 <table>
   <tr><th>Feature</th><th>Technique</th><th>Status</th><th>Missing required evidence</th><th>Capped by</th></tr>
@@ -463,10 +588,10 @@
     <td><span class="mono">{{ row.technique_id }}</span><br><span class="muted">{{ row.technique_name }}</span></td>
     <td><span class="badge {{ row.status }}">{{ row.status }}</span></td>
     <td class="muted">{% for item in row.missing %}{{ item }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
-    <td class="mono muted">{{ row.cap_reason or "&mdash;" }}</td>
+    <td class="mono muted">{{ row.cap_reason or "—" }}</td>
   </tr>
   {% endfor %}
-</table>
+</table></div></details>
 {% endif %}
 
 {% if library_only %}
@@ -481,7 +606,7 @@
         <td>{{ feature.feature_id }} {{ feature.feature_name }}</td>
         <td><span class="badge {{ feature.status }}">{{ report.status_legend.get(feature.status, feature.status) }}</span></td>
         <td>{{ feature.severity }}</td>
-        <td class="mono">{{ feature.evidence_basis or "&mdash;" }}</td>
+        <td class="mono">{{ feature.evidence_basis or "—" }}</td>
       </tr>
       {% endfor %}
     </table>
@@ -490,17 +615,72 @@
 </details>
 {% endif %}
 
+{% if call_graph %}
+{% set dead_rows = [] %}
+{% set lib_rows = [] %}
+{% for technique in report.techniques %}
+  {% for row in technique.dead_code_evidence %}{% set _ = dead_rows.append(row) %}{% endfor %}
+  {% for row in technique.library_evidence %}{% set _ = lib_rows.append(row) %}{% endfor %}
+{% endfor %}
+{% if dead_rows %}
+<details><summary><strong>Unreached code evidence ({{ dead_rows|length }})</strong></summary><div class="body">
+<p class="section-note">API hits in methods with no identified entry-point path. They are not proof of unreachable runtime code.</p>
+<table>
+  <tr><th>Technique</th><th>API</th><th>Class &rarr; method</th><th>Location</th></tr>
+  {% for row in dead_rows[:80] %}
+  <tr><td class="mono">{{ row.technique_id|default("") }}</td><td class="mono">{{ row.api_id }}</td><td class="mono">{{ class_method(row.smali_file, row.line, row.class, row.method) }}</td><td>{{ loc(row.smali_file, row.line, row.line) }}</td></tr>
+  {% endfor %}
+</table></div></details>
+{% endif %}
+{% if lib_rows %}
+<details><summary><strong>Supplementary library evidence ({{ lib_rows|length }})</strong></summary><div class="body">
+<p class="section-note">Generic or unconfirmed API evidence. Reachable feature-specific library calls can support capability rules.</p>
+<table>
+  <tr><th>API / value</th><th>Origin</th><th>Why</th><th>Class &rarr; method</th><th>Reach class</th><th>Location</th></tr>
+  {% for row in lib_rows[:80] %}
+  <tr><td class="mono">{{ row.api_id or row.value or "—" }}</td><td>{{ row.origin }}</td><td class="muted">{{ row.origin_reason or "—" }}</td><td class="mono">{{ class_method(row.smali_file, row.line, row.class, row.method) }}</td><td class="muted">{{ row.reach_class or "—" }}</td><td>{{ loc(row.smali_file, row.line, row.line) }}</td></tr>
+  {% endfor %}
+</table></div></details>
+{% endif %}
+{% endif %}
+
 <h2>Limitations</h2>
 <ul class="issues">
   {% for limitation in report.limitations %}<li><strong>{{ limitation.kind }}</strong>{% if limitation.count %} ({{ limitation.count }}){% endif %}{% if limitation.value is not none %} ({{ "%.1f"|format(limitation.value * 100) }}%){% endif %} &mdash; <span class="muted">{{ limitation.message }}</span></li>{% endfor %}
 </ul>
 
 <h2>Registry issues</h2>
-<ul class="issues">
-  {% for issue in report.registry_issues %}
-  <li><code>{{ issue.severity }}</code> <strong>{{ issue.code }}</strong> &mdash; <span class="muted">{{ issue.message }}</span></li>
-  {% endfor %}
-</ul>
+<p class="section-note">These messages describe APKScan's own registry validation. They are not vulnerabilities or malicious behaviour in the analyzed APK.</p>
+{% set reg_errors = [] %}{% set reg_warnings = [] %}{% set reg_infos = [] %}
+{% for issue in report.registry_issues %}
+  {% if issue.severity == "error" %}{% set _ = reg_errors.append(issue) %}
+  {% elif issue.severity == "warning" %}{% set _ = reg_warnings.append(issue) %}
+  {% else %}{% set _ = reg_infos.append(issue) %}{% endif %}
+{% endfor %}
+{% if reg_errors %}
+<div class="banner incomplete">
+  <h3>Registry errors ({{ reg_errors|length }})</h3>
+  <p>A registry error means APKScan's own rules are inconsistent; results that depend on them may be incomplete.</p>
+  <ul class="issues">{% for issue in reg_errors %}<li><code>{{ issue.code }}</code> &mdash; {{ issue.message }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+{% if reg_warnings %}
+<div class="banner partial">
+  <h3>Registry warnings ({{ reg_warnings|length }})</h3>
+  <ul class="issues">{% for issue in reg_warnings %}<li><code>{{ issue.code }}</code> &mdash; {{ issue.message }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+{% if not reg_errors and not reg_warnings %}
+<p class="section-note"><strong>Registry validation successful</strong> &mdash; {{ report.registry.api_entries }} APIs, {{ report.registry.features }} features, {{ report.registry.techniques }} techniques, {{ report.registry.indicator_sets }} indicator sets and {{ report.registry.primitives }} primitives.</p>
+{% endif %}
+{% if reg_infos %}
+<details>
+  <summary><strong>{{ reg_infos|length }} informational registry validation message(s)</strong> <span class="muted">(documented allowances, not problems)</span></summary>
+  <div class="body">
+    <ul class="issues">{% for issue in reg_infos %}<li><code>{{ issue.code }}</code> &mdash; <span class="muted">{{ issue.message }}</span></li>{% endfor %}</ul>
+  </div>
+</details>
+{% endif %}
 
 <h2>Extraction findings</h2>
 <ul class="issues">
@@ -511,7 +691,7 @@
   {% endfor %}
 </ul>
 
-<p class="muted">Hit links open {{ viewer_note }}, a static HTML copy of the smali line. Raw files live under <code>disasm/</code>.</p>
+<p class="muted">Every location link opens {{ viewer_note }}, a static HTML copy of the class with numbered lines; the target line is anchored. Raw files live under <code>disasm/</code>. A location whose viewer page could not be written is shown as plain text, never as a dead link.</p>
 </div>
 </body>
 </html>

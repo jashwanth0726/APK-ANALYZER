@@ -40,6 +40,11 @@ from .p7_args.args import analyze_arguments
 from .p7_args.droppers import analyze_behaviors, dropper_verdict
 from .p8_primitives.primitives import evaluate_primitives
 from .p11_reach.reach import analyze_reachability, annotate_hits
+from .p12_dynamic.dynamic import (
+    api_kind_map,
+    detect_dynamic_loading,
+    incomplete_reasons,
+)
 from .p9_engine.engine import Engine
 from .p10_report.report import build_report, write_reports
 from .p3_apimatch.matcher import OriginClassifier
@@ -64,19 +69,31 @@ def _pipelines(
     api_index = ApiIndex(registries.api_entries)
     feature_index = FeatureIndex(registries)
     issues = validate(registries, feature_index)
-    dump_issues(
-        outdir / "registry_issues.json",
-        issues,
-        {
-            "api_registry": registries.api_meta.get("catalog_version", ""),
-            "feature_registry": registries.meta.get("catalog_version", ""),
-        },
-    )
+    # B4: only write the issues file when there is something to say; the
+    # summary always goes into report.json.
+    if issues:
+        dump_issues(
+            outdir / "registry_issues.json",
+            issues,
+            {
+                "api_registry": registries.api_meta.get("catalog_version", ""),
+                "feature_registry": registries.meta.get("catalog_version", ""),
+            },
+        )
+    registry_issue_summary = {
+        "count": len(issues),
+        "errors": sum(1 for issue in issues if issue.severity == "error"),
+        "warnings": sum(1 for issue in issues if issue.severity == "warning"),
+        "file": "registry_issues.json" if issues else "",
+    }
     errors = [issue for issue in issues if issue.severity == "error"]
     click.echo(
         f"registry: {len(registries.api_entries)} APIs, {len(registries.features)} features, "
         f"{len(registries.techniques)} techniques ({len(errors)} errors, {len(issues) - len(errors)} notes)"
     )
+
+    if errors:
+        raise click.ClickException("Registry validation failed; see registry_issues.json")
 
     package = read_package(extracted.manifest_xml)
     origin_prefixes = component_package_prefixes(extracted.manifest_xml)
@@ -96,10 +113,16 @@ def _pipelines(
         f"  {disasm.classes} classes, {disasm.methods} methods, "
         f"{disasm.instructions} instructions, {disasm.hits} API hits"
     )
-    (outdir / "disasm_errors.json").write_text(
-        __import__("json").dumps(disasm.errors, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
+    if disasm.errors:
+        (outdir / "disasm_errors.json").write_text(
+            json.dumps(disasm.errors, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+    disasm_error_summary = {
+        "count": len(disasm.errors),
+        "error_limit_reached": disasm.error_limit_reached,
+        "file": "disasm_errors.json" if disasm.errors else "",
+    }
 
     click.echo("phase 3: manifest evidence")
     manifest = parse_manifest(extracted, registries, config)
@@ -127,6 +150,15 @@ def _pipelines(
     verdict, verdict_reasons = completeness(
         consistency, extracted.findings, analyst_supplied=bool(extracted.extra_dex)
     )
+    if disasm.errors or not extracted.dex_files:
+        verdict = "incomplete" if not disasm.classes or verdict == "incomplete" else "partial"
+        verdict_reasons.append("DEX analysis unavailable or incomplete; see disassembly errors")
+    extraction_limits = {"archive_entry_limit", "archive_budget_exceeded", "extraction_failed", "dex_limit_exceeded", "compression_ratio_exceeded", "nested_size_limit", "nested_extraction_failed", "nested_entry_limit"}
+    extraction_partial = any(f.code in extraction_limits for f in extracted.findings)
+    if extraction_partial:
+        if verdict == "complete":
+            verdict = "partial"
+        verdict_reasons.append("Archive extraction failed or reached a configured limit")
     packer_findings = find_packers(
         extracted.native_libraries,
         [str(asset.get("path") or "") for asset in extracted.assets],
@@ -180,25 +212,76 @@ def _pipelines(
             registries.library_characteristic_strings
         ),
     )
-    click.echo("phase 4: reachability")
-    reach = analyze_reachability(
-        method_nodes=disasm.method_nodes,
-        edges=disasm.edges,
-        reflection_strings=disasm.reflection_strings,
-        hierarchy=disasm.hierarchy,
-        origins=origins,
-        manifest=manifest,
-        declared_descriptors=[
+    # Dynamic code loading is detected in both modes: it needs no graph and
+    # decides whether an unseen entry point could reach "dead" code.
+    dynamic = detect_dynamic_loading(
+        disasm.dynamic_calls, origins, api_kind_map(registries.api_entries)
+    )
+    live_native_loader = bool(packer_findings) and any(
+        library.is_jni for library in extracted.native_libraries
+    )
+
+    def _incompleteness() -> str:
+        return "; ".join(
+            (["DEX analysis incomplete"] if disasm.errors or not extracted.dex_files else []) + (["APK extraction incomplete"] if extraction_partial else []) + incomplete_reasons(
+                dynamic,
+                encrypted_payloads=bool(encrypted_payloads),
+                native_loader=live_native_loader,
+                declared_components_missing=len(consistency.missing),
+            )
+        )
+
+    # --call-graph is the only way phase 3.5 runs.  --no-reachability stays a
+    # deprecated alias: in normal mode it has nothing to disable.
+    use_graph = config.call_graph and not config.no_reachability
+    if config.no_reachability:
+        click.echo("  note: --no-reachability is deprecated; unreachable analysis is opt-in")
+    reach = None
+    reach_counts = {
+        "reachable": 0,
+        "library_driven": 0,
+        "unreachable": 0,
+        "unknown": 0,
+    }
+    if use_graph:
+        click.echo("phase 4: call graph and reachability")
+        declared_descriptors = [
             "L" + name.replace(".", "/") + ";" for name in declared_names
-        ],
-        config=config,
-    )
-    reach_counts = annotate_hits(disasm.hits_path, reach)
-    (outdir / "reachability.json").write_text(
-        json.dumps(reach.to_json(), indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
-    if reach.enabled:
+        ]
+        # A4 pipeline order: provisional graph -> annotate dynamic sites ->
+        # recompute completeness -> finalize reachability.  A loader call is a
+        # real loader only when app code can reach it (B2/B3).
+        provisional = analyze_reachability(
+            method_nodes=disasm.method_nodes,
+            edges=disasm.edges,
+            reflection_strings=disasm.reflection_strings,
+            hierarchy=disasm.hierarchy,
+            origins=origins,
+            manifest=manifest,
+            declared_descriptors=declared_descriptors,
+            config=config,
+            incomplete_reason="",
+        )
+        dynamic.annotate(provisional)
+        reach_incomplete = _incompleteness()
+        reach = analyze_reachability(
+            method_nodes=disasm.method_nodes,
+            edges=disasm.edges,
+            reflection_strings=disasm.reflection_strings,
+            hierarchy=disasm.hierarchy,
+            origins=origins,
+            manifest=manifest,
+            declared_descriptors=declared_descriptors,
+            config=config,
+            incomplete_reason=reach_incomplete,
+        )
+        reach_counts = annotate_hits(disasm.hits_path, reach)
+        dynamic.annotate(reach)
+        if config.debug:
+            (outdir / "reachability.json").write_text(
+                json.dumps(reach.to_json(), indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
         click.echo(
             f"  {len(reach.entries)} entry points, {len(reach.reached)} reachable "
             f"methods; hits app_reachable={reach_counts['reachable']}, "
@@ -206,8 +289,20 @@ def _pipelines(
             f"unreachable={reach_counts['unreachable']}, "
             f"unknown={reach_counts['unknown']}"
         )
+        if reach.incomplete:
+            click.echo(f"  reachability incomplete: {reach.incomplete_reason}")
     else:
-        click.echo("  skipped (--no-reachability)")
+        # A loader call cannot be decided without a graph: presence is reported,
+        # reachability is not_evaluated, and no incompleteness is claimed.
+        click.echo("phase 4: reachability not analysed (pass --call-graph to enable)")
+    if (
+        dynamic.present
+        or dynamic.library_call_sites
+        or dynamic.call_sites
+        or dynamic.reflection_sites
+        or dynamic.ordinary_native_loading
+    ):
+        click.echo(f"  dynamic code loading: {dynamic.summary()}")
 
     click.echo("phase 5: mapping APIs onto techniques")
     mapping = map_hits(disasm.hits_path, registries, feature_index, config)
@@ -282,7 +377,7 @@ def _pipelines(
         primitives,
         arguments,
         config,
-        payload_unresolved=bool(encrypted_payloads) and verdict != "complete",
+        payload_unresolved=verdict != "complete",
         reachability=reach,
     )
     features, techniques = engine.run()
@@ -293,6 +388,7 @@ def _pipelines(
     click.echo(f"  {len(detected)} detected features of {len(features)}")
 
     click.echo("phase 10: reports")
+    coverage = _coverage(extracted, manifest, disasm, reach, verdict)
     report = build_report(
         extracted,
         manifest,
@@ -320,6 +416,10 @@ def _pipelines(
         dropper_verdict=dropper,
         parent_sha256=parent_sha256,
         reachability=reach,
+        dynamic_loading=dynamic,
+        coverage=coverage,
+        registry_issue_summary=registry_issue_summary,
+        disasm_error_summary=disasm_error_summary,
     )
     write_reports(outdir, report, disasm, config, json_only=json_only)
     if config.try_static_decrypt and not behaviors.empty:
@@ -337,12 +437,90 @@ def _pipelines(
         # extraction finding are part of the report.
         report.children = children
         write_reports(outdir, report, disasm, config, json_only=json_only)
+    _prune_debug_outputs(outdir, config)
     click.echo(f"report: {outdir / 'report.json'}")
     if not json_only:
         click.echo(f"html:   {outdir / 'report.html'}")
     if detected:
         click.echo("detected: " + ", ".join(sorted(feature.feature_id for feature in detected)))
     return 0
+
+
+def _coverage(extracted, manifest, disasm, reach, verdict: str) -> dict:
+    """A6: one coverage record per analysis layer, separate from reachability."""
+    inventory = extracted.payload_inventory
+    outcomes = {row.get("outcome") for row in inventory}
+    return {
+        "analysis": verdict,
+        "extraction": {
+            "status": "partial" if extracted.findings else "complete",
+            "entries": extracted.entry_count,
+            "findings": len(extracted.findings),
+        },
+        "manifest": {
+            "status": "available" if manifest.available else "unavailable",
+            "reason": manifest.error or "",
+        },
+        "dex": {
+            "status": "partial" if disasm.errors else "complete",
+            "files": len(extracted.dex_files),
+            "classes": disasm.classes,
+            "methods": disasm.methods,
+            "errors": len(disasm.errors),
+            "error_limit_reached": disasm.error_limit_reached,
+        },
+        "native": {
+            "status": "analysed",
+            "libraries": len(extracted.native_libraries),
+        },
+        "payloads": {
+            "status": "partial" if "encrypted_or_unknown" in outcomes else "complete",
+            "total": len(inventory),
+            "encrypted_or_unknown": sum(
+                1 for row in inventory if row.get("outcome") == "encrypted_or_unknown"
+            ),
+        },
+        "graph": (
+            {
+                "status": "incomplete" if reach.incomplete else "analysed",
+                "nodes": len(reach.graph_nodes),
+                "reason": reach.incomplete_reason,
+            }
+            if reach is not None and reach.enabled
+            else {"status": "not_analysed", "reason": "--call-graph not passed"}
+        ),
+        "runtime_execution": "not_evaluated",
+    }
+
+
+#: Per-phase working files that are internal unless ``--debug`` (B4).
+_DEBUG_ONLY = (
+    "evaluation.json",
+    "preliminary_features.json",
+    "api_matches.jsonl",
+    "api_matches.json",
+    "arg_results.json",
+    "indicators.json",
+    "primitives.json",
+    "manifest_evidence.json",
+    "reachability.json",
+    "disassembly_index.jsonl",
+    "strings.jsonl",
+    "extraction_report.json",
+)
+
+
+def _prune_debug_outputs(outdir: Path, config: Config) -> None:
+    """Keep the default output small; everything else is behind --debug."""
+    if config.debug:
+        return
+    for name in _DEBUG_ONLY:
+        path = outdir / name
+        try:
+            if path.is_file():
+                path.unlink()
+        except OSError:  # pragma: no cover - read-only output dir
+            pass
 
 
 def _static_decrypt(
@@ -444,9 +622,23 @@ def main(verbose: bool) -> None:
 @click.option("-o", "--outdir", required=True, type=click.Path(path_type=Path))
 @click.option("--no-manifest", is_flag=True, help="Skip manifest analysis.")
 @click.option(
+    "--call-graph",
+    is_flag=True,
+    help=(
+        "Opt in to the call graph and entry-point reachability (default: off). "
+        "Without it every DEX is scanned and matched exactly as before, and no "
+        "reachability is computed or reported."
+    ),
+)
+@click.option(
     "--no-reachability",
     is_flag=True,
-    help="Disable entry-point reachability; every app-origin hit counts again.",
+    help="Deprecated: reachability is opt-in via --call-graph.",
+)
+@click.option(
+    "--debug",
+    is_flag=True,
+    help="Write debug artefacts (reachability.json with --call-graph).",
 )
 @click.option("--max-class-errors", type=int, default=50, show_default=True)
 @click.option("--json-only", is_flag=True, help="Skip HTML and the smali viewer.")
@@ -474,12 +666,14 @@ def main(verbose: bool) -> None:
     ),
 )
 @click.option("--verbose", is_flag=True, help="Debug logging.")
-def analyze(apk, outdir, no_manifest, no_reachability, max_class_errors, json_only, full_report, index_mode, registry_dir, extra_dex, try_static_decrypt, verbose):
+def analyze(apk, outdir, no_manifest, call_graph, no_reachability, debug, max_class_errors, json_only, full_report, index_mode, registry_dir, extra_dex, try_static_decrypt, verbose):
     """Analyze an APK and write per-sample output under OUTDIR/<sha256>/."""
     configure(verbose)
     config = Config.from_cli(
         no_manifest=no_manifest,
+        call_graph=call_graph,
         no_reachability=no_reachability,
+        debug=debug,
         max_class_errors=max_class_errors,
         full_report=full_report,
         verbose=verbose,
@@ -506,9 +700,19 @@ def analyze(apk, outdir, no_manifest, no_reachability, max_class_errors, json_on
 @click.option("--json-only", is_flag=True)
 @click.option("--full", "full_report", is_flag=True)
 @click.option(
+    "--call-graph",
+    is_flag=True,
+    help="Opt in to the call graph and entry-point reachability.",
+)
+@click.option(
     "--no-reachability",
     is_flag=True,
-    help="Disable entry-point reachability; every app-origin hit counts again.",
+    help="Deprecated: reachability is opt-in via --call-graph.",
+)
+@click.option(
+    "--debug",
+    is_flag=True,
+    help="Write debug artefacts (reachability.json with --call-graph).",
 )
 @click.option(
     "--index-mode",
@@ -518,12 +722,14 @@ def analyze(apk, outdir, no_manifest, no_reachability, max_class_errors, json_on
 )
 @click.option("--registry-dir", type=click.Path(path_type=Path), default=None)
 @click.option("--verbose", is_flag=True)
-def analyze_dex(dex, outdir, json_only, full_report, no_reachability, index_mode, registry_dir, verbose):
+def analyze_dex(dex, outdir, json_only, full_report, call_graph, no_reachability, debug, index_mode, registry_dir, verbose):
     """Analyze a single DEX file (manifest-dependent techniques are not evaluated)."""
     configure(verbose)
     config = Config.from_cli(
         no_manifest=True,
+        call_graph=call_graph,
         no_reachability=no_reachability,
+        debug=debug,
         full_report=full_report,
         verbose=verbose,
         index_mode=index_mode,

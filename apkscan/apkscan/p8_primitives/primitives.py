@@ -6,6 +6,8 @@ A primitive is satisfied when the number of distinct *app-origin* API ids
 """
 from __future__ import annotations
 
+from ..evidence import eligible_api
+
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -138,7 +140,7 @@ def evaluate_primitives(
 
     for hit in iter_hits(hits_path):
         for primitive_id in api_to_primitives.get(hit.api_id, []):
-            if hit.origin != "app":
+            if not eligible_api(hit):
                 continue
             found[primitive_id].add(hit.api_id)
             if len(seen_hits[primitive_id]) < 20:

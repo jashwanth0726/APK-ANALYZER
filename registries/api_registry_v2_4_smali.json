@@ -2638,11 +2638,14 @@
   },
   {
    "api_id": "API000344",
-   "class_descriptor": "Landroid/accessibilityservice/GestureDescription;",
-   "member_type": "method",
-   "method_name": "Builder",
-   "match_type": "method_invocation",
-   "match_mode": "all_overloads",
+   "class_descriptor": "Landroid/accessibilityservice/GestureDescription$Builder;",
+   "member_type": "constructor",
+   "constructor_name": "<init>",
+   "match_type": "constructor_invocation",
+   "match_mode": "exact",
+   "descriptors": [
+    "()V"
+   ],
    "api_source": "android_sdk"
   },
   {
@@ -4244,6 +4247,78 @@
    "match_type": "method_invocation",
    "match_mode": "all_overloads",
    "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000465",
+   "class_descriptor": "Ljava/lang/System;",
+   "member_type": "method",
+   "method_name": "load",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000466",
+   "class_descriptor": "Ljava/lang/Runtime;",
+   "member_type": "method",
+   "method_name": "load",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000467",
+   "class_descriptor": "Ljava/lang/Runtime;",
+   "member_type": "method",
+   "method_name": "loadLibrary",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000468",
+   "class_descriptor": "Ldalvik/system/DexFile;",
+   "member_type": "method",
+   "method_name": "loadDex",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_runtime"
+  },
+  {
+   "api_id": "API000469",
+   "class_descriptor": "Ljava/lang/ClassLoader;",
+   "member_type": "method",
+   "method_name": "loadClass",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000470",
+   "class_descriptor": "Ldalvik/system/BaseDexClassLoader;",
+   "member_type": "constructor",
+   "constructor_name": "<init>",
+   "match_type": "constructor_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_runtime"
+  },
+  {
+   "api_id": "API000471",
+   "class_descriptor": "Landroid/content/Context;",
+   "member_type": "method",
+   "method_name": "createPackageContext",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000472",
+   "class_descriptor": "Ljava/lang/Class;",
+   "member_type": "method",
+   "method_name": "getDeclaredMethod",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
   }
  ]
 }

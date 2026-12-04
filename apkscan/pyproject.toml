@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "apkscan"
-version = "0.1.0"
+version = "0.2.1"
 description = "Static Android APK malware-capability analyzer driven by the APK feature/API registries"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -32,7 +32,10 @@ apkscan = "apkscan.cli:main"
 include = ["apkscan*"]
 
 [tool.setuptools.package-data]
-apkscan = ["p10_report/templates/*.html"]
+# The template suffix is .html.j2, not .html: the old glob shipped no template
+# and a wheel install failed at report time.  Registries are bundled too, so a
+# clean install resolves them without an APKSCAN_REGISTRY_DIR.
+apkscan = ["p10_report/templates/*.html", "p10_report/templates/*.html.j2", "registries/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

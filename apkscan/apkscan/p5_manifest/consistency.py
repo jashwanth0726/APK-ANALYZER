@@ -71,6 +71,8 @@ def completeness(
     """
     encrypted = [finding for finding in findings if finding.code == "encrypted_payload"]
     if not consistency.declared:
+        if encrypted and not analyst_supplied:
+            return "incomplete", ["encrypted or unknown executable payload was not decoded"]
         return "complete", [
             "the manifest declares no component classes, so there is nothing to "
             "verify against the analyzed DEX"

@@ -9,7 +9,10 @@ from conftest import run_cli, sample_dir
 
 def analyze(tmp_path, apk, *extra):
     outdir = tmp_path / "out"
-    result = run_cli("analyze", str(apk), "-o", str(outdir), "--json-only", *extra)
+    result = run_cli(
+        "analyze", str(apk), "-o", str(outdir), "--json-only", "--debug",
+        "--call-graph", *extra
+    )
     assert result.exit_code == 0, result.output
     sample = sample_dir(outdir)
     report = json.loads((sample / "report.json").read_text(encoding="utf-8"))
@@ -126,12 +129,17 @@ def test_library_component_hits_are_library_driven_not_detected(tmp_path):
     assert driven[0]["reach_entry"].startswith("Lq/z;->onCreate")
 
 
-def test_no_reachability_restores_the_static_status(tmp_path):
+def test_normal_mode_has_no_reachability_and_restores_the_static_status(tmp_path):
     apk = build_reach.dead_only_apk(tmp_path)
-    report, _sample = analyze(tmp_path, apk, "--no-reachability")
+    outdir = tmp_path / "normal"
+    result = run_cli("analyze", str(apk), "-o", str(outdir), "--json-only", "--debug")
+    assert result.exit_code == 0, result.output
+    sample = sample_dir(outdir)
+    report = json.loads((sample / "report.json").read_text(encoding="utf-8"))
 
-    assert report["reachability"]["enabled"] is False
-    assert report["stats"]["unreachable_hits"] == 0
+    assert report["mode"] == "normal"
+    assert "reachability" not in report
+    assert report["stats"].get("unreachable_hits") is None
     sms = technique(report, "F20_T01")
     assert sms["status"] == "detected"
-    assert sms["dead_code_evidence"] == []
+    assert "dead_code_evidence" not in sms

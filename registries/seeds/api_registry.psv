@@ -289,7 +289,7 @@
 341|Landroid/accessibilityservice/AccessibilityService;|dispatchGesture
 342|Landroid/accessibilityservice/AccessibilityService;|performGlobalAction
 343|Landroid/view/accessibility/AccessibilityNodeInfo;|performAction
-344|Landroid/accessibilityservice/GestureDescription;|Builder
+344|Landroid/accessibilityservice/GestureDescription$Builder;|<init>|ci|exact|()V
 345|Landroid/accessibilityservice/AccessibilityService;|takeScreenshot
 346|Landroid/accessibilityservice/AccessibilityService;|takeScreenshotOfWindow
 347|Landroid/media/ImageReader;|acquireLatestImage
@@ -465,3 +465,11 @@
 218|Landroid/service/notification/NotificationListenerService;|getActiveNotifications
 219|Landroid/service/notification/NotificationListenerService;|cancelNotification
 220|Landroid/service/notification/NotificationListenerService;|cancelAllNotifications
+465|Ljava/lang/System;|load|||jsl
+466|Ljava/lang/Runtime;|load|||jsl
+467|Ljava/lang/Runtime;|loadLibrary|||jsl
+468|Ldalvik/system/DexFile;|loadDex|||ar
+469|Ljava/lang/ClassLoader;|loadClass|||jsl
+470|Ldalvik/system/BaseDexClassLoader;|<init>|ci||ar
+471|Landroid/content/Context;|createPackageContext
+472|Ljava/lang/Class;|getDeclaredMethod|||jsl

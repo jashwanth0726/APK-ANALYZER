@@ -8,7 +8,7 @@ from apkscan.registry.validator import topo_order, validate
 
 
 def test_registry_counts(registries):
-    assert len(registries.api_entries) == 464
+    assert len(registries.api_entries) == 472
     assert len(registries.features) == 55
     assert len(registries.techniques) == 162
     assert len(registries.indicator_sets) == 28
@@ -18,7 +18,17 @@ def test_registry_counts(registries):
 def test_known_registry_problems_are_reported(registries):
     issues = validate(registries, FeatureIndex(registries))
     codes = {issue.code for issue in issues}
-    assert "api000344_normalized" in codes
+    # R10-21: API000344 used to be the non-existent
+    # ``GestureDescription;->Builder()``; it is the nested Builder constructor
+    # now, so the old normalisation warning must be gone.
+    assert "api000344_normalized" not in codes
+    entry = next(e for e in registries.api_entries if e.api_id == "API000344")
+    assert entry.class_descriptor == (
+        "Landroid/accessibilityservice/GestureDescription$Builder;"
+    )
+    assert entry.member_name == "<init>"
+    assert entry.match_type == "constructor_invocation"
+    assert tuple(entry.descriptors) == ("()V",)
     outside = [
         issue
         for issue in issues
@@ -139,3 +149,51 @@ def test_unknown_manifest_signal_match_key_fails_loudly(registries):
     ]
     assert errors
     assert "bogus_key" in errors[0].message
+
+
+def test_bundled_registries_validate_without_errors_or_warnings(registries):
+    issues = validate(registries, FeatureIndex(registries))
+    problems = [issue for issue in issues if issue.severity in ("error", "warning")]
+    assert problems == [], [(issue.code, issue.severity) for issue in problems]
+    # The informational messages the report documents must all remain.
+    codes = {issue.code for issue in issues}
+    assert {
+        "apis_corroboration_present",
+        "apis_inactive_ignored",
+        "api_id_outside_technique",
+        "composite_techniques_all_of",
+        "dependency_graph_acyclic",
+        "registry_counts",
+    } <= codes
+
+
+def test_registry_count_mismatch_still_warns(registries):
+    from dataclasses import replace
+
+    short = replace(registries, api_entries=registries.api_entries[:-1])
+    issues = validate(short, FeatureIndex(registries))
+    warnings = [
+        issue for issue in issues if issue.code == "registry_count_mismatch"
+    ]
+    assert warnings and warnings[0].severity == "warning"
+    assert "expected 472 apis, found 471" in warnings[0].message
+
+
+def test_genuinely_invalid_definition_still_errors(registries):
+    from dataclasses import replace
+
+    from apkscan.registry.loader import TechniqueDef
+
+    broken = TechniqueDef(
+        feature_id="F99",
+        technique_id="F99_T01",
+        name="broken",
+        severity="low",
+        data={"evidence_rule": {"all_of": [{"src": "not_a_source", "ids": []}]}},
+    )
+    techniques = dict(registries.techniques)
+    techniques[broken.technique_id] = broken
+    patched = replace(registries, techniques=techniques)
+    issues = validate(patched, FeatureIndex(registries))
+    errors = [issue for issue in issues if issue.severity == "error"]
+    assert any(issue.code == "unknown_rule_src" for issue in errors)

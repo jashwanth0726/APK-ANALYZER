@@ -248,7 +248,7 @@ def test_generic_tier_api_hits_are_context_required(registries):
     assert result.status == "context_required"
 
 
-def test_strong_indicator_still_reaches_detected(registries):
+def test_strong_indicator_with_generic_apis_requires_context(registries):
     indicator = IndicatorHit(
         technique_id="F20_T02",
         value="android.intent.action.SENDTO",
@@ -260,7 +260,7 @@ def test_strong_indicator_still_reaches_detected(registries):
     result = engine_result(
         registries, "F20_T02", ["API000244", "API000314"], indicators=[indicator]
     )
-    assert result.status == "detected"
+    assert result.status == "context_required"
 
 
 def test_reflective_execution_with_only_method_invoke_is_context_required(registries):

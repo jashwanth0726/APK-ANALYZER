@@ -6,7 +6,7 @@ from conftest import run_cli, sample_dir
 
 
 def analyze(tmp_path, apk, *extra):
-    result = run_cli("analyze", str(apk), "-o", str(tmp_path), "--json-only", *extra)
+    result = run_cli("analyze", str(apk), "-o", str(tmp_path), "--json-only", *extra, "--debug")
     assert result.exit_code == 0, result.output
     return sample_dir(tmp_path)
 
@@ -61,7 +61,7 @@ def test_multidex_order_and_extraction(tmp_path, tmp_apks):
 
 
 def test_fake_encryption_flag_is_bypassed(tmp_path, tmp_apks):
-    result = run_cli("analyze", str(tmp_apks["encrypted"]), "-o", str(tmp_path), "--json-only")
+    result = run_cli("analyze", str(tmp_apks["encrypted"]), "-o", str(tmp_path), "--json-only", "--debug")
     assert result.exit_code == 0, result.output
     sample = sample_dir(tmp_path)
     report = json.loads((sample / "extraction_report.json").read_text(encoding="utf-8"))
@@ -116,7 +116,7 @@ def test_extraction_report_has_manifest_metadata(tmp_path, tmp_apks):
 
 
 def test_html_report_is_self_contained(tmp_path, tmp_apks):
-    result = run_cli("analyze", str(tmp_apks["sms"]), "-o", str(tmp_path))
+    result = run_cli("analyze", str(tmp_apks["sms"]), "-o", str(tmp_path), "--debug")
     assert result.exit_code == 0, result.output
     sample = sample_dir(tmp_path)
     html = (sample / "report.html").read_text(encoding="utf-8")

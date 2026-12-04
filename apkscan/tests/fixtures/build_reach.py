@@ -57,6 +57,25 @@ REACH_MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
 </manifest>
 """
 
+#: The dead-only DEX does not contain the library service, so this manifest
+#: must not declare it: a declared-but-absent component would (correctly) make
+#: reachability incomplete and turn dead code into unknown.
+DEAD_ONLY_MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.example.reach" android:versionCode="1" android:versionName="1.0">
+  <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="33"/>
+  <uses-permission android:name="android.permission.SEND_SMS"/>
+  <application android:label="Reach">
+    <activity android:name=".MainActivity" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>
+"""
+
 LIBRARY_ONLY_MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.example.reach" android:versionCode="1" android:versionName="1.0">
@@ -197,7 +216,9 @@ def reach_apk(tmp: Path) -> Path:
 
 def dead_only_apk(tmp: Path) -> Path:
     return build._write_apk(
-        tmp / "reach-dead.apk", REACH_MANIFEST, {"classes.dex": dead_only_dex()}
+        tmp / "reach-dead.apk",
+        DEAD_ONLY_MANIFEST,
+        {"classes.dex": dead_only_dex()},
     )
 
 

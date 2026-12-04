@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from ..config import Config
+from ..evidence import eligible_api
 from ..logging_util import get_logger
 from ..models import ApiHit
 from ..p2_disasm.disasm import iter_hits
@@ -99,8 +100,7 @@ def map_hits(
         total += 1
         if hit.api_id in rule_ids:
             bucket = by_api.setdefault(hit.api_id, [])
-            if len(bucket) < hit_cap:
-                bucket.append(hit)
+            bucket.append(hit)
         techniques = feature_index.techniques_for_api(hit.api_id)
         if not techniques:
             continue
@@ -111,15 +111,14 @@ def map_hits(
             # generic tier, so unknown-origin evidence is never capability.
             # Reachability: an app-origin hit in dead code is its own bucket,
             # never a capability tier (phase 3.5).
-            if hit.origin != "app":
-                effective = "generic"
-            elif hit.reachable_from_entry is False:
+            if hit.reachable_from_entry is False:
                 effective = "dead_code"
+            elif not eligible_api(hit, tier):
+                effective = "generic" if hit.origin != "app" or tier == "generic" else tier
             else:
                 effective = tier
             hits = bucket.tiers.setdefault(effective, [])
-            if len(hits) < max(hit_cap, 1):
-                hits.append(hit)
+            hits.append(hit)
     log.debug(
         "mapped %d/%d hits onto %d techniques", mapped, total, len(mapping)
     )

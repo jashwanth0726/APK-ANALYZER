@@ -130,6 +130,8 @@ class Config:
     """All tunable limits. Defaults are safe for hostile input."""
 
     max_uncompressed_bytes: int = 512 * 1024 * 1024
+    max_archive_uncompressed_bytes: int = 2 * 1024 * 1024 * 1024
+    max_apk_bytes: int = 2 * 1024 * 1024 * 1024
     max_compression_ratio: float = 200.0
     max_archive_entries: int = 50_000
     max_dex_files: int = 64
@@ -144,9 +146,15 @@ class Config:
     entropy_threshold: float = 7.2
     max_hits_in_json: int = 200_000
     index_mode: str = "hits-only"
-    #: Reachability analysis (phase 3.5).  Disabling it restores the pure
-    #: static-evidence behaviour: every app-origin hit counts again.
+    #: Opt-in call graph (``--call-graph``).  Without it phase 3.5 never runs:
+    #: no edges, no entry points, no reach_* fields, no reachability report.
+    call_graph: bool = False
+    #: Deprecated alias for "no reachability".  It is ignored in normal mode
+    #: (there is nothing to disable) and with --call-graph it falls back to the
+    #: static, graph-free engine.
     no_reachability: bool = False
+    #: Write debug artefacts (reachability.json).
+    debug: bool = False
     #: Maximum hops kept in a reported entry -> hit path (the spec's 8 hops).
     reach_max_path_hops: int = 8
     #: Maximum BFS depth, so a hostile call graph cannot stall the analysis.
@@ -178,6 +186,8 @@ def _candidates() -> list[Path]:
     here = Path(__file__).resolve()
     roots = [here.parents[1], here.parents[2], Path.cwd(), Path.cwd().parent]
     paths: list[Path] = []
+    # A wheel install ships the registries as package data next to this file.
+    paths.append(here.parent / "registries")
     for root in roots:
         paths.append(root / "registries")
         paths.append(root)

@@ -15,6 +15,7 @@ from typing import Any
 
 from ..androguard_compat import ResolvedInstruction, parse_dex
 from ..config import Config
+from ..evidence import eligible_api
 from ..logging_util import get_logger
 from ..models import ArgResolution, ApiHit, Location
 from ..p4_mapping.mapping import PreliminaryMapping
@@ -144,6 +145,8 @@ def _resolve_register(
 ) -> ArgResolution:
     for index in range(position - 1, max(-1, position - 96), -1):
         insn = insns[index]
+        if insn.name.startswith(("if-", "goto", "packed-switch", "sparse-switch", "throw", "return")):
+            return ArgResolution(index=register, state="unresolved", detail="control-flow boundary; reaching definitions not established")
         if not _writes_register(insn, register):
             continue
         resolved = _value_of(insn, insns, index, depth)
@@ -247,15 +250,17 @@ def analyze_arguments(
     config: Config,
 ) -> ArgAnalysis:
     analysis = ArgAnalysis()
-    sites: dict[tuple[str, str, str], list[tuple[str, ApiHit]]] = {}
+    sites: dict[tuple[str, str, str, str], list[tuple[str, ApiHit]]] = {}
     for technique_id, technique_hits in mapping.techniques.items():
         for tier_hits in technique_hits.tiers.values():
             for hit in tier_hits:
-                key = (hit.location.dex, hit.location.class_name, hit.location.method)
+                if not eligible_api(hit):
+                    continue
+                key = (hit.location.dex, hit.location.class_name, hit.location.method, hit.location.descriptor)
                 sites.setdefault(key, []).append((technique_id, hit))
 
     dex_cache: dict[str, Any] = {}
-    for (dex_name, class_name, method_name), hits in sorted(sites.items()):
+    for (dex_name, class_name, method_name, descriptor), hits in sorted(sites.items()):
         try:
             if dex_name not in dex_cache:
                 data = next(
@@ -271,7 +276,7 @@ def analyze_arguments(
                 (
                     candidate
                     for candidate in klass.methods()
-                    if candidate.name == method_name
+                    if candidate.name == method_name and candidate.descriptor.replace(" ", "") == descriptor.replace(" ", "")
                 ),
                 None,
             )
@@ -282,14 +287,13 @@ def analyze_arguments(
             log.debug("arg analysis skipped for %s->%s: %s", class_name, method_name, exc)
             continue
         by_offset = {insn.offset: index for index, insn in enumerate(insns)}
-        static = method.is_static
         for technique_id, hit in hits:
             index = by_offset.get(hit.location.offset)
             if index is None:
                 continue
             insn = insns[index]
             registers = insn.registers
-            explicit = registers if static else registers[1:]
+            explicit = invocation_arguments(insn)
             args = [
                 _resolve_register(insns, index, register) for register in explicit[:8]
             ]
@@ -338,3 +342,25 @@ def analyze_arguments(
                     {"site": site_id, "args": [argument.model_dump() for argument in args]}
                 )
     return analysis
+
+
+def invocation_arguments(insn: ResolvedInstruction) -> list[int]:
+    """DEX register words to explicit argument registers (skip receiver/wide words)."""
+    registers = list(insn.registers)
+    if not insn.name.startswith("invoke-static"):
+        registers = registers[1:]
+    desc = (insn.descriptor or "").replace(" ", "")
+    if not desc.startswith("(") or ")" not in desc:
+        return registers
+    params = desc[1:desc.index(")")]
+    types = re.findall(r"\[*(?:L[^;]+;|[ZBCSIJFD])", params)
+    if "".join(types) != params:
+        return []
+    result = []
+    pos = 0
+    for kind in types:
+        if pos >= len(registers):
+            break
+        result.append(registers[pos])
+        pos += 2 if kind in ("J", "D") else 1
+    return result

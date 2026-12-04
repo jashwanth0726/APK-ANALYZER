@@ -64,14 +64,14 @@ class BehaviorTracer:
 
     def __init__(self) -> None:
         self.events: list[TraceEvent] = []
-        self._method: tuple[str, str] | None = None
+        self._method: tuple[str, str, str, str] | None = None
         self._strings: list[str] = []
         self._literals: list[int] = []
 
     def observe(
         self, insn: Any, location: Location, owner: str, method_name: str
     ) -> None:
-        key = (owner, method_name)
+        key = (location.dex, owner, method_name, location.descriptor)
         if key != self._method:
             self._method = key
             self._strings = []

@@ -288,13 +288,20 @@ def _payload_hint(name: str, data: bytes, config: Config) -> tuple[bool, str, st
 def extract_apk(apk_path: Path, outdir: Path, config: Config) -> Extracted:
     if not apk_path.is_file():
         raise ScanError(f"no such file: {apk_path}")
-    raw = apk_path.read_bytes()
-    sha256, sha1, md5 = hashes(raw)
+    size = apk_path.stat().st_size
+    if size > config.max_apk_bytes:
+        raise ScanError("APK exceeds configured input size limit")
+    digests = (hashlib.sha256(), hashlib.sha1(), hashlib.md5())
+    with apk_path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            for digest in digests:
+                digest.update(block)
+    sha256, sha1, md5 = (digest.hexdigest() for digest in digests)
     extracted = Extracted(
         sample=SampleInfo(
             path=str(apk_path),
             file_name=apk_path.name,
-            size=len(raw),
+            size=size,
             sha256=sha256,
             sha1=sha1,
             md5=md5,
@@ -330,7 +337,8 @@ def extract_apk(apk_path: Path, outdir: Path, config: Config) -> Extracted:
             )
         seen: set[str] = set()
         flagged_names: list[str] = []
-        for info in infos:
+        extracted_bytes = 0
+        for info in infos[:config.max_archive_entries]:
             name = info.filename.replace("\\", "/")
             if name in seen:
                 extracted.finding(
@@ -353,6 +361,12 @@ def extract_apk(apk_path: Path, outdir: Path, config: Config) -> Extracted:
                     severity="medium",
                 )
                 continue
+            if extracted_bytes + info.file_size > config.max_archive_uncompressed_bytes:
+                extracted.finding("archive_budget_exceeded", "global archive extraction budget reached", path=name, severity="high")
+                break
+            if _DEX_NAME.match(name) and len(extracted.dex_files) >= config.max_dex_files:
+                extracted.finding("dex_limit_exceeded", "DEX count limit reached", path=name, severity="medium")
+                continue
             encrypted = bool(info.flag_bits & 0x1)
             try:
                 data = _read_entry(zf, info, config)
@@ -362,6 +376,7 @@ def extract_apk(apk_path: Path, outdir: Path, config: Config) -> Extracted:
                 )
                 continue
 
+            extracted_bytes += len(data)
             if _DEX_NAME.match(name):
                 valid, reason = validate_dex(data)
                 if not valid:
@@ -530,11 +545,10 @@ def extract_apk(apk_path: Path, outdir: Path, config: Config) -> Extracted:
         if ratio > FAKE_ENCRYPTION_RATIO:
             extracted.flagged_entries = len(flagged_names)
             extracted.finding(
-                "fake_encryption_flag_all_entries",
+                "encryption_flags_prevalent",
                 (
                     f"{len(flagged_names)} of {extracted.entry_count} ZIP entries "
-                    f"({ratio:.1%}) set the encryption flag; Android ignores it and "
-                    "the payloads were read with the flag cleared in memory"
+                    f"({ratio:.1%}) set the encryption flag; this does not establish that all entries are recoverable or fake-encrypted"
                 ),
                 severity="medium",
                 total_entries=extracted.entry_count,

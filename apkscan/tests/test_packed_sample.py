@@ -8,7 +8,7 @@ from conftest import run_cli, sample_dir
 
 
 def analyze(tmp_path, apk, *extra):
-    result = run_cli("analyze", str(apk), "-o", str(tmp_path), "--json-only", *extra)
+    result = run_cli("analyze", str(apk), "-o", str(tmp_path), "--json-only", *extra, "--debug")
     assert result.exit_code == 0, result.output
     sample = sample_dir(tmp_path)
     report = json.loads((sample / "report.json").read_text(encoding="utf-8"))
@@ -32,7 +32,7 @@ def test_packed_sample_reports_incomplete_and_encrypted_payload(tmp_path, tmp_ap
     assert encrypted["detail"]["entropy"] > 7.9
     assert "first_16_bytes" in encrypted["detail"]
 
-    aggregate = findings["fake_encryption_flag_all_entries"]
+    aggregate = findings["encryption_flags_prevalent"]
     assert aggregate["detail"]["total_entries"] == aggregate["detail"]["flagged_entries"]
     assert aggregate["detail"]["flagged_ratio"] == 1.0
     assert aggregate["detail"]["dex_entries"] == ["classes.dex"]
@@ -144,7 +144,7 @@ def test_benign_fixture_is_complete_and_triggers_no_overlay_signals(tmp_path, tm
 
 
 def test_html_banner_precedes_new_sections(tmp_path, tmp_apks):
-    result = run_cli("analyze", str(tmp_apks["packed"]), "-o", str(tmp_path))
+    result = run_cli("analyze", str(tmp_apks["packed"]), "-o", str(tmp_path), "--debug")
     assert result.exit_code == 0, result.output
     html = (sample_dir(tmp_path) / "report.html").read_text(encoding="utf-8")
     banner = html.index("Analysis completeness: incomplete")

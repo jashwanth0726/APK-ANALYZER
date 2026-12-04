@@ -19,6 +19,7 @@ from ..models import ApiHit, Location, method_node
 from ..p1_extract.extract import DexInput
 from ..p3_apimatch.matcher import Hierarchy, Matcher, OriginClassifier
 from ..p3_apimatch.renamed_libs import RenamedLibrary, detect_renamed_libraries
+from ..p12_dynamic.dynamic import dynamic_kind
 from .trace import BehaviorTracer
 from ..registry.api_index import ApiIndex
 from ..registry.loader import Registries
@@ -26,7 +27,22 @@ from ..textutil import safe_text
 
 log = get_logger(__name__)
 
-_UNSAFE = re.compile(r"[^A-Za-z0-9_$/.-]")
+_UNSAFE = re.compile(r"[^A-Za-z0-9_$/.+-]")
+
+#: Listener/executor registration methods and the callback they invoke on the
+#: registered object.  Only used with ``--call-graph``: a ``new-instance``
+#: whose object is registered this way gets an edge to that callback.
+# (owner, method, descriptor) -> (explicit argument index, callback name, callback descriptor)
+CALLBACK_REGISTRATIONS = {
+    ("Landroid/view/View;", "setOnClickListener", "(Landroid/view/View$OnClickListener;)V"): (0, "onClick", "(Landroid/view/View;)V"),
+    ("Landroid/view/View;", "setOnLongClickListener", "(Landroid/view/View$OnLongClickListener;)V"): (0, "onLongClick", "(Landroid/view/View;)Z"),
+    ("Landroid/view/View;", "setOnTouchListener", "(Landroid/view/View$OnTouchListener;)V"): (0, "onTouch", "(Landroid/view/View;Landroid/view/MotionEvent;)Z"),
+    ("Landroid/os/Handler;", "post", "(Ljava/lang/Runnable;)Z"): (0, "run", "()V"),
+    ("Landroid/os/Handler;", "postDelayed", "(Ljava/lang/Runnable;J)Z"): (0, "run", "()V"),
+    ("Ljava/util/concurrent/Executor;", "execute", "(Ljava/lang/Runnable;)V"): (0, "run", "()V"),
+    ("Ljava/lang/Thread;", "start", "()V"): (-1, "run", "()V"),
+}
+
 
 
 class LineBuffer:
@@ -99,6 +115,10 @@ class DisasmResult:
     #: Class descriptor -> a bounded sample of its string constants, used as
     #: characteristic-string library evidence by ``OriginClassifier``.
     class_strings: dict[str, set[str]] = field(default_factory=dict)
+    #: Raw dynamic-code-loading call sites recorded while disassembling.  The
+    #: detector in ``p12_dynamic`` classifies their origin afterwards, so they
+    #: are always collected, with or without ``--call-graph``.
+    dynamic_calls: list[dict[str, Any]] = field(default_factory=list)
 
 
 class Disassembly:
@@ -116,6 +136,13 @@ class Disassembly:
         self.disasm_dir = outdir / "disasm"
         self.disasm_dir.mkdir(parents=True, exist_ok=True)
         self._tracer: BehaviorTracer | None = None
+        #: ``(class descriptor, member)`` -> api_id for dynamic-loading APIs, so
+        #: a recorded call site carries the same id the registry matched.
+        self._loader_api_ids = {
+            (entry.class_descriptor, entry.member_name): entry.api_id
+            for entry in registries.api_entries
+            if dynamic_kind(entry.class_descriptor, entry.member_name)
+        }
 
     def run(
         self,
@@ -391,11 +418,14 @@ class Disassembly:
             },
         )
         node = method_node(owner, name, descriptor)
-        result.method_nodes[node] = {
-            "class": owner,
-            "method": name,
-            "descriptor": descriptor,
-        }
+        if self.config.call_graph:
+            result.method_nodes[node] = {
+                "class": owner,
+                "method": name,
+                "descriptor": descriptor,
+                "smali_file": rel,
+                "line": header,
+            }
         result.class_signatures.setdefault(owner, set()).add(f"{name}{descriptor}")
         method_location = Location(
             dex=safe_text(dex_name),
@@ -412,6 +442,12 @@ class Disassembly:
         )
 
         strings_in_method = 0
+        graph = self.config.call_graph
+        #: Register -> the const-string value it holds (per method), used to
+        #: tell a constant loaded class/path from a computed one.
+        string_regs: dict[int, str] = {}
+        #: Register -> the class a ``new-instance`` put in it (graph mode).
+        instance_regs: dict[int, str] = {}
         try:
             for insn in method.instructions():
                 if result.error_limit_reached:
@@ -430,17 +466,54 @@ class Disassembly:
                     source=source,
                 )
                 hits = matcher.match_instruction(insn, owner, location)
-                if (
-                    insn.name.startswith("invoke-")
-                    and insn.member_name
-                    and insn.class_descriptor
-                ):
-                    # Record the raw call edge; p11_reach resolves it against
-                    # the hierarchy and ignores framework-only targets.
-                    result.edges.setdefault(node, set()).add(
-                        f"{insn.class_descriptor}->{insn.member_name}"
-                        f"{insn.descriptor or ''}"
+                loader_kind = dynamic_kind(insn.class_descriptor, insn.member_name)
+                if loader_kind:
+                    # Always recorded (dynamic loading detection is not opt-in).
+                    # These known loader/lookup APIs take the target as their
+                    # first explicit argument. A random string register is not proof.
+                    arg_pos = 0 if insn.name.startswith("invoke-static") else 1
+                    target_arg_members = {"forName", "loadClass", "getMethod", "getDeclaredMethod", "load", "loadLibrary", "<init>", "createPackageContext"}
+                    constant = (string_regs.get(insn.registers[arg_pos])
+                        if insn.member_name in target_arg_members and len(insn.registers) > arg_pos else None)
+                    if graph and insn.member_name in ("forName", "loadClass", "invoke", "newInstance"):
+                        # Unresolved reflection is a graph limitation, not an invented edge.
+                        result.reflection_strings.setdefault(node, set()).add(constant or "<unresolved>")
+                    result.dynamic_calls.append(
+                        {
+                            "node": node,
+                            "class": owner,
+                            "method": name,
+                            "descriptor": descriptor,
+                            "line": line,
+                            "smali_file": rel,
+                            "api_id": self._loader_api_ids.get(
+                                (insn.class_descriptor, insn.member_name), ""
+                            ),
+                            "api": f"{insn.class_descriptor}->{insn.member_name}",
+                            "kind": loader_kind,
+                            "constant": safe_text(constant) if constant else None,
+                        }
                     )
+                if graph and insn.name.startswith("invoke-"):
+                    if insn.member_name and insn.class_descriptor:
+                        # Preserve the invoke opcode for dispatch resolution.
+                        result.edges.setdefault(node, set()).add(
+                            f"{insn.name.split('/')[0]}|{insn.class_descriptor}->{insn.member_name}"
+                            f"{(insn.descriptor or '').replace(' ', '')}"
+                        )
+                    if insn.class_descriptor and insn.member_name:
+                        for ancestor in result.hierarchy.ancestors(insn.class_descriptor):
+                            callback = CALLBACK_REGISTRATIONS.get((ancestor, insn.member_name, (insn.descriptor or "").replace(" ", "")))
+                            if callback is None:
+                                continue
+                            argument, name_cb, descriptor_cb = callback
+                            index_cb = argument + 1
+                            if index_cb < len(insn.registers):
+                                target = instance_regs.get(insn.registers[index_cb])
+                                if target:
+                                    result.edges.setdefault(node, set()).add(f"invoke-virtual|{target}->{name_cb}{descriptor_cb}")
+                            break
+                # new-instance alone is not a constructor invocation.
                 if self._tracer is not None:
                     self._tracer.observe(insn, location, owner, name)
                 string_hit = False
@@ -449,8 +522,6 @@ class Disassembly:
                     if strings_in_method < self.config.max_string_bytes and len(value) <= 8192:
                         string_hit = True
                         strings_in_method += 1
-                        if len(result.reflection_strings.get(node, ())) < 200:
-                            result.reflection_strings.setdefault(node, set()).add(value)
                         if len(result.class_strings.get(owner, ())) < 400:
                             result.class_strings.setdefault(owner, set()).add(value)
                         result.strings += 1
@@ -488,6 +559,33 @@ class Disassembly:
                         },
                     )
                 class_hits.extend(hits)
+                # Track what each register holds so a loader call can report a
+                # constant path/class name instead of calling everything
+                # unresolved.  Approximate but cheap: one dict per method.
+                registers = insn.registers
+                if insn.kind == "string" and registers and isinstance(
+                    insn.literal, str
+                ):
+                    string_regs[registers[0]] = insn.literal
+                    instance_regs.pop(registers[0], None)
+                elif insn.name.startswith("move") and len(registers) >= 2:
+                    moved = string_regs.get(registers[1])
+                    if moved is not None:
+                        string_regs[registers[0]] = moved
+                    else:
+                        string_regs.pop(registers[0], None)
+                    object_type = instance_regs.get(registers[1]) if insn.name.startswith("move-object") else None
+                    if object_type:
+                        instance_regs[registers[0]] = object_type
+                    else:
+                        instance_regs.pop(registers[0], None)
+                elif insn.name == "new-instance" and registers:
+                    if insn.class_descriptor:
+                        instance_regs[registers[0]] = insn.class_descriptor
+                    string_regs.pop(registers[0], None)
+                elif registers and not insn.name.startswith("invoke-"):
+                    string_regs.pop(registers[0], None)
+                    instance_regs.pop(registers[0], None)
         except Exception as exc:
             result.errors.append(
                 {

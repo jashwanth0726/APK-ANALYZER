@@ -1,0 +1,4324 @@
+{
+ "catalog_name": "Android APK Capability API and Feature Registry",
+ "schema_version": "2.4.0",
+ "catalog_version": "2.4.0",
+ "platform": "Android",
+ "analysis_type": "static_api_analysis",
+ "feature_range": "F01-F55",
+ "api_signatures": [
+  {
+   "api_id": "API000001",
+   "class_descriptor": "Landroid/view/View;",
+   "member_type": "method",
+   "method_name": "draw",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000002",
+   "class_descriptor": "Landroid/view/View;",
+   "member_type": "method",
+   "method_name": "getDrawingCache",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000003",
+   "class_descriptor": "Landroid/view/View;",
+   "member_type": "method",
+   "method_name": "buildDrawingCache",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000004",
+   "class_descriptor": "Landroid/view/View;",
+   "member_type": "method",
+   "method_name": "destroyDrawingCache",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000005",
+   "class_descriptor": "Landroid/view/Window;",
+   "member_type": "method",
+   "method_name": "getDecorView",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000006",
+   "class_descriptor": "Landroid/graphics/Canvas;",
+   "member_type": "method",
+   "method_name": "drawBitmap",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000007",
+   "class_descriptor": "Landroid/graphics/Canvas;",
+   "member_type": "method",
+   "method_name": "drawPicture",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000008",
+   "class_descriptor": "Landroid/graphics/Bitmap;",
+   "member_type": "method",
+   "method_name": "createBitmap",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000009",
+   "class_descriptor": "Landroid/graphics/Bitmap;",
+   "member_type": "method",
+   "method_name": "copy",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000010",
+   "class_descriptor": "Landroid/graphics/Bitmap;",
+   "member_type": "method",
+   "method_name": "compress",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000011",
+   "class_descriptor": "Landroid/view/PixelCopy;",
+   "member_type": "method",
+   "method_name": "request",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000012",
+   "class_descriptor": "Landroid/content/ClipboardManager;",
+   "member_type": "method",
+   "method_name": "getPrimaryClip",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000013",
+   "class_descriptor": "Landroid/content/ClipboardManager;",
+   "member_type": "method",
+   "method_name": "getPrimaryClipDescription",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000014",
+   "class_descriptor": "Landroid/content/ClipboardManager;",
+   "member_type": "method",
+   "method_name": "hasPrimaryClip",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000015",
+   "class_descriptor": "Landroid/content/ClipData;",
+   "member_type": "method",
+   "method_name": "getItemAt",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000016",
+   "class_descriptor": "Landroid/content/ClipData;",
+   "member_type": "method",
+   "method_name": "getItemCount",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000017",
+   "class_descriptor": "Landroid/content/ClipData;",
+   "member_type": "method",
+   "method_name": "getDescription",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000018",
+   "class_descriptor": "Landroid/content/ClipData$Item;",
+   "member_type": "method",
+   "method_name": "getText",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000019",
+   "class_descriptor": "Landroid/content/ClipData$Item;",
+   "member_type": "method",
+   "method_name": "getHtmlText",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000020",
+   "class_descriptor": "Landroid/content/ClipData$Item;",
+   "member_type": "method",
+   "method_name": "getUri",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000021",
+   "class_descriptor": "Landroid/content/ClipData$Item;",
+   "member_type": "method",
+   "method_name": "getIntent",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000022",
+   "class_descriptor": "Landroid/content/ClipboardManager;",
+   "member_type": "method",
+   "method_name": "addPrimaryClipChangedListener",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000023",
+   "class_descriptor": "Landroid/content/ClipboardManager;",
+   "member_type": "method",
+   "method_name": "removePrimaryClipChangedListener",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000024",
+   "class_descriptor": "Landroid/content/ClipboardManager;",
+   "member_type": "method",
+   "method_name": "setPrimaryClip",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000025",
+   "class_descriptor": "Landroid/content/ClipboardManager;",
+   "member_type": "method",
+   "method_name": "clearPrimaryClip",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000026",
+   "class_descriptor": "Landroid/media/projection/MediaProjectionManager;",
+   "member_type": "method",
+   "method_name": "createScreenCaptureIntent",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000027",
+   "class_descriptor": "Landroid/media/projection/MediaProjectionManager;",
+   "member_type": "method",
+   "method_name": "getMediaProjection",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000028",
+   "class_descriptor": "Landroid/media/projection/MediaProjection;",
+   "member_type": "method",
+   "method_name": "createVirtualDisplay",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000029",
+   "class_descriptor": "Landroid/media/projection/MediaProjection;",
+   "member_type": "method",
+   "method_name": "registerCallback",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000030",
+   "class_descriptor": "Landroid/media/projection/MediaProjection;",
+   "member_type": "method",
+   "method_name": "unregisterCallback",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000031",
+   "class_descriptor": "Landroid/media/projection/MediaProjection;",
+   "member_type": "method",
+   "method_name": "stop",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000032",
+   "class_descriptor": "Landroid/hardware/display/VirtualDisplay;",
+   "member_type": "method",
+   "method_name": "resize",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000033",
+   "class_descriptor": "Landroid/hardware/display/VirtualDisplay;",
+   "member_type": "method",
+   "method_name": "setSurface",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000034",
+   "class_descriptor": "Landroid/hardware/display/VirtualDisplay;",
+   "member_type": "method",
+   "method_name": "release",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000035",
+   "class_descriptor": "Landroid/hardware/display/DisplayManager;",
+   "member_type": "method",
+   "method_name": "createVirtualDisplay",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000036",
+   "class_descriptor": "Landroid/media/MediaCodec;",
+   "member_type": "method",
+   "method_name": "createEncoderByType",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000037",
+   "class_descriptor": "Landroid/media/MediaCodec;",
+   "member_type": "method",
+   "method_name": "configure",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000038",
+   "class_descriptor": "Landroid/media/MediaCodec;",
+   "member_type": "method",
+   "method_name": "createInputSurface",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000039",
+   "class_descriptor": "Landroid/media/MediaCodec;",
+   "member_type": "method",
+   "method_name": "start",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000040",
+   "class_descriptor": "Landroid/media/MediaCodec;",
+   "member_type": "method",
+   "method_name": "stop",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000041",
+   "class_descriptor": "Landroid/media/MediaCodec;",
+   "member_type": "method",
+   "method_name": "release",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000042",
+   "class_descriptor": "Landroid/media/MediaRecorder;",
+   "member_type": "method",
+   "method_name": "setVideoSource",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000043",
+   "class_descriptor": "Landroid/media/MediaRecorder;",
+   "member_type": "method",
+   "method_name": "setVideoEncoder",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000044",
+   "class_descriptor": "Landroid/media/MediaRecorder;",
+   "member_type": "method",
+   "method_name": "setOutputFormat",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000045",
+   "class_descriptor": "Landroid/media/MediaRecorder;",
+   "member_type": "method",
+   "method_name": "setOutputFile",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000046",
+   "class_descriptor": "Landroid/media/MediaRecorder;",
+   "member_type": "method",
+   "method_name": "prepare",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000047",
+   "class_descriptor": "Landroid/media/MediaRecorder;",
+   "member_type": "method",
+   "method_name": "start",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000048",
+   "class_descriptor": "Landroid/media/MediaRecorder;",
+   "member_type": "method",
+   "method_name": "stop",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000049",
+   "class_descriptor": "Landroid/media/MediaRecorder;",
+   "member_type": "method",
+   "method_name": "release",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000050",
+   "class_descriptor": "Landroid/location/LocationManager;",
+   "member_type": "method",
+   "method_name": "getLastKnownLocation",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000051",
+   "class_descriptor": "Landroid/location/LocationManager;",
+   "member_type": "method",
+   "method_name": "requestLocationUpdates",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000052",
+   "class_descriptor": "Landroid/location/LocationManager;",
+   "member_type": "method",
+   "method_name": "requestSingleUpdate",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000053",
+   "class_descriptor": "Landroid/location/LocationManager;",
+   "member_type": "method",
+   "method_name": "getCurrentLocation",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000054",
+   "class_descriptor": "Landroid/location/Location;",
+   "member_type": "method",
+   "method_name": "getLatitude",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000055",
+   "class_descriptor": "Landroid/location/Location;",
+   "member_type": "method",
+   "method_name": "getLongitude",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000056",
+   "class_descriptor": "Landroid/location/Location;",
+   "member_type": "method",
+   "method_name": "getAltitude",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000057",
+   "class_descriptor": "Landroid/location/Location;",
+   "member_type": "method",
+   "method_name": "getAccuracy",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000058",
+   "class_descriptor": "Landroid/location/Location;",
+   "member_type": "method",
+   "method_name": "getTime",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000059",
+   "class_descriptor": "Landroid/location/LocationManager;",
+   "member_type": "method",
+   "method_name": "isProviderEnabled",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000060",
+   "class_descriptor": "Landroid/location/LocationManager;",
+   "member_type": "method",
+   "method_name": "getProviders",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000061",
+   "class_descriptor": "Landroid/location/LocationManager;",
+   "member_type": "method",
+   "method_name": "getAllProviders",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000062",
+   "class_descriptor": "Lcom/google/android/gms/location/LocationServices;",
+   "member_type": "method",
+   "method_name": "getFusedLocationProviderClient",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "google_play_services"
+  },
+  {
+   "api_id": "API000063",
+   "class_descriptor": "Lcom/google/android/gms/location/LocationServices;",
+   "member_type": "method",
+   "method_name": "getGeofencingClient",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "google_play_services"
+  },
+  {
+   "api_id": "API000064",
+   "class_descriptor": "Lcom/google/android/gms/location/FusedLocationProviderClient;",
+   "member_type": "method",
+   "method_name": "getLastLocation",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "google_play_services"
+  },
+  {
+   "api_id": "API000065",
+   "class_descriptor": "Lcom/google/android/gms/location/FusedLocationProviderClient;",
+   "member_type": "method",
+   "method_name": "getCurrentLocation",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "google_play_services"
+  },
+  {
+   "api_id": "API000066",
+   "class_descriptor": "Lcom/google/android/gms/location/FusedLocationProviderClient;",
+   "member_type": "method",
+   "method_name": "requestLocationUpdates",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "google_play_services"
+  },
+  {
+   "api_id": "API000067",
+   "class_descriptor": "Lcom/google/android/gms/location/FusedLocationProviderClient;",
+   "member_type": "method",
+   "method_name": "removeLocationUpdates",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "google_play_services"
+  },
+  {
+   "api_id": "API000068",
+   "class_descriptor": "Lcom/google/android/gms/location/GeofencingClient;",
+   "member_type": "method",
+   "method_name": "addGeofences",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "google_play_services"
+  },
+  {
+   "api_id": "API000069",
+   "class_descriptor": "Lcom/google/android/gms/location/GeofencingClient;",
+   "member_type": "method",
+   "method_name": "removeGeofences",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "google_play_services"
+  },
+  {
+   "api_id": "API000070",
+   "class_descriptor": "Lcom/google/android/gms/location/Geofence$Builder;",
+   "member_type": "class",
+   "match_type": "class_reference",
+   "match_mode": "exact",
+   "api_source": "google_play_services"
+  },
+  {
+   "api_id": "API000071",
+   "class_descriptor": "Landroid/net/wifi/WifiManager;",
+   "member_type": "method",
+   "method_name": "getScanResults",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000072",
+   "class_descriptor": "Landroid/net/wifi/WifiManager;",
+   "member_type": "method",
+   "method_name": "startScan",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000073",
+   "class_descriptor": "Landroid/net/wifi/WifiManager;",
+   "member_type": "method",
+   "method_name": "getConnectionInfo",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000074",
+   "class_descriptor": "Landroid/telephony/TelephonyManager;",
+   "member_type": "method",
+   "method_name": "getCellLocation",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000075",
+   "class_descriptor": "Landroid/telephony/TelephonyManager;",
+   "member_type": "method",
+   "method_name": "getAllCellInfo",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000076",
+   "class_descriptor": "Landroid/telephony/TelephonyManager;",
+   "member_type": "method",
+   "method_name": "requestCellInfoUpdate",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000077",
+   "class_descriptor": "Landroid/location/Geocoder;",
+   "member_type": "method",
+   "method_name": "getFromLocation",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000078",
+   "class_descriptor": "Landroid/location/Geocoder;",
+   "member_type": "method",
+   "method_name": "getFromLocationName",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000079",
+   "class_descriptor": "Landroid/content/ContentResolver;",
+   "member_type": "method",
+   "method_name": "query",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000080",
+   "class_descriptor": "Landroid/content/ContentResolver;",
+   "member_type": "method",
+   "method_name": "acquireContentProviderClient",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000081",
+   "class_descriptor": "Landroid/provider/Telephony$Sms;",
+   "member_type": "field",
+   "field_name": "CONTENT_URI",
+   "match_type": "field_read",
+   "match_mode": "exact",
+   "descriptors": [
+    "Landroid/net/Uri;"
+   ],
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000082",
+   "class_descriptor": "Landroid/provider/Telephony$Mms;",
+   "member_type": "field",
+   "field_name": "CONTENT_URI",
+   "match_type": "field_read",
+   "match_mode": "exact",
+   "descriptors": [
+    "Landroid/net/Uri;"
+   ],
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000083",
+   "class_descriptor": "Landroid/content/BroadcastReceiver;",
+   "member_type": "callback",
+   "callback_name": "onReceive",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000084",
+   "class_descriptor": "Landroid/provider/Telephony$Sms$Intents;",
+   "member_type": "method",
+   "method_name": "getMessagesFromIntent",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000085",
+   "class_descriptor": "Landroid/telephony/SmsMessage;",
+   "member_type": "method",
+   "method_name": "getMessageBody",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000086",
+   "class_descriptor": "Landroid/telephony/SmsMessage;",
+   "member_type": "method",
+   "method_name": "getOriginatingAddress",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000087",
+   "class_descriptor": "Landroid/telephony/SmsMessage;",
+   "member_type": "method",
+   "method_name": "getTimestampMillis",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000088",
+   "class_descriptor": "Landroid/telephony/SmsMessage;",
+   "member_type": "method",
+   "method_name": "getDisplayMessageBody",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000089",
+   "class_descriptor": "Landroid/telephony/SmsManager;",
+   "member_type": "method",
+   "method_name": "sendTextMessage",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000090",
+   "class_descriptor": "Landroid/telephony/SmsManager;",
+   "member_type": "method",
+   "method_name": "sendMultipartTextMessage",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000091",
+   "class_descriptor": "Landroid/telephony/SmsManager;",
+   "member_type": "method",
+   "method_name": "sendDataMessage",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000092",
+   "class_descriptor": "Landroid/telephony/SmsManager;",
+   "member_type": "method",
+   "method_name": "divideMessage",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000093",
+   "class_descriptor": "Lcom/google/android/gms/auth/api/phone/SmsRetriever;",
+   "member_type": "method",
+   "method_name": "getClient",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "google_play_services"
+  },
+  {
+   "api_id": "API000094",
+   "class_descriptor": "Lcom/google/android/gms/auth/api/phone/SmsRetrieverClient;",
+   "member_type": "method",
+   "method_name": "startSmsRetriever",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "google_play_services"
+  },
+  {
+   "api_id": "API000095",
+   "class_descriptor": "Lcom/google/android/gms/auth/api/phone/SmsRetrieverClient;",
+   "member_type": "method",
+   "method_name": "startSmsUserConsent",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "google_play_services"
+  },
+  {
+   "api_id": "API000096",
+   "class_descriptor": "Landroid/content/ContentResolver;",
+   "member_type": "method",
+   "method_name": "openInputStream",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000097",
+   "class_descriptor": "Landroid/content/ContentResolver;",
+   "member_type": "method",
+   "method_name": "getType",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000098",
+   "class_descriptor": "Landroid/provider/ContactsContract$Contacts;",
+   "member_type": "field",
+   "field_name": "CONTENT_URI",
+   "match_type": "field_read",
+   "match_mode": "exact",
+   "descriptors": [
+    "Landroid/net/Uri;"
+   ],
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000099",
+   "class_descriptor": "Landroid/provider/ContactsContract$CommonDataKinds$Phone;",
+   "member_type": "field",
+   "field_name": "CONTENT_URI",
+   "match_type": "field_read",
+   "match_mode": "exact",
+   "descriptors": [
+    "Landroid/net/Uri;"
+   ],
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000100",
+   "class_descriptor": "Landroid/provider/ContactsContract$CommonDataKinds$Email;",
+   "member_type": "field",
+   "field_name": "CONTENT_URI",
+   "match_type": "field_read",
+   "match_mode": "exact",
+   "descriptors": [
+    "Landroid/net/Uri;"
+   ],
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000101",
+   "class_descriptor": "Landroid/provider/ContactsContract$CommonDataKinds$StructuredName;",
+   "member_type": "class",
+   "match_type": "class_reference",
+   "match_mode": "exact",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000102",
+   "class_descriptor": "Landroid/content/ContentResolver;",
+   "member_type": "method",
+   "method_name": "insert",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000103",
+   "class_descriptor": "Landroid/content/ContentResolver;",
+   "member_type": "method",
+   "method_name": "update",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000104",
+   "class_descriptor": "Landroid/content/ContentResolver;",
+   "member_type": "method",
+   "method_name": "delete",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000105",
+   "class_descriptor": "Landroid/provider/CallLog$Calls;",
+   "member_type": "field",
+   "field_name": "CONTENT_URI",
+   "match_type": "field_read",
+   "match_mode": "exact",
+   "descriptors": [
+    "Landroid/net/Uri;"
+   ],
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000106",
+   "class_descriptor": "Landroid/telecom/TelecomManager;",
+   "member_type": "method",
+   "method_name": "placeCall",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000107",
+   "class_descriptor": "Landroid/telecom/TelecomManager;",
+   "member_type": "method",
+   "method_name": "acceptRingingCall",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000108",
+   "class_descriptor": "Landroid/telecom/TelecomManager;",
+   "member_type": "method",
+   "method_name": "endCall",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000109",
+   "class_descriptor": "Landroid/telecom/TelecomManager;",
+   "member_type": "method",
+   "method_name": "getCallCapablePhoneAccounts",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000110",
+   "class_descriptor": "Landroid/telephony/TelephonyManager;",
+   "member_type": "method",
+   "method_name": "listen",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000111",
+   "class_descriptor": "Landroid/telephony/TelephonyManager;",
+   "member_type": "method",
+   "method_name": "registerTelephonyCallback",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000112",
+   "class_descriptor": "Landroid/telephony/TelephonyManager;",
+   "member_type": "method",
+   "method_name": "unregisterTelephonyCallback",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000113",
+   "class_descriptor": "Ljava/io/File;",
+   "member_type": "method",
+   "method_name": "list",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000114",
+   "class_descriptor": "Ljava/io/File;",
+   "member_type": "method",
+   "method_name": "listFiles",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000115",
+   "class_descriptor": "Ljava/io/File;",
+   "member_type": "method",
+   "method_name": "exists",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000116",
+   "class_descriptor": "Ljava/io/File;",
+   "member_type": "method",
+   "method_name": "getAbsolutePath",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000117",
+   "class_descriptor": "Ljava/io/File;",
+   "member_type": "method",
+   "method_name": "mkdir",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000118",
+   "class_descriptor": "Ljava/io/File;",
+   "member_type": "method",
+   "method_name": "mkdirs",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000119",
+   "class_descriptor": "Ljava/io/File;",
+   "member_type": "method",
+   "method_name": "delete",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000120",
+   "class_descriptor": "Ljava/io/File;",
+   "member_type": "method",
+   "method_name": "renameTo",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000121",
+   "class_descriptor": "Ljava/io/FileInputStream;",
+   "member_type": "constructor",
+   "constructor_name": "<init>",
+   "match_type": "constructor_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000122",
+   "class_descriptor": "Ljava/io/FileInputStream;",
+   "member_type": "method",
+   "method_name": "read",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000123",
+   "class_descriptor": "Ljava/io/BufferedReader;",
+   "member_type": "constructor",
+   "constructor_name": "<init>",
+   "match_type": "constructor_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000124",
+   "class_descriptor": "Ljava/io/BufferedReader;",
+   "member_type": "method",
+   "method_name": "readLine",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000125",
+   "class_descriptor": "Ljava/nio/file/Files;",
+   "member_type": "method",
+   "method_name": "readAllBytes",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000126",
+   "class_descriptor": "Ljava/nio/file/Files;",
+   "member_type": "method",
+   "method_name": "readString",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000127",
+   "class_descriptor": "Ljava/nio/file/Files;",
+   "member_type": "method",
+   "method_name": "list",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000128",
+   "class_descriptor": "Ljava/nio/file/Files;",
+   "member_type": "method",
+   "method_name": "walk",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000129",
+   "class_descriptor": "Ljava/io/FileOutputStream;",
+   "member_type": "constructor",
+   "constructor_name": "<init>",
+   "match_type": "constructor_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000130",
+   "class_descriptor": "Ljava/io/FileOutputStream;",
+   "member_type": "method",
+   "method_name": "write",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000131",
+   "class_descriptor": "Ljava/nio/file/Files;",
+   "member_type": "method",
+   "method_name": "write",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000132",
+   "class_descriptor": "Ljava/nio/file/Files;",
+   "member_type": "method",
+   "method_name": "copy",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000133",
+   "class_descriptor": "Ljava/nio/file/Files;",
+   "member_type": "method",
+   "method_name": "move",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000134",
+   "class_descriptor": "Ljava/nio/file/Files;",
+   "member_type": "method",
+   "method_name": "delete",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000135",
+   "class_descriptor": "Landroid/os/Environment;",
+   "member_type": "method",
+   "method_name": "getExternalStorageDirectory",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000136",
+   "class_descriptor": "Landroid/os/Environment;",
+   "member_type": "method",
+   "method_name": "getExternalStoragePublicDirectory",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000137",
+   "class_descriptor": "Landroid/content/Context;",
+   "member_type": "method",
+   "method_name": "getExternalFilesDir",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000138",
+   "class_descriptor": "Landroid/content/Context;",
+   "member_type": "method",
+   "method_name": "getExternalCacheDir",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000139",
+   "class_descriptor": "Landroid/content/Context;",
+   "member_type": "method",
+   "method_name": "getFilesDir",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000140",
+   "class_descriptor": "Landroid/content/Context;",
+   "member_type": "method",
+   "method_name": "getCacheDir",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000141",
+   "class_descriptor": "Landroid/content/ContentResolver;",
+   "member_type": "method",
+   "method_name": "openOutputStream",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000142",
+   "class_descriptor": "Landroid/content/ContentResolver;",
+   "member_type": "method",
+   "method_name": "openFileDescriptor",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000143",
+   "class_descriptor": "Landroid/provider/DocumentsContract;",
+   "member_type": "method",
+   "method_name": "getDocumentId",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000144",
+   "class_descriptor": "Landroid/provider/DocumentsContract;",
+   "member_type": "method",
+   "method_name": "getTreeDocumentId",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000145",
+   "class_descriptor": "Landroid/provider/DocumentsContract;",
+   "member_type": "method",
+   "method_name": "isDocumentUri",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000146",
+   "class_descriptor": "Landroid/provider/MediaStore$Images$Media;",
+   "member_type": "field",
+   "field_name": "CONTENT_URI",
+   "match_type": "field_read",
+   "match_mode": "exact",
+   "descriptors": [
+    "Landroid/net/Uri;"
+   ],
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000147",
+   "class_descriptor": "Landroid/provider/MediaStore$Files;",
+   "member_type": "field",
+   "field_name": "CONTENT_URI",
+   "match_type": "field_read",
+   "match_mode": "exact",
+   "descriptors": [
+    "Landroid/net/Uri;"
+   ],
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000148",
+   "class_descriptor": "Landroid/graphics/BitmapFactory;",
+   "member_type": "method",
+   "method_name": "decodeFile",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000149",
+   "class_descriptor": "Landroid/graphics/BitmapFactory;",
+   "member_type": "method",
+   "method_name": "decodeStream",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000150",
+   "class_descriptor": "Landroid/graphics/BitmapFactory;",
+   "member_type": "method",
+   "method_name": "decodeByteArray",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000151",
+   "class_descriptor": "Landroid/graphics/ImageDecoder;",
+   "member_type": "method",
+   "method_name": "decodeBitmap",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000152",
+   "class_descriptor": "Landroid/graphics/Bitmap;",
+   "member_type": "method",
+   "method_name": "getWidth",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000153",
+   "class_descriptor": "Landroid/graphics/Bitmap;",
+   "member_type": "method",
+   "method_name": "getHeight",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000154",
+   "class_descriptor": "Landroid/graphics/Bitmap;",
+   "member_type": "method",
+   "method_name": "getPixels",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000155",
+   "class_descriptor": "Landroid/content/Intent;",
+   "member_type": "field",
+   "field_name": "ACTION_GET_CONTENT",
+   "match_type": "field_read",
+   "match_mode": "exact",
+   "descriptors": [
+    "Ljava/lang/String;"
+   ],
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000156",
+   "class_descriptor": "Landroid/content/Intent;",
+   "member_type": "field",
+   "field_name": "ACTION_PICK",
+   "match_type": "field_read",
+   "match_mode": "exact",
+   "descriptors": [
+    "Ljava/lang/String;"
+   ],
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000157",
+   "class_descriptor": "Landroid/provider/MediaStore;",
+   "member_type": "field",
+   "field_name": "ACTION_PICK_IMAGES",
+   "match_type": "field_read",
+   "match_mode": "exact",
+   "descriptors": [
+    "Ljava/lang/String;"
+   ],
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000158",
+   "class_descriptor": "Landroid/accessibilityservice/AccessibilityService;",
+   "member_type": "callback",
+   "callback_name": "onAccessibilityEvent",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000159",
+   "class_descriptor": "Landroid/accessibilityservice/AccessibilityService;",
+   "member_type": "method",
+   "method_name": "getRootInActiveWindow",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000160",
+   "class_descriptor": "Landroid/view/accessibility/AccessibilityNodeInfo;",
+   "member_type": "method",
+   "method_name": "getText",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000161",
+   "class_descriptor": "Landroid/view/accessibility/AccessibilityNodeInfo;",
+   "member_type": "method",
+   "method_name": "getContentDescription",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000162",
+   "class_descriptor": "Landroid/view/accessibility/AccessibilityNodeInfo;",
+   "member_type": "method",
+   "method_name": "getHintText",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000163",
+   "class_descriptor": "Landroid/view/accessibility/AccessibilityNodeInfo;",
+   "member_type": "method",
+   "method_name": "getViewIdResourceName",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000164",
+   "class_descriptor": "Landroid/view/accessibility/AccessibilityNodeInfo;",
+   "member_type": "method",
+   "method_name": "getChild",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000165",
+   "class_descriptor": "Landroid/view/accessibility/AccessibilityNodeInfo;",
+   "member_type": "method",
+   "method_name": "getChildCount",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000221",
+   "class_descriptor": "Landroid/service/notification/StatusBarNotification;",
+   "member_type": "method",
+   "method_name": "getNotification",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000222",
+   "class_descriptor": "Landroid/service/notification/StatusBarNotification;",
+   "member_type": "method",
+   "method_name": "getPackageName",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000223",
+   "class_descriptor": "Landroid/service/notification/StatusBarNotification;",
+   "member_type": "method",
+   "method_name": "getTag",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000224",
+   "class_descriptor": "Landroid/service/notification/StatusBarNotification;",
+   "member_type": "method",
+   "method_name": "getId",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000225",
+   "class_descriptor": "Landroid/service/notification/StatusBarNotification;",
+   "member_type": "method",
+   "method_name": "getPostTime",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000226",
+   "class_descriptor": "Landroid/app/Notification;",
+   "member_type": "constructor",
+   "constructor_name": "<init>",
+   "match_type": "constructor_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000227",
+   "class_descriptor": "Landroid/os/Bundle;",
+   "member_type": "method",
+   "method_name": "getCharSequence",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000228",
+   "class_descriptor": "Landroid/os/Bundle;",
+   "member_type": "method",
+   "method_name": "getString",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000229",
+   "class_descriptor": "Landroid/os/Bundle;",
+   "member_type": "method",
+   "method_name": "getParcelable",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000230",
+   "class_descriptor": "Landroid/os/Bundle;",
+   "member_type": "method",
+   "method_name": "getStringArrayList",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000231",
+   "class_descriptor": "Landroid/service/notification/NotificationListenerService;",
+   "member_type": "callback",
+   "callback_name": "onListenerConnected",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000232",
+   "class_descriptor": "Landroid/service/notification/NotificationListenerService;",
+   "member_type": "callback",
+   "callback_name": "onListenerDisconnected",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000233",
+   "class_descriptor": "Landroid/content/pm/PackageManager;",
+   "member_type": "method",
+   "method_name": "getInstalledPackages",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000234",
+   "class_descriptor": "Landroid/content/pm/PackageManager;",
+   "member_type": "method",
+   "method_name": "getInstalledApplications",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000235",
+   "class_descriptor": "Landroid/content/pm/PackageManager;",
+   "member_type": "method",
+   "method_name": "getPackageInfo",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000236",
+   "class_descriptor": "Landroid/content/pm/PackageManager;",
+   "member_type": "method",
+   "method_name": "getApplicationInfo",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000237",
+   "class_descriptor": "Landroid/content/pm/PackageInfo;",
+   "member_type": "constructor",
+   "constructor_name": "<init>",
+   "match_type": "constructor_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000238",
+   "class_descriptor": "Landroid/content/pm/ApplicationInfo;",
+   "member_type": "constructor",
+   "constructor_name": "<init>",
+   "match_type": "constructor_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000239",
+   "class_descriptor": "Landroid/content/pm/PackageManager;",
+   "member_type": "method",
+   "method_name": "queryIntentActivities",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000240",
+   "class_descriptor": "Landroid/content/pm/PackageManager;",
+   "member_type": "method",
+   "method_name": "queryIntentServices",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000241",
+   "class_descriptor": "Landroid/content/pm/PackageManager;",
+   "member_type": "method",
+   "method_name": "queryBroadcastReceivers",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000242",
+   "class_descriptor": "Landroid/content/pm/PackageManager;",
+   "member_type": "method",
+   "method_name": "resolveActivity",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000243",
+   "class_descriptor": "Landroid/content/pm/PackageManager;",
+   "member_type": "method",
+   "method_name": "resolveService",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000244",
+   "class_descriptor": "Landroid/content/Intent;",
+   "member_type": "constructor",
+   "constructor_name": "<init>",
+   "match_type": "constructor_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000245",
+   "class_descriptor": "Landroid/content/Intent;",
+   "member_type": "method",
+   "method_name": "setAction",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000246",
+   "class_descriptor": "Landroid/content/Intent;",
+   "member_type": "method",
+   "method_name": "addCategory",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000247",
+   "class_descriptor": "Landroid/provider/Browser;",
+   "member_type": "class",
+   "match_type": "class_reference",
+   "match_mode": "exact",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000248",
+   "class_descriptor": "Landroid/webkit/WebView;",
+   "member_type": "method",
+   "method_name": "getUrl",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000249",
+   "class_descriptor": "Landroid/webkit/WebView;",
+   "member_type": "method",
+   "method_name": "postUrl",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000250",
+   "class_descriptor": "Landroid/webkit/WebViewClient;",
+   "member_type": "callback",
+   "callback_name": "onPageStarted",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000251",
+   "class_descriptor": "Landroid/webkit/CookieManager;",
+   "member_type": "method",
+   "method_name": "getCookie",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000252",
+   "class_descriptor": "Landroid/webkit/CookieManager;",
+   "member_type": "method",
+   "method_name": "setCookie",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000253",
+   "class_descriptor": "Landroid/webkit/CookieManager;",
+   "member_type": "method",
+   "method_name": "removeAllCookies",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000254",
+   "class_descriptor": "Landroid/webkit/CookieManager;",
+   "member_type": "method",
+   "method_name": "flush",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000255",
+   "class_descriptor": "Landroid/net/Uri;",
+   "member_type": "method",
+   "method_name": "parse",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000256",
+   "class_descriptor": "Landroid/net/Uri;",
+   "member_type": "method",
+   "method_name": "getHost",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000257",
+   "class_descriptor": "Landroid/net/Uri;",
+   "member_type": "method",
+   "method_name": "getPath",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000258",
+   "class_descriptor": "Landroid/net/Uri;",
+   "member_type": "method",
+   "method_name": "getQuery",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000259",
+   "class_descriptor": "Landroid/net/Uri;",
+   "member_type": "method",
+   "method_name": "getQueryParameter",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000260",
+   "class_descriptor": "Ljava/net/URL;",
+   "member_type": "constructor",
+   "constructor_name": "<init>",
+   "match_type": "constructor_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000261",
+   "class_descriptor": "Ljava/net/URL;",
+   "member_type": "method",
+   "method_name": "getHost",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000262",
+   "class_descriptor": "Ljava/net/URL;",
+   "member_type": "method",
+   "method_name": "getPath",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000263",
+   "class_descriptor": "Ljava/net/URL;",
+   "member_type": "method",
+   "method_name": "openConnection",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000264",
+   "class_descriptor": "Landroid/accounts/AccountManager;",
+   "member_type": "method",
+   "method_name": "getAccountsByTypeAndFeatures",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000265",
+   "class_descriptor": "Landroid/accounts/AccountManager;",
+   "member_type": "method",
+   "method_name": "getAuthenticatorTypes",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000266",
+   "class_descriptor": "Landroid/accounts/Account;",
+   "member_type": "constructor",
+   "constructor_name": "<init>",
+   "match_type": "constructor_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000267",
+   "class_descriptor": "Landroid/accounts/AccountManager;",
+   "member_type": "method",
+   "method_name": "peekAuthToken",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000268",
+   "class_descriptor": "Landroid/accounts/AccountManager;",
+   "member_type": "method",
+   "method_name": "invalidateAuthToken",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000269",
+   "class_descriptor": "Landroid/accounts/AccountManager;",
+   "member_type": "method",
+   "method_name": "blockingGetAuthToken",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000270",
+   "class_descriptor": "Landroid/accounts/Account;",
+   "member_type": "field",
+   "field_name": "name",
+   "match_type": "field_read",
+   "match_mode": "exact",
+   "descriptors": [
+    "Ljava/lang/String;"
+   ],
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000271",
+   "class_descriptor": "Landroid/accounts/Account;",
+   "member_type": "field",
+   "field_name": "type",
+   "match_type": "field_read",
+   "match_mode": "exact",
+   "descriptors": [
+    "Ljava/lang/String;"
+   ],
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000272",
+   "class_descriptor": "Landroid/telephony/TelephonyManager;",
+   "member_type": "method",
+   "method_name": "getSimSerialNumber",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000273",
+   "class_descriptor": "Landroid/telephony/TelephonyManager;",
+   "member_type": "method",
+   "method_name": "getSubscriberId",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000274",
+   "class_descriptor": "Landroid/telephony/TelephonyManager;",
+   "member_type": "method",
+   "method_name": "getLine1Number",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000275",
+   "class_descriptor": "Landroid/telephony/TelephonyManager;",
+   "member_type": "method",
+   "method_name": "getDeviceId",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000276",
+   "class_descriptor": "Landroid/telephony/TelephonyManager;",
+   "member_type": "method",
+   "method_name": "getImei",
+   "match_type": "method_invocation",
+   "match_mode": "exact",
+   "descriptors": [
+    "()Ljava/lang/String;"
+   ],
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000277",
+   "class_descriptor": "Landroid/telephony/TelephonyManager;",
+   "member_type": "method",
+   "method_name": "getImei",
+   "match_type": "method_invocation",
+   "match_mode": "exact",
+   "descriptors": [
+    "(I)Ljava/lang/String;"
+   ],
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000278",
+   "class_descriptor": "Landroid/telephony/TelephonyManager;",
+   "member_type": "method",
+   "method_name": "getMeid",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000279",
+   "class_descriptor": "Landroid/telephony/TelephonyManager;",
+   "member_type": "method",
+   "method_name": "getSimState",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000280",
+   "class_descriptor": "Landroid/telephony/TelephonyManager;",
+   "member_type": "method",
+   "method_name": "getSimOperator",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000281",
+   "class_descriptor": "Landroid/telephony/TelephonyManager;",
+   "member_type": "method",
+   "method_name": "getSimOperatorName",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000282",
+   "class_descriptor": "Landroid/telephony/TelephonyManager;",
+   "member_type": "method",
+   "method_name": "getNetworkOperator",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000283",
+   "class_descriptor": "Landroid/telephony/TelephonyManager;",
+   "member_type": "method",
+   "method_name": "getNetworkOperatorName",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000284",
+   "class_descriptor": "Landroid/telephony/TelephonyManager;",
+   "member_type": "method",
+   "method_name": "getPhoneType",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000285",
+   "class_descriptor": "Landroid/telephony/TelephonyManager;",
+   "member_type": "method",
+   "method_name": "getNetworkType",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000286",
+   "class_descriptor": "Landroid/net/wifi/WifiManager;",
+   "member_type": "method",
+   "method_name": "getWifiState",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000287",
+   "class_descriptor": "Landroid/net/wifi/WifiManager;",
+   "member_type": "method",
+   "method_name": "isWifiEnabled",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000288",
+   "class_descriptor": "Landroid/net/wifi/WifiInfo;",
+   "member_type": "method",
+   "method_name": "getSSID",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000289",
+   "class_descriptor": "Landroid/net/wifi/WifiInfo;",
+   "member_type": "method",
+   "method_name": "getBSSID",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000290",
+   "class_descriptor": "Landroid/net/wifi/WifiInfo;",
+   "member_type": "method",
+   "method_name": "getNetworkId",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000291",
+   "class_descriptor": "Landroid/net/wifi/WifiInfo;",
+   "member_type": "method",
+   "method_name": "getIpAddress",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000292",
+   "class_descriptor": "Landroid/net/wifi/WifiInfo;",
+   "member_type": "method",
+   "method_name": "getRssi",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000293",
+   "class_descriptor": "Landroid/net/wifi/WifiInfo;",
+   "member_type": "method",
+   "method_name": "getLinkSpeed",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000294",
+   "class_descriptor": "Landroid/net/wifi/ScanResult;",
+   "member_type": "constructor",
+   "constructor_name": "<init>",
+   "match_type": "constructor_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000295",
+   "class_descriptor": "Landroid/net/ConnectivityManager;",
+   "member_type": "method",
+   "method_name": "getActiveNetwork",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000296",
+   "class_descriptor": "Landroid/net/ConnectivityManager;",
+   "member_type": "method",
+   "method_name": "getActiveNetworkInfo",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000297",
+   "class_descriptor": "Landroid/net/ConnectivityManager;",
+   "member_type": "method",
+   "method_name": "getNetworkCapabilities",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000298",
+   "class_descriptor": "Landroid/net/ConnectivityManager;",
+   "member_type": "method",
+   "method_name": "getLinkProperties",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000299",
+   "class_descriptor": "Landroid/net/ConnectivityManager;",
+   "member_type": "method",
+   "method_name": "getAllNetworks",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000300",
+   "class_descriptor": "Landroid/net/Network;",
+   "member_type": "constructor",
+   "constructor_name": "<init>",
+   "match_type": "constructor_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000301",
+   "class_descriptor": "Landroid/net/LinkProperties;",
+   "member_type": "method",
+   "method_name": "getLinkAddresses",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000302",
+   "class_descriptor": "Landroid/net/LinkProperties;",
+   "member_type": "method",
+   "method_name": "getRoutes",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000303",
+   "class_descriptor": "Landroid/net/LinkProperties;",
+   "member_type": "method",
+   "method_name": "getDnsServers",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000304",
+   "class_descriptor": "Landroid/net/LinkProperties;",
+   "member_type": "method",
+   "method_name": "getInterfaceName",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000305",
+   "class_descriptor": "Ljava/net/NetworkInterface;",
+   "member_type": "method",
+   "method_name": "getNetworkInterfaces",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000306",
+   "class_descriptor": "Ljava/net/NetworkInterface;",
+   "member_type": "method",
+   "method_name": "getName",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000307",
+   "class_descriptor": "Ljava/net/NetworkInterface;",
+   "member_type": "method",
+   "method_name": "getInetAddresses",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000308",
+   "class_descriptor": "Ljava/net/NetworkInterface;",
+   "member_type": "method",
+   "method_name": "getHardwareAddress",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000309",
+   "class_descriptor": "Landroid/view/View;",
+   "member_type": "method",
+   "method_name": "getAccessibilityNodeProvider",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000310",
+   "class_descriptor": "Landroid/view/View;",
+   "member_type": "method",
+   "method_name": "dispatchPopulateAccessibilityEvent",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000311",
+   "class_descriptor": "Landroid/widget/TextView;",
+   "member_type": "method",
+   "method_name": "getHint",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000312",
+   "class_descriptor": "Landroid/widget/TextView;",
+   "member_type": "method",
+   "method_name": "getContentDescription",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000313",
+   "class_descriptor": "Landroid/widget/EditText;",
+   "member_type": "method",
+   "method_name": "getHint",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000314",
+   "class_descriptor": "Landroid/content/Intent;",
+   "member_type": "method",
+   "method_name": "setData",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000315",
+   "class_descriptor": "Landroid/content/Intent;",
+   "member_type": "method",
+   "method_name": "putExtra",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000316",
+   "class_descriptor": "Landroid/app/PendingIntent;",
+   "member_type": "method",
+   "method_name": "getBroadcast",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000317",
+   "class_descriptor": "Landroid/app/PendingIntent;",
+   "member_type": "method",
+   "method_name": "getActivity",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000318",
+   "class_descriptor": "Landroid/app/PendingIntent;",
+   "member_type": "method",
+   "method_name": "getService",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000319",
+   "class_descriptor": "Landroid/content/ContentResolver;",
+   "member_type": "method",
+   "method_name": "registerContentObserver",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000320",
+   "class_descriptor": "Landroid/provider/CalendarContract$Events;",
+   "member_type": "class",
+   "match_type": "class_reference",
+   "match_mode": "exact",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000321",
+   "class_descriptor": "Landroid/provider/CalendarContract$Instances;",
+   "member_type": "class",
+   "match_type": "class_reference",
+   "match_mode": "exact",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000322",
+   "class_descriptor": "Landroid/provider/CalendarContract$Attendees;",
+   "member_type": "class",
+   "match_type": "class_reference",
+   "match_mode": "exact",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000323",
+   "class_descriptor": "Landroid/provider/CalendarContract$Reminders;",
+   "member_type": "class",
+   "match_type": "class_reference",
+   "match_mode": "exact",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000324",
+   "class_descriptor": "Landroid/telephony/SubscriptionManager;",
+   "member_type": "method",
+   "method_name": "getActiveSubscriptionInfoList",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000325",
+   "class_descriptor": "Landroid/telephony/SubscriptionInfo;",
+   "member_type": "method",
+   "method_name": "getIccId",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000326",
+   "class_descriptor": "Landroid/telephony/TelephonyManager;",
+   "member_type": "method",
+   "method_name": "getSimCountryIso",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000327",
+   "class_descriptor": "Landroid/telephony/TelephonyManager;",
+   "member_type": "method",
+   "method_name": "getNetworkCountryIso",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000328",
+   "class_descriptor": "Ljava/util/Locale;",
+   "member_type": "method",
+   "method_name": "getDefault",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000329",
+   "class_descriptor": "Ljava/util/Locale;",
+   "member_type": "method",
+   "method_name": "getCountry",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000330",
+   "class_descriptor": "Landroid/provider/Settings;",
+   "member_type": "method",
+   "method_name": "canDrawOverlays",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000331",
+   "class_descriptor": "Landroid/inputmethodservice/InputMethodService;",
+   "member_type": "callback",
+   "callback_name": "onKeyDown",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000332",
+   "class_descriptor": "Landroid/inputmethodservice/InputMethodService;",
+   "member_type": "callback",
+   "callback_name": "onUpdateSelection",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000333",
+   "class_descriptor": "Landroid/inputmethodservice/InputMethodService;",
+   "member_type": "callback",
+   "callback_name": "onStartInputView",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000334",
+   "class_descriptor": "Landroid/view/View$OnKeyListener;",
+   "member_type": "callback",
+   "callback_name": "onKey",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000335",
+   "class_descriptor": "Landroid/text/TextWatcher;",
+   "member_type": "callback",
+   "callback_name": "onTextChanged",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000336",
+   "class_descriptor": "Landroid/text/TextWatcher;",
+   "member_type": "callback",
+   "callback_name": "afterTextChanged",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000337",
+   "class_descriptor": "Landroid/accessibilityservice/AccessibilityService;",
+   "member_type": "callback",
+   "callback_name": "onServiceConnected",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000338",
+   "class_descriptor": "Landroid/accessibilityservice/AccessibilityService;",
+   "member_type": "callback",
+   "callback_name": "onInterrupt",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000339",
+   "class_descriptor": "Landroid/view/accessibility/AccessibilityNodeInfo;",
+   "member_type": "method",
+   "method_name": "findAccessibilityNodeInfosByText",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000340",
+   "class_descriptor": "Landroid/view/accessibility/AccessibilityNodeInfo;",
+   "member_type": "method",
+   "method_name": "findAccessibilityNodeInfosByViewId",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000341",
+   "class_descriptor": "Landroid/accessibilityservice/AccessibilityService;",
+   "member_type": "method",
+   "method_name": "dispatchGesture",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000342",
+   "class_descriptor": "Landroid/accessibilityservice/AccessibilityService;",
+   "member_type": "method",
+   "method_name": "performGlobalAction",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000343",
+   "class_descriptor": "Landroid/view/accessibility/AccessibilityNodeInfo;",
+   "member_type": "method",
+   "method_name": "performAction",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000344",
+   "class_descriptor": "Landroid/accessibilityservice/GestureDescription$Builder;",
+   "member_type": "constructor",
+   "constructor_name": "<init>",
+   "match_type": "constructor_invocation",
+   "match_mode": "exact",
+   "descriptors": [
+    "()V"
+   ],
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000345",
+   "class_descriptor": "Landroid/accessibilityservice/AccessibilityService;",
+   "member_type": "method",
+   "method_name": "takeScreenshot",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000346",
+   "class_descriptor": "Landroid/accessibilityservice/AccessibilityService;",
+   "member_type": "method",
+   "method_name": "takeScreenshotOfWindow",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000347",
+   "class_descriptor": "Landroid/media/ImageReader;",
+   "member_type": "method",
+   "method_name": "acquireLatestImage",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000348",
+   "class_descriptor": "Landroid/media/ImageReader;",
+   "member_type": "method",
+   "method_name": "setOnImageAvailableListener",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000349",
+   "class_descriptor": "Ljava/net/Socket;",
+   "member_type": "method",
+   "method_name": "connect",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000350",
+   "class_descriptor": "Ljava/net/Socket;",
+   "member_type": "method",
+   "method_name": "getInputStream",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000351",
+   "class_descriptor": "Ljava/net/Socket;",
+   "member_type": "method",
+   "method_name": "getOutputStream",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000352",
+   "class_descriptor": "Ljavax/net/ssl/SSLSocketFactory;",
+   "member_type": "method",
+   "method_name": "createSocket",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000353",
+   "class_descriptor": "Lokhttp3/WebSocket;",
+   "member_type": "method",
+   "method_name": "send",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "third_party_sdk"
+  },
+  {
+   "api_id": "API000354",
+   "class_descriptor": "Landroid/app/ActivityOptions;",
+   "member_type": "method",
+   "method_name": "setLaunchDisplayId",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000355",
+   "class_descriptor": "Landroid/app/usage/UsageStatsManager;",
+   "member_type": "method",
+   "method_name": "queryUsageStats",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000356",
+   "class_descriptor": "Landroid/app/usage/UsageStatsManager;",
+   "member_type": "method",
+   "method_name": "queryEvents",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000357",
+   "class_descriptor": "Landroid/app/ActivityManager;",
+   "member_type": "method",
+   "method_name": "getRunningAppProcesses",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000358",
+   "class_descriptor": "Landroid/hardware/camera2/CameraManager;",
+   "member_type": "method",
+   "method_name": "openCamera",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000359",
+   "class_descriptor": "Landroid/hardware/camera2/CameraManager;",
+   "member_type": "method",
+   "method_name": "getCameraIdList",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000360",
+   "class_descriptor": "Landroid/hardware/camera2/CameraDevice;",
+   "member_type": "method",
+   "method_name": "createCaptureSession",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000361",
+   "class_descriptor": "Landroid/hardware/camera2/CameraDevice;",
+   "member_type": "method",
+   "method_name": "createCaptureRequest",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000362",
+   "class_descriptor": "Landroid/hardware/camera2/CameraCaptureSession;",
+   "member_type": "method",
+   "method_name": "capture",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000363",
+   "class_descriptor": "Landroid/hardware/camera2/CameraCaptureSession;",
+   "member_type": "method",
+   "method_name": "setRepeatingRequest",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000364",
+   "class_descriptor": "Landroid/hardware/Camera;",
+   "member_type": "method",
+   "method_name": "open",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000365",
+   "class_descriptor": "Landroid/hardware/Camera;",
+   "member_type": "method",
+   "method_name": "takePicture",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000366",
+   "class_descriptor": "Landroid/hardware/Camera;",
+   "member_type": "method",
+   "method_name": "startPreview",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000367",
+   "class_descriptor": "Landroidx/camera/core/ImageCapture;",
+   "member_type": "method",
+   "method_name": "takePicture",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "androidx"
+  },
+  {
+   "api_id": "API000368",
+   "class_descriptor": "Landroidx/camera/lifecycle/ProcessCameraProvider;",
+   "member_type": "method",
+   "method_name": "bindToLifecycle",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "androidx"
+  },
+  {
+   "api_id": "API000369",
+   "class_descriptor": "Landroid/media/MediaRecorder;",
+   "member_type": "method",
+   "method_name": "setAudioSource",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000370",
+   "class_descriptor": "Landroid/media/MediaRecorder;",
+   "member_type": "method",
+   "method_name": "setAudioEncoder",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000371",
+   "class_descriptor": "Landroid/media/AudioRecord;",
+   "member_type": "method",
+   "method_name": "startRecording",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000372",
+   "class_descriptor": "Landroid/media/AudioRecord;",
+   "member_type": "method",
+   "method_name": "read",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000373",
+   "class_descriptor": "Landroid/media/AudioPlaybackCaptureConfiguration$Builder;",
+   "member_type": "method",
+   "method_name": "build",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000374",
+   "class_descriptor": "Landroid/media/AudioRecord$Builder;",
+   "member_type": "method",
+   "method_name": "setAudioPlaybackCaptureConfig",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000375",
+   "class_descriptor": "Landroid/telephony/PhoneStateListener;",
+   "member_type": "callback",
+   "callback_name": "onCallStateChanged",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000376",
+   "class_descriptor": "Landroid/telecom/InCallService;",
+   "member_type": "callback",
+   "callback_name": "onCallAdded",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000377",
+   "class_descriptor": "Landroid/telecom/InCallService;",
+   "member_type": "callback",
+   "callback_name": "onCallRemoved",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000378",
+   "class_descriptor": "Landroid/telephony/TelephonyManager;",
+   "member_type": "method",
+   "method_name": "sendUssdRequest",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000379",
+   "class_descriptor": "Landroid/app/admin/DeviceAdminReceiver;",
+   "member_type": "callback",
+   "callback_name": "onEnabled",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000380",
+   "class_descriptor": "Landroid/app/admin/DeviceAdminReceiver;",
+   "member_type": "callback",
+   "callback_name": "onDisableRequested",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000381",
+   "class_descriptor": "Landroid/app/admin/DeviceAdminReceiver;",
+   "member_type": "callback",
+   "callback_name": "onDisabled",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000382",
+   "class_descriptor": "Landroid/app/admin/DeviceAdminReceiver;",
+   "member_type": "callback",
+   "callback_name": "onPasswordChanged",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000383",
+   "class_descriptor": "Landroid/app/admin/DevicePolicyManager;",
+   "member_type": "method",
+   "method_name": "lockNow",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000384",
+   "class_descriptor": "Landroid/app/admin/DevicePolicyManager;",
+   "member_type": "method",
+   "method_name": "resetPassword",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000385",
+   "class_descriptor": "Landroid/app/admin/DevicePolicyManager;",
+   "member_type": "method",
+   "method_name": "wipeData",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000386",
+   "class_descriptor": "Landroid/app/admin/DevicePolicyManager;",
+   "member_type": "method",
+   "method_name": "setPasswordQuality",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000387",
+   "class_descriptor": "Landroid/app/admin/DevicePolicyManager;",
+   "member_type": "method",
+   "method_name": "setMaximumFailedPasswordsForWipe",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000388",
+   "class_descriptor": "Landroid/content/pm/PackageInstaller;",
+   "member_type": "method",
+   "method_name": "openSession",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000389",
+   "class_descriptor": "Landroid/content/pm/PackageInstaller$Session;",
+   "member_type": "method",
+   "method_name": "commit",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000390",
+   "class_descriptor": "Landroid/content/pm/PackageInstaller$Session;",
+   "member_type": "method",
+   "method_name": "openWrite",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000391",
+   "class_descriptor": "Landroid/content/pm/PackageInstaller;",
+   "member_type": "method",
+   "method_name": "uninstall",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000392",
+   "class_descriptor": "Landroid/content/Context;",
+   "member_type": "method",
+   "method_name": "startActivity",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000393",
+   "class_descriptor": "Landroid/content/pm/PackageManager;",
+   "member_type": "method",
+   "method_name": "getLaunchIntentForPackage",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000394",
+   "class_descriptor": "Landroid/content/pm/PackageManager;",
+   "member_type": "method",
+   "method_name": "setComponentEnabledSetting",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000395",
+   "class_descriptor": "Landroid/content/pm/PackageManager;",
+   "member_type": "method",
+   "method_name": "setApplicationEnabledSetting",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000396",
+   "class_descriptor": "Landroid/app/Service;",
+   "member_type": "method",
+   "method_name": "startForeground",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000397",
+   "class_descriptor": "Landroid/app/Service;",
+   "member_type": "callback",
+   "callback_name": "onStartCommand",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000398",
+   "class_descriptor": "Landroid/app/Service;",
+   "member_type": "callback",
+   "callback_name": "onTaskRemoved",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000399",
+   "class_descriptor": "Landroid/app/AlarmManager;",
+   "member_type": "method",
+   "method_name": "setRepeating",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000400",
+   "class_descriptor": "Landroid/app/AlarmManager;",
+   "member_type": "method",
+   "method_name": "setExactAndAllowWhileIdle",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000401",
+   "class_descriptor": "Landroid/app/AlarmManager;",
+   "member_type": "method",
+   "method_name": "setAlarmClock",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000402",
+   "class_descriptor": "Landroid/app/job/JobScheduler;",
+   "member_type": "method",
+   "method_name": "schedule",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000403",
+   "class_descriptor": "Landroidx/work/WorkManager;",
+   "member_type": "method",
+   "method_name": "enqueue",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "androidx"
+  },
+  {
+   "api_id": "API000404",
+   "class_descriptor": "Landroidx/work/WorkManager;",
+   "member_type": "method",
+   "method_name": "enqueueUniquePeriodicWork",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "androidx"
+  },
+  {
+   "api_id": "API000405",
+   "class_descriptor": "Landroid/app/Service;",
+   "member_type": "callback",
+   "callback_name": "onDestroy",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000406",
+   "class_descriptor": "Ljava/lang/reflect/Method;",
+   "member_type": "method",
+   "method_name": "invoke",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000407",
+   "class_descriptor": "Ljava/lang/Class;",
+   "member_type": "method",
+   "method_name": "getMethod",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000408",
+   "class_descriptor": "Ljava/lang/reflect/Method;",
+   "member_type": "method",
+   "method_name": "setAccessible",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000409",
+   "class_descriptor": "Ljava/lang/Class;",
+   "member_type": "method",
+   "method_name": "forName",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000410",
+   "class_descriptor": "Landroid/os/Debug;",
+   "member_type": "method",
+   "method_name": "isDebuggerConnected",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000411",
+   "class_descriptor": "Landroid/os/Debug;",
+   "member_type": "method",
+   "method_name": "waitingForDebugger",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000412",
+   "class_descriptor": "Landroid/os/Build;",
+   "member_type": "field",
+   "field_name": "FINGERPRINT",
+   "match_type": "field_read",
+   "match_mode": "exact",
+   "descriptors": [
+    "Ljava/lang/String;"
+   ],
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000413",
+   "class_descriptor": "Landroid/os/Build;",
+   "member_type": "field",
+   "field_name": "MODEL",
+   "match_type": "field_read",
+   "match_mode": "exact",
+   "descriptors": [
+    "Ljava/lang/String;"
+   ],
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000414",
+   "class_descriptor": "Landroid/os/Build;",
+   "member_type": "field",
+   "field_name": "HARDWARE",
+   "match_type": "field_read",
+   "match_mode": "exact",
+   "descriptors": [
+    "Ljava/lang/String;"
+   ],
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000415",
+   "class_descriptor": "Ljava/lang/System;",
+   "member_type": "method",
+   "method_name": "loadLibrary",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000416",
+   "class_descriptor": "Ljava/lang/System;",
+   "member_type": "method",
+   "method_name": "load",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000417",
+   "class_descriptor": "Ldalvik/system/BaseDexClassLoader;",
+   "member_type": "method",
+   "method_name": "findLibrary",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_runtime"
+  },
+  {
+   "api_id": "API000418",
+   "class_descriptor": "Ldalvik/system/DexClassLoader;",
+   "member_type": "constructor",
+   "constructor_name": "<init>",
+   "match_type": "constructor_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_runtime"
+  },
+  {
+   "api_id": "API000419",
+   "class_descriptor": "Ldalvik/system/DexClassLoader;",
+   "member_type": "method",
+   "method_name": "loadClass",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_runtime"
+  },
+  {
+   "api_id": "API000420",
+   "class_descriptor": "Ldalvik/system/InMemoryDexClassLoader;",
+   "member_type": "constructor",
+   "constructor_name": "<init>",
+   "match_type": "constructor_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_runtime"
+  },
+  {
+   "api_id": "API000421",
+   "class_descriptor": "Ldalvik/system/InMemoryDexClassLoader;",
+   "member_type": "method",
+   "method_name": "loadClass",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_runtime"
+  },
+  {
+   "api_id": "API000422",
+   "class_descriptor": "Ldalvik/system/PathClassLoader;",
+   "member_type": "constructor",
+   "constructor_name": "<init>",
+   "match_type": "constructor_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_runtime"
+  },
+  {
+   "api_id": "API000423",
+   "class_descriptor": "Ldalvik/system/PathClassLoader;",
+   "member_type": "method",
+   "method_name": "loadClass",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_runtime"
+  },
+  {
+   "api_id": "API000424",
+   "class_descriptor": "Ljava/net/HttpURLConnection;",
+   "member_type": "method",
+   "method_name": "getInputStream",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000425",
+   "class_descriptor": "Ljava/net/HttpURLConnection;",
+   "member_type": "method",
+   "method_name": "connect",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000426",
+   "class_descriptor": "Lokhttp3/OkHttpClient;",
+   "member_type": "method",
+   "method_name": "newCall",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "third_party_sdk"
+  },
+  {
+   "api_id": "API000427",
+   "class_descriptor": "Landroid/view/Window;",
+   "member_type": "method",
+   "method_name": "addFlags",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000428",
+   "class_descriptor": "Landroid/app/NotificationManager;",
+   "member_type": "method",
+   "method_name": "notify",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000429",
+   "class_descriptor": "Landroid/app/NotificationManager;",
+   "member_type": "method",
+   "method_name": "createNotificationChannel",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000430",
+   "class_descriptor": "Landroid/app/Notification$Builder;",
+   "member_type": "method",
+   "method_name": "setContentTitle",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000431",
+   "class_descriptor": "Landroid/app/Notification$Builder;",
+   "member_type": "method",
+   "method_name": "setContentText",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000432",
+   "class_descriptor": "Landroid/app/Notification$Builder;",
+   "member_type": "method",
+   "method_name": "setSmallIcon",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000433",
+   "class_descriptor": "Lcom/google/firebase/messaging/FirebaseMessagingService;",
+   "member_type": "callback",
+   "callback_name": "onMessageReceived",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "firebase"
+  },
+  {
+   "api_id": "API000434",
+   "class_descriptor": "Landroid/accessibilityservice/AccessibilityService;",
+   "member_type": "class",
+   "match_type": "class_reference",
+   "match_mode": "exact",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000435",
+   "class_descriptor": "Landroid/provider/ContactsContract$CommonDataKinds$Phone;",
+   "member_type": "class",
+   "match_type": "class_reference",
+   "match_mode": "exact",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000436",
+   "class_descriptor": "Landroid/os/Build;",
+   "member_type": "field",
+   "field_name": "MANUFACTURER",
+   "match_type": "field_read",
+   "match_mode": "exact",
+   "descriptors": [
+    "Ljava/lang/String;"
+   ],
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000437",
+   "class_descriptor": "Landroid/os/Build;",
+   "member_type": "field",
+   "field_name": "BRAND",
+   "match_type": "field_read",
+   "match_mode": "exact",
+   "descriptors": [
+    "Ljava/lang/String;"
+   ],
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000438",
+   "class_descriptor": "Landroid/os/Build;",
+   "member_type": "field",
+   "field_name": "DEVICE",
+   "match_type": "field_read",
+   "match_mode": "exact",
+   "descriptors": [
+    "Ljava/lang/String;"
+   ],
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000439",
+   "class_descriptor": "Landroid/os/Build;",
+   "member_type": "field",
+   "field_name": "PRODUCT",
+   "match_type": "field_read",
+   "match_mode": "exact",
+   "descriptors": [
+    "Ljava/lang/String;"
+   ],
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000440",
+   "class_descriptor": "Landroid/os/Build$VERSION;",
+   "member_type": "field",
+   "field_name": "SDK_INT",
+   "match_type": "field_read",
+   "match_mode": "exact",
+   "descriptors": [
+    "I"
+   ],
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000441",
+   "class_descriptor": "Landroid/os/Build$VERSION;",
+   "member_type": "field",
+   "field_name": "RELEASE",
+   "match_type": "field_read",
+   "match_mode": "exact",
+   "descriptors": [
+    "Ljava/lang/String;"
+   ],
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000442",
+   "class_descriptor": "Lcom/google/firebase/messaging/FirebaseMessagingService;",
+   "member_type": "callback",
+   "callback_name": "onNewToken",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "firebase"
+  },
+  {
+   "api_id": "API000443",
+   "class_descriptor": "Lcom/google/firebase/messaging/RemoteMessage;",
+   "member_type": "method",
+   "method_name": "getData",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "firebase"
+  },
+  {
+   "api_id": "API000444",
+   "class_descriptor": "Lcom/google/firebase/firestore/FirebaseFirestore;",
+   "member_type": "method",
+   "method_name": "collection",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "firebase"
+  },
+  {
+   "api_id": "API000445",
+   "class_descriptor": "Lcom/google/firebase/firestore/FirebaseFirestore;",
+   "member_type": "method",
+   "method_name": "document",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "firebase"
+  },
+  {
+   "api_id": "API000446",
+   "class_descriptor": "Lcom/google/firebase/firestore/Query;",
+   "member_type": "method",
+   "method_name": "addSnapshotListener",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "firebase"
+  },
+  {
+   "api_id": "API000447",
+   "class_descriptor": "Lcom/google/firebase/firestore/DocumentReference;",
+   "member_type": "method",
+   "method_name": "set",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "firebase"
+  },
+  {
+   "api_id": "API000448",
+   "class_descriptor": "Lcom/google/firebase/firestore/CollectionReference;",
+   "member_type": "method",
+   "method_name": "add",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "firebase"
+  },
+  {
+   "api_id": "API000449",
+   "class_descriptor": "Ljava/net/HttpURLConnection;",
+   "member_type": "method",
+   "method_name": "getOutputStream",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000450",
+   "class_descriptor": "Lokhttp3/MultipartBody$Builder;",
+   "member_type": "method",
+   "method_name": "addFormDataPart",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "third_party_sdk"
+  },
+  {
+   "api_id": "API000451",
+   "class_descriptor": "Ljava/util/Locale;",
+   "member_type": "method",
+   "method_name": "getLanguage",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000452",
+   "class_descriptor": "Lorg/tensorflow/lite/Interpreter;",
+   "member_type": "method",
+   "method_name": "run",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "third_party_sdk"
+  },
+  {
+   "api_id": "API000453",
+   "class_descriptor": "Lorg/tensorflow/lite/Interpreter;",
+   "member_type": "method",
+   "method_name": "runForMultipleInputsOutputs",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "third_party_sdk"
+  },
+  {
+   "api_id": "API000454",
+   "class_descriptor": "Landroid/os/SystemProperties;",
+   "member_type": "method",
+   "method_name": "get",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_hidden_api"
+  },
+  {
+   "api_id": "API000455",
+   "class_descriptor": "Ljava/net/DatagramSocket;",
+   "member_type": "method",
+   "method_name": "send",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000456",
+   "class_descriptor": "Ljava/util/concurrent/ExecutorService;",
+   "member_type": "method",
+   "method_name": "execute",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000457",
+   "class_descriptor": "Ljava/util/concurrent/ExecutorService;",
+   "member_type": "method",
+   "method_name": "submit",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000458",
+   "class_descriptor": "Ljava/lang/Thread;",
+   "member_type": "method",
+   "method_name": "start",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000459",
+   "class_descriptor": "Landroid/net/wifi/WifiManager;",
+   "member_type": "method",
+   "method_name": "getDhcpInfo",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000460",
+   "class_descriptor": "Ljava/net/InetAddress;",
+   "member_type": "method",
+   "method_name": "isReachable",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000461",
+   "class_descriptor": "Lcom/google/mlkit/vision/text/TextRecognition;",
+   "member_type": "method",
+   "method_name": "getClient",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "third_party_sdk"
+  },
+  {
+   "api_id": "API000462",
+   "class_descriptor": "Lcom/google/mlkit/vision/text/TextRecognizer;",
+   "member_type": "method",
+   "method_name": "process",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "third_party_sdk"
+  },
+  {
+   "api_id": "API000463",
+   "class_descriptor": "Lcom/google/mlkit/vision/common/InputImage;",
+   "member_type": "method",
+   "method_name": "fromBitmap",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "third_party_sdk"
+  },
+  {
+   "api_id": "API000464",
+   "class_descriptor": "Lcom/google/mlkit/vision/common/InputImage;",
+   "member_type": "method",
+   "method_name": "fromFilePath",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "third_party_sdk"
+  },
+  {
+   "api_id": "API000166",
+   "class_descriptor": "Landroid/view/WindowManager;",
+   "member_type": "method",
+   "method_name": "addView",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000167",
+   "class_descriptor": "Landroid/view/WindowManager;",
+   "member_type": "method",
+   "method_name": "removeView",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000168",
+   "class_descriptor": "Landroid/view/WindowManager;",
+   "member_type": "method",
+   "method_name": "updateViewLayout",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000169",
+   "class_descriptor": "Landroid/app/Dialog;",
+   "member_type": "method",
+   "method_name": "show",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000170",
+   "class_descriptor": "Landroid/app/Dialog;",
+   "member_type": "method",
+   "method_name": "setContentView",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000171",
+   "class_descriptor": "Landroid/view/Window;",
+   "member_type": "method",
+   "method_name": "setContentView",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000172",
+   "class_descriptor": "Landroid/webkit/WebView;",
+   "member_type": "method",
+   "method_name": "loadUrl",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000173",
+   "class_descriptor": "Landroid/webkit/WebView;",
+   "member_type": "method",
+   "method_name": "loadData",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000174",
+   "class_descriptor": "Landroid/webkit/WebView;",
+   "member_type": "method",
+   "method_name": "evaluateJavascript",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000175",
+   "class_descriptor": "Landroid/webkit/WebView;",
+   "member_type": "method",
+   "method_name": "addJavascriptInterface",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000176",
+   "class_descriptor": "Landroid/webkit/WebViewClient;",
+   "member_type": "callback",
+   "callback_name": "shouldOverrideUrlLoading",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000177",
+   "class_descriptor": "Landroid/webkit/WebViewClient;",
+   "member_type": "callback",
+   "callback_name": "onPageFinished",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000178",
+   "class_descriptor": "Landroid/webkit/WebChromeClient;",
+   "member_type": "callback",
+   "callback_name": "onJsAlert",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000179",
+   "class_descriptor": "Landroid/webkit/WebChromeClient;",
+   "member_type": "callback",
+   "callback_name": "onJsPrompt",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000180",
+   "class_descriptor": "Landroid/webkit/WebChromeClient;",
+   "member_type": "callback",
+   "callback_name": "onJsConfirm",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000181",
+   "class_descriptor": "Landroid/content/SharedPreferences;",
+   "member_type": "method",
+   "method_name": "getString",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000182",
+   "class_descriptor": "Landroid/content/SharedPreferences;",
+   "member_type": "method",
+   "method_name": "getAll",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000183",
+   "class_descriptor": "Landroid/content/SharedPreferences;",
+   "member_type": "method",
+   "method_name": "getStringSet",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000184",
+   "class_descriptor": "Landroid/database/sqlite/SQLiteDatabase;",
+   "member_type": "method",
+   "method_name": "query",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000185",
+   "class_descriptor": "Landroid/database/sqlite/SQLiteDatabase;",
+   "member_type": "method",
+   "method_name": "rawQuery",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000186",
+   "class_descriptor": "Landroid/database/sqlite/SQLiteDatabase;",
+   "member_type": "method",
+   "method_name": "openDatabase",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000187",
+   "class_descriptor": "Landroid/database/Cursor;",
+   "member_type": "method",
+   "method_name": "getString",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000188",
+   "class_descriptor": "Landroid/database/Cursor;",
+   "member_type": "method",
+   "method_name": "getBlob",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000189",
+   "class_descriptor": "Landroid/database/Cursor;",
+   "member_type": "method",
+   "method_name": "getColumnIndex",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000190",
+   "class_descriptor": "Landroid/database/Cursor;",
+   "member_type": "method",
+   "method_name": "getColumnIndexOrThrow",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000191",
+   "class_descriptor": "Landroid/accounts/AccountManager;",
+   "member_type": "method",
+   "method_name": "getAccounts",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000192",
+   "class_descriptor": "Landroid/accounts/AccountManager;",
+   "member_type": "method",
+   "method_name": "getAccountsByType",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000193",
+   "class_descriptor": "Landroid/accounts/AccountManager;",
+   "member_type": "method",
+   "method_name": "getAuthToken",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000194",
+   "class_descriptor": "Landroid/view/View;",
+   "member_type": "method",
+   "method_name": "getContentDescription",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000195",
+   "class_descriptor": "Landroid/widget/TextView;",
+   "member_type": "method",
+   "method_name": "getText",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000196",
+   "class_descriptor": "Landroid/widget/EditText;",
+   "member_type": "method",
+   "method_name": "getText",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000197",
+   "class_descriptor": "Landroid/view/View;",
+   "member_type": "method",
+   "method_name": "setOnClickListener",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000198",
+   "class_descriptor": "Landroid/view/View;",
+   "member_type": "method",
+   "method_name": "setOnTouchListener",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000199",
+   "class_descriptor": "Landroid/widget/EditText;",
+   "member_type": "method",
+   "method_name": "addTextChangedListener",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000200",
+   "class_descriptor": "Landroid/view/accessibility/AccessibilityNodeInfo;",
+   "member_type": "method",
+   "method_name": "getClassName",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000201",
+   "class_descriptor": "Landroid/view/accessibility/AccessibilityNodeInfo;",
+   "member_type": "method",
+   "method_name": "getInputType",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000202",
+   "class_descriptor": "Landroid/view/View;",
+   "member_type": "method",
+   "method_name": "onTouchEvent",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000203",
+   "class_descriptor": "Landroid/view/View;",
+   "member_type": "method",
+   "method_name": "dispatchTouchEvent",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000204",
+   "class_descriptor": "Landroid/view/KeyEvent;",
+   "member_type": "method",
+   "method_name": "getKeyCode",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000205",
+   "class_descriptor": "Landroid/view/KeyEvent;",
+   "member_type": "method",
+   "method_name": "getAction",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000206",
+   "class_descriptor": "Landroid/view/KeyEvent;",
+   "member_type": "method",
+   "method_name": "getUnicodeChar",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000207",
+   "class_descriptor": "Landroid/view/MotionEvent;",
+   "member_type": "method",
+   "method_name": "getAction",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000208",
+   "class_descriptor": "Landroid/view/MotionEvent;",
+   "member_type": "method",
+   "method_name": "getX",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000209",
+   "class_descriptor": "Landroid/view/MotionEvent;",
+   "member_type": "method",
+   "method_name": "getY",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000210",
+   "class_descriptor": "Landroid/view/MotionEvent;",
+   "member_type": "method",
+   "method_name": "getPointerCount",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000211",
+   "class_descriptor": "Landroid/view/WindowManager$LayoutParams;",
+   "member_type": "constructor",
+   "constructor_name": "<init>",
+   "match_type": "constructor_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000212",
+   "class_descriptor": "Landroid/accessibilityservice/AccessibilityServiceInfo;",
+   "member_type": "method",
+   "method_name": "getCapabilities",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000213",
+   "class_descriptor": "Landroid/accessibilityservice/AccessibilityServiceInfo;",
+   "member_type": "method",
+   "method_name": "getFlags",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000214",
+   "class_descriptor": "Landroid/accessibilityservice/AccessibilityServiceInfo;",
+   "member_type": "method",
+   "method_name": "getEventTypes",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000215",
+   "class_descriptor": "Landroid/accessibilityservice/AccessibilityServiceInfo;",
+   "member_type": "method",
+   "method_name": "getFeedbackType",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000216",
+   "class_descriptor": "Landroid/service/notification/NotificationListenerService;",
+   "member_type": "callback",
+   "callback_name": "onNotificationPosted",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000217",
+   "class_descriptor": "Landroid/service/notification/NotificationListenerService;",
+   "member_type": "callback",
+   "callback_name": "onNotificationRemoved",
+   "match_type": "callback_override",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000218",
+   "class_descriptor": "Landroid/service/notification/NotificationListenerService;",
+   "member_type": "method",
+   "method_name": "getActiveNotifications",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000219",
+   "class_descriptor": "Landroid/service/notification/NotificationListenerService;",
+   "member_type": "method",
+   "method_name": "cancelNotification",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000220",
+   "class_descriptor": "Landroid/service/notification/NotificationListenerService;",
+   "member_type": "method",
+   "method_name": "cancelAllNotifications",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000465",
+   "class_descriptor": "Ljava/lang/System;",
+   "member_type": "method",
+   "method_name": "load",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000466",
+   "class_descriptor": "Ljava/lang/Runtime;",
+   "member_type": "method",
+   "method_name": "load",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000467",
+   "class_descriptor": "Ljava/lang/Runtime;",
+   "member_type": "method",
+   "method_name": "loadLibrary",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000468",
+   "class_descriptor": "Ldalvik/system/DexFile;",
+   "member_type": "method",
+   "method_name": "loadDex",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_runtime"
+  },
+  {
+   "api_id": "API000469",
+   "class_descriptor": "Ljava/lang/ClassLoader;",
+   "member_type": "method",
+   "method_name": "loadClass",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  },
+  {
+   "api_id": "API000470",
+   "class_descriptor": "Ldalvik/system/BaseDexClassLoader;",
+   "member_type": "constructor",
+   "constructor_name": "<init>",
+   "match_type": "constructor_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_runtime"
+  },
+  {
+   "api_id": "API000471",
+   "class_descriptor": "Landroid/content/Context;",
+   "member_type": "method",
+   "method_name": "createPackageContext",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "android_sdk"
+  },
+  {
+   "api_id": "API000472",
+   "class_descriptor": "Ljava/lang/Class;",
+   "member_type": "method",
+   "method_name": "getDeclaredMethod",
+   "match_type": "method_invocation",
+   "match_mode": "all_overloads",
+   "api_source": "java_standard_library"
+  }
+ ]
+}

@@ -1,0 +1,8324 @@
+{
+ "catalog_name": "Android APK Feature Registry",
+ "schema_version": "3.2.0",
+ "catalog_version": "3.2.0",
+ "platform": "Android",
+ "analysis_type": "static_api_analysis",
+ "feature_range": "F01-F55",
+ "status_definitions": {
+  "detected": {
+   "description": "Technique's evidence_rule is satisfied.",
+   "rule": "evidence_rule == true AND detection_layer != supporting_only AND all required manifest evidence present"
+  },
+  "partial_evidence": {
+   "description": "At least one non-generic evidence item matched, but the rule is not satisfied.",
+   "rule": "non_generic_hits >= 1 AND evidence_rule == false, OR rule == true AND detection_layer == supporting_only"
+  },
+  "context_required": {
+   "description": "Only generic-strength evidence matched, or the technique is capped by max_status.",
+   "rule": "generic_hits >= 1 AND non_generic_hits == 0, OR max_status == context_required"
+  },
+  "not_detected": {
+   "description": "No evidence matched.",
+   "rule": "hits == 0"
+  },
+  "not_evaluated": {
+   "description": "The layer needed is unavailable (for example manifest analysis disabled for a manifest_only technique).",
+   "rule": "required layer not run"
+  }
+ },
+ "defaults": {
+  "evidence_policy": {
+   "allow_generic_only_detection": false,
+   "count_distinct_api_ids": true,
+   "report_scope": "matched_technique_only",
+   "indicator_strength": {
+    "strong": "counts as non-generic evidence",
+    "weak": "counts as generic evidence"
+   },
+   "library_policy": {
+    "denylist_prefixes": [
+     "Lcom/google/android/gms/",
+     "Lcom/google/firebase/",
+     "Lcom/google/android/play/",
+     "Lcom/google/ads/",
+     "Lcom/google/android/exoplayer2/",
+     "Landroidx/",
+     "Landroid/support/",
+     "Lokhttp3/",
+     "Lokio/",
+     "Lretrofit2/",
+     "Lcom/squareup/",
+     "Lcom/bumptech/glide/",
+     "Lcom/facebook/",
+     "Lcom/applovin/",
+     "Lcom/unity3d/",
+     "Lcom/ironsource/",
+     "Lcom/vungle/",
+     "Lcom/mbridge/",
+     "Lcom/chartboost/",
+     "Lcom/adjust/sdk/",
+     "Lcom/appsflyer/",
+     "Lcom/onesignal/",
+     "Lio/sentry/",
+     "Lkotlin/",
+     "Lkotlinx/",
+     "Lcom/google/gson/"
+    ],
+    "treatment": "Hits whose calling class is under a denylist prefix count as generic evidence only. Apply the denylist to exact vendor prefixes only, so a malicious app cannot hide behind a lookalike package."
+   },
+   "evaluation_order": [
+    "pass1: techniques without clause src=technique",
+    "pass2: techniques with clause src=technique (topological; the registry has no cycles)",
+    "pass3: feature composite_rule"
+   ],
+   "rule_grammar": {
+    "evidence_rule": "{scope, all_of[clause], any_of[clause] (at least one), min_distinct_total (across non-generic evidence)}",
+    "clause": "{src: apis.primary|apis.supporting|apis.contextual|apis.generic|indicators|indicator_set|primitive|manifest.permissions|manifest.components|manifest.accessibility_config|technique, min, ids?, id?, types?, min_distinct?}",
+    "technique_clause": "satisfied when at least min of ids have status detected in pass 1/2",
+    "arg_gate": "requires_const_arg_tracking: until the matcher resolves constant arguments, apply arg_constraints as a manual-review flag and downgrade to partial_evidence"
+   }
+  },
+  "detectability_rules": {
+   "direct": {
+    "minimum_primary_matches": 1,
+    "minimum_supporting_matches": 0,
+    "note": "Superseded per technique by evidence_rule; kept as fallback."
+   },
+   "context_dependent": {
+    "minimum_non_generic_matches": 1,
+    "note": "Superseded per technique by evidence_rule."
+   },
+   "not_api_detectable": {
+    "api_evaluation_enabled": false,
+    "note": "Manifest-detectable techniques use detection_layer manifest_only."
+   }
+  }
+ },
+ "role_vocabulary": {
+  "read": "Retrieve data the app can already reach",
+  "enumerate": "List or discover items (packages, accounts, files, hosts)",
+  "inspect": "Examine properties or state without extracting content",
+  "capture": "Record screen, camera, audio, keystrokes or images",
+  "monitor": "Observe events or changes over time",
+  "write": "Create or modify data",
+  "delete": "Remove data",
+  "send": "Transmit a message or notification",
+  "receive": "Receive a message, command or broadcast",
+  "acquire": "Obtain a token, permission, path or resource handle",
+  "control": "Drive device, UI or telephony behaviour",
+  "overlay": "Draw or replace UI over other apps",
+  "install": "Install or uninstall packages",
+  "persist": "Survive reboot, kill or removal",
+  "evade": "Hide, resist removal, detect analysis or gate behaviour",
+  "execute": "Load or run code or models",
+  "exfiltrate": "Move data off device or sync to a remote service",
+  "communicate": "General network or C2 channel",
+  "fingerprint": "Collect device identifiers for profiling",
+  "transform": "Decode, parse or convert data",
+  "declare": "Declare a component or capability in code or manifest"
+ },
+ "features": [
+  {
+   "feature_id": "F01",
+   "feature_name": "Screen Capture",
+   "description": "APIs that may capture, copy, or render application UI content into images.",
+   "category": "Surveillance",
+   "techniques": [
+    {
+     "technique_id": "F01_T01",
+     "technique_name": "View or Window Rendering Capture",
+     "roles": [
+      "capture"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000001",
+       "API000002",
+       "API000003",
+       "API000004",
+       "API000005",
+       "API000006",
+       "API000007",
+       "API000008",
+       "API000009",
+       "API000010"
+      ]
+     },
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1513"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 3
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F01_T02",
+     "technique_name": "PixelCopy Capture",
+     "roles": [
+      "capture"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000011"
+      ]
+     },
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1513"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.8
+    }
+   ],
+   "severity": "high"
+  },
+  {
+   "feature_id": "F02",
+   "feature_name": "Clipboard Data",
+   "description": "Reading, observing, or modifying clipboard contents.",
+   "category": "Sensitive Data Collection",
+   "techniques": [
+    {
+     "technique_id": "F02_T01",
+     "technique_name": "Clipboard Content Access",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000012"
+      ],
+      "supporting": [
+       "API000013",
+       "API000014",
+       "API000015",
+       "API000016",
+       "API000017",
+       "API000018",
+       "API000019",
+       "API000020",
+       "API000021"
+      ]
+     },
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1414"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.8
+    },
+    {
+     "technique_id": "F02_T02",
+     "technique_name": "Clipboard Change Monitoring",
+     "roles": [
+      "monitor"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000022"
+      ],
+      "supporting": [
+       "API000023"
+      ]
+     },
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1414"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.8
+    },
+    {
+     "technique_id": "F02_T03",
+     "technique_name": "Clipboard Modification",
+     "roles": [
+      "write"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000024",
+       "API000025"
+      ]
+     },
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1414"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.8
+    }
+   ],
+   "severity": "medium"
+  },
+  {
+   "feature_id": "F03",
+   "feature_name": "Screen Recording",
+   "description": "APIs for user-authorized screen projection, virtual display creation, and encoding screen frames into video.",
+   "category": "Surveillance",
+   "techniques": [
+    {
+     "technique_id": "F03_T01",
+     "technique_name": "MediaProjection Session Acquisition",
+     "roles": [
+      "acquire"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000026",
+       "API000027",
+       "API000028",
+       "API000029",
+       "API000030",
+       "API000031"
+      ]
+     },
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1513"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 3
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F03_T02",
+     "technique_name": "Virtual Display Frame Routing",
+     "roles": [
+      "capture"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000032",
+       "API000033",
+       "API000034",
+       "API000035"
+      ]
+     },
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1513"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 2
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F03_T03",
+     "technique_name": "Video Encoding or Recording",
+     "roles": [
+      "transform"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000036",
+       "API000037",
+       "API000038",
+       "API000039",
+       "API000040",
+       "API000041",
+       "API000042",
+       "API000043",
+       "API000044",
+       "API000045",
+       "API000046",
+       "API000047",
+       "API000048",
+       "API000049"
+      ]
+     },
+     "role_detail": [
+      "encode"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1513"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 3
+       }
+      ],
+      "any_of": [
+       {
+        "src": "technique",
+        "ids": [
+         "F03_T01",
+         "F03_T02"
+        ],
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    }
+   ],
+   "severity": "high"
+  },
+  {
+   "feature_id": "F04",
+   "feature_name": "Location Data",
+   "description": "Obtaining device location or location-related positioning signals.",
+   "category": "Sensitive Data Collection",
+   "techniques": [
+    {
+     "technique_id": "F04_T01",
+     "technique_name": "Native Location Retrieval",
+     "roles": [
+      "read",
+      "acquire"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000050",
+       "API000051",
+       "API000052",
+       "API000053"
+      ],
+      "supporting": [
+       "API000054",
+       "API000055",
+       "API000056",
+       "API000057",
+       "API000058"
+      ]
+     },
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1430"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION"
+       ],
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       },
+       {
+        "src": "manifest.permissions",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.8
+    },
+    {
+     "technique_id": "F04_T02",
+     "technique_name": "Location Provider and Status Inspection",
+     "roles": [
+      "inspect"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000059",
+       "API000060",
+       "API000061"
+      ]
+     },
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1430"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 2
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F04_T03",
+     "technique_name": "Fused Location Provider",
+     "roles": [
+      "acquire"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "supporting": [
+       "API000062",
+       "API000067"
+      ],
+      "primary": [
+       "API000064",
+       "API000065",
+       "API000066"
+      ]
+     },
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1430"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION"
+       ],
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       },
+       {
+        "src": "manifest.permissions",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.8
+    },
+    {
+     "technique_id": "F04_T04",
+     "technique_name": "Geofencing",
+     "roles": [
+      "monitor"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000068"
+      ],
+      "supporting": [
+       "API000063",
+       "API000069"
+      ],
+      "generic": [
+       "API000070"
+      ]
+     },
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1430"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION"
+       ],
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       },
+       {
+        "src": "manifest.permissions",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.8
+    },
+    {
+     "technique_id": "F04_T05",
+     "technique_name": "Wi-Fi and Cell-Based Positioning Signals",
+     "roles": [
+      "acquire"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000071",
+       "API000072",
+       "API000073",
+       "API000074",
+       "API000075",
+       "API000076"
+      ]
+     },
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1430"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.ACCESS_WIFI_STATE",
+        "android.permission.READ_PHONE_STATE",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION"
+       ],
+       "strength": "corroborating"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 3
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F04_T06",
+     "technique_name": "Geocoding",
+     "roles": [
+      "transform"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000077",
+       "API000078"
+      ]
+     },
+     "role_detail": [
+      "convert"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1430"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       }
+      ],
+      "any_of": [
+       {
+        "src": "technique",
+        "ids": [
+         "F04_T01",
+         "F04_T03",
+         "F04_T05"
+        ],
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    }
+   ],
+   "severity": "medium"
+  },
+  {
+   "feature_id": "F05",
+   "feature_name": "SMS Messages",
+   "description": "Reading SMS/MMS content, receiving message events, or sending messages.",
+   "category": "Sensitive Data Collection",
+   "techniques": [
+    {
+     "technique_id": "F05_T01",
+     "technique_name": "SMS Provider Read Access",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000081",
+       "API000082"
+      ],
+      "generic": [
+       "API000079",
+       "API000080",
+       "API000096",
+       "API000104"
+      ]
+     },
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1636.004"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.READ_SMS"
+       ],
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "indicator_set",
+        "id": "IND_SMS_URI",
+        "min": 1
+       },
+       {
+        "src": "manifest.permissions",
+        "min": 1
+       }
+      ],
+      "apis_corroboration": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F05_T02",
+     "technique_name": "Incoming SMS Broadcast Handling",
+     "roles": [
+      "receive",
+      "transform"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000084"
+      ],
+      "supporting": [
+       "API000083",
+       "API000085",
+       "API000086",
+       "API000087",
+       "API000088"
+      ]
+     },
+     "role_detail": [
+      "receive",
+      "parse"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1636.004"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.RECEIVE_SMS",
+        "android.permission.READ_SMS"
+       ],
+       "strength": "required"
+      },
+      {
+       "kind": "component",
+       "component_type": "receiver",
+       "intent_filter_action": "android.provider.Telephony.SMS_RECEIVED",
+       "strength": "corroborating"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       },
+       {
+        "src": "manifest.permissions",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.8
+    },
+    {
+     "technique_id": "F05_T03",
+     "technique_name": "SMS Sending",
+     "roles": [
+      "send"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000089",
+       "API000090",
+       "API000091",
+       "API000092"
+      ]
+     },
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1636.004"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.SEND_SMS"
+       ],
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 2
+       },
+       {
+        "src": "manifest.permissions",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F05_T04",
+     "technique_name": "SMS Retriever or OTP Retrieval Integration",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000094",
+       "API000095"
+      ],
+      "supporting": [
+       "API000093"
+      ]
+     },
+     "role_detail": [
+      "retrieve"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1636.004"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.8
+    }
+   ],
+   "severity": "high"
+  },
+  {
+   "feature_id": "F06",
+   "feature_name": "Contacts",
+   "description": "Querying or modifying contact records and associated phone numbers, email addresses, or names.",
+   "category": "Sensitive Data Collection",
+   "techniques": [
+    {
+     "technique_id": "F06_T01",
+     "technique_name": "Contacts Provider Query",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000098",
+       "API000099",
+       "API000100"
+      ],
+      "generic": [
+       "API000079",
+       "API000096",
+       "API000097",
+       "API000101",
+       "API000104"
+      ]
+     },
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1636.003"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.READ_CONTACTS"
+       ],
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "indicator_set",
+        "id": "IND_CONTACTS_URI",
+        "min": 1
+       },
+       {
+        "src": "manifest.permissions",
+        "min": 1
+       }
+      ],
+      "apis_corroboration": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F06_T02",
+     "technique_name": "Contact Data Modification",
+     "roles": [
+      "write",
+      "delete"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000102",
+       "API000103",
+       "API000104"
+      ]
+     },
+     "role_detail": [
+      "write",
+      "update",
+      "delete"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1636.003"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.WRITE_CONTACTS"
+       ],
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.generic",
+        "min": 1
+       },
+       {
+        "src": "manifest.permissions",
+        "min": 1
+       }
+      ],
+      "any_of": [
+       {
+        "src": "indicator_set",
+        "id": "IND_CONTACTS_URI",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.7
+    }
+   ],
+   "severity": "medium"
+  },
+  {
+   "feature_id": "F07",
+   "feature_name": "Call Logs",
+   "description": "Accessing call-history provider data or interacting with calling/telephony controls.",
+   "category": "Sensitive Data Collection",
+   "techniques": [
+    {
+     "technique_id": "F07_T01",
+     "technique_name": "Call Log Provider Query",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000105"
+      ],
+      "generic": [
+       "API000079",
+       "API000096",
+       "API000104"
+      ]
+     },
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1636.002"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.READ_CALL_LOG"
+       ],
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "indicator_set",
+        "id": "IND_CALL_LOG_URI",
+        "min": 1
+       },
+       {
+        "src": "manifest.permissions",
+        "min": 1
+       }
+      ],
+      "apis_corroboration": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F07_T02",
+     "technique_name": "Telecom Call Control",
+     "roles": [
+      "control"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000107",
+       "API000109"
+      ]
+     },
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1636.002"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.ANSWER_PHONE_CALLS",
+        "android.permission.MANAGE_OWN_CALLS",
+        "android.permission.READ_PHONE_STATE"
+       ],
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       },
+       {
+        "src": "manifest.permissions",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F07_T03",
+     "technique_name": "Telephony State or Event Monitoring",
+     "roles": [
+      "monitor"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000110",
+       "API000111",
+       "API000112"
+      ]
+     },
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1636.002"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.READ_PHONE_STATE"
+       ],
+       "strength": "corroborating"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 2
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    }
+   ],
+   "severity": "medium"
+  },
+  {
+   "feature_id": "F08",
+   "feature_name": "External Storage and Files",
+   "description": "Enumerating, reading, writing, copying, or deleting filesystem and document content.",
+   "category": "Sensitive Data Collection",
+   "techniques": [
+    {
+     "technique_id": "F08_T01",
+     "technique_name": "File and Directory Enumeration",
+     "roles": [
+      "enumerate"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000113",
+       "API000114",
+       "API000115",
+       "API000116",
+       "API000117",
+       "API000118",
+       "API000119",
+       "API000120"
+      ]
+     },
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1420"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.MANAGE_EXTERNAL_STORAGE"
+       ],
+       "strength": "corroborating"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 3
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F08_T02",
+     "technique_name": "File Read",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000125",
+       "API000126",
+       "API000127",
+       "API000128"
+      ],
+      "generic": [
+       "API000121",
+       "API000122",
+       "API000123",
+       "API000124"
+      ]
+     },
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1420"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.MANAGE_EXTERNAL_STORAGE"
+       ],
+       "strength": "corroborating"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 3
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F08_T03",
+     "technique_name": "File Write or Modification",
+     "roles": [
+      "write"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000131",
+       "API000132",
+       "API000133",
+       "API000134"
+      ],
+      "generic": [
+       "API000117",
+       "API000118",
+       "API000119",
+       "API000120",
+       "API000129",
+       "API000130"
+      ]
+     },
+     "role_detail": [
+      "write",
+      "modify"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1420"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.MANAGE_EXTERNAL_STORAGE"
+       ],
+       "strength": "corroborating"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 3
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F08_T04",
+     "technique_name": "Android Storage Directory Access",
+     "roles": [
+      "acquire"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000135",
+       "API000136",
+       "API000137",
+       "API000138"
+      ],
+      "supporting": [
+       "API000139",
+       "API000140"
+      ]
+     },
+     "role_detail": [
+      "acquire path"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1420"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 2
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F08_T05",
+     "technique_name": "Document or Content URI File Access",
+     "roles": [
+      "read",
+      "write"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000096",
+       "API000141",
+       "API000142",
+       "API000079"
+      ],
+      "contextual": [
+       "API000143",
+       "API000144",
+       "API000145"
+      ]
+     },
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1420"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 2
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    }
+   ],
+   "severity": "medium"
+  },
+  {
+   "feature_id": "F09",
+   "feature_name": "Photos, Images, and Gallery",
+   "description": "Enumerating, opening, decoding, or manipulating image/media content.",
+   "category": "Sensitive Data Collection",
+   "techniques": [
+    {
+     "technique_id": "F09_T01",
+     "technique_name": "MediaStore Image Enumeration",
+     "roles": [
+      "read",
+      "enumerate"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000146",
+       "API000147"
+      ],
+      "generic": [
+       "API000079",
+       "API000096",
+       "API000104",
+       "API000142"
+      ]
+     },
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1420"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
+       ],
+       "strength": "corroborating"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F09_T02",
+     "technique_name": "Image File Decoding",
+     "roles": [
+      "read",
+      "transform"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000148",
+       "API000149",
+       "API000150",
+       "API000151"
+      ]
+     },
+     "role_detail": [
+      "decode",
+      "read"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1420"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 2
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F09_T03",
+     "technique_name": "Image Pixel or Metadata Manipulation",
+     "roles": [
+      "inspect",
+      "write"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000152",
+       "API000153",
+       "API000154",
+       "API000009",
+       "API000010"
+      ]
+     },
+     "role_detail": [
+      "inspect",
+      "modify"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1420"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 3
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F09_T04",
+     "technique_name": "User Image Selection",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {},
+     "role_detail": [
+      "select"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1420"
+     ],
+     "indicators": [
+      {
+       "type": "intent_action",
+       "value": "android.provider.action.PICK_IMAGES",
+       "strength": "strong"
+      },
+      {
+       "type": "intent_action",
+       "value": "android.intent.action.GET_CONTENT",
+       "strength": "strong"
+      },
+      {
+       "type": "intent_action",
+       "value": "android.intent.action.PICK",
+       "strength": "strong"
+      },
+      {
+       "type": "mime_type",
+       "value": "image/*",
+       "strength": "strong"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "indicators",
+        "types": [
+         "mime_type"
+        ],
+        "min": 1
+       },
+       {
+        "src": "indicators",
+        "types": [
+         "intent_action"
+        ],
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7,
+     "apis_inactive": {
+      "reason": "Compile-time string constants are inlined as const-string by javac, so no sget appears in smali. Matched through indicators.",
+      "api_ids": [
+       "API000155",
+       "API000156",
+       "API000157"
+      ]
+     }
+    }
+   ],
+   "severity": "medium"
+  },
+  {
+   "feature_id": "F10",
+   "feature_name": "Credentials and Sensitive Input",
+   "description": "Potential collection of login credentials, authentication data, payment-related input, or sensitive UI information. Detection is heuristic and requires correlation.",
+   "category": "Credential Access",
+   "techniques": [
+    {
+     "technique_id": "F10_T01",
+     "technique_name": "Accessibility-Based UI Text Collection",
+     "roles": [
+      "read",
+      "monitor"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000158",
+       "API000159",
+       "API000160",
+       "API000161",
+       "API000162",
+       "API000163",
+       "API000164",
+       "API000165"
+      ]
+     },
+     "role_detail": [
+      "observe",
+      "read"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1417"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "primitive",
+        "id": "PRIM_ACCESSIBILITY_READ"
+       }
+      ],
+      "any_of": [
+       {
+        "src": "indicator_set",
+        "id": "IND_CREDENTIAL_TERMS",
+        "min": 1
+       },
+       {
+        "src": "apis.contextual",
+        "ids": [
+         "API000201"
+        ],
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F10_T02",
+     "technique_name": "Overlay or UI Replacement",
+     "roles": [
+      "overlay"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000166",
+       "API000167",
+       "API000168",
+       "API000169",
+       "API000170",
+       "API000171"
+      ]
+     },
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1417"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.SYSTEM_ALERT_WINDOW"
+       ],
+       "strength": "corroborating"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "primitive",
+        "id": "PRIM_OVERLAY_WINDOW"
+       },
+       {
+        "src": "manifest.permissions",
+        "min": 1
+       }
+      ],
+      "any_of": [
+       {
+        "src": "technique",
+        "ids": [
+         "F10_T01",
+         "F10_T03",
+         "F29_T02"
+        ],
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F10_T03",
+     "technique_name": "WebView Interaction or JavaScript Bridge",
+     "roles": [
+      "inspect",
+      "control"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000172",
+       "API000173",
+       "API000174",
+       "API000175",
+       "API000176",
+       "API000177",
+       "API000178",
+       "API000179",
+       "API000180"
+      ]
+     },
+     "role_detail": [
+      "inspect",
+      "interact"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1417"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.generic",
+        "min": 2
+       },
+       {
+        "src": "indicator_set",
+        "id": "IND_WEBVIEW_JS_INJECT",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F10_T04",
+     "technique_name": "App-Local Preference or Database Access",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000181",
+       "API000182",
+       "API000183",
+       "API000184",
+       "API000185",
+       "API000186",
+       "API000187",
+       "API000188",
+       "API000189",
+       "API000190"
+      ]
+     },
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1417"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 3
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F10_T05",
+     "technique_name": "Account and Authentication Token API Access",
+     "roles": [
+      "acquire"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000191",
+       "API000192",
+       "API000193"
+      ]
+     },
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1635"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 2
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F10_T06",
+     "technique_name": "Sensitive UI Field Inspection",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000194",
+       "API000195",
+       "API000196"
+      ]
+     },
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1417"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.generic",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "supporting_only",
+     "max_status": "context_required",
+     "todo": "Needs view-id or hint strings for specific target apps, or a taint step from password EditText to a network sink.",
+     "confidence_weight": 0.2
+    }
+   ],
+   "severity": "high",
+   "uses_primitives": [
+    "PRIM_ACCESSIBILITY_READ",
+    "PRIM_OVERLAY_WINDOW"
+   ]
+  },
+  {
+   "feature_id": "F11",
+   "feature_name": "Crypto Wallet Recovery Phrases",
+   "description": "Indicators of access to sensitive wallet recovery text or user-entered secrets.",
+   "category": "Credential Access",
+   "techniques": [
+    {
+     "technique_id": "F11_T01",
+     "technique_name": "Accessibility-Based Text Observation",
+     "roles": [
+      "monitor"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000158",
+       "API000159",
+       "API000160",
+       "API000161",
+       "API000162",
+       "API000163",
+       "API000164",
+       "API000165"
+      ]
+     },
+     "role_detail": [
+      "observe_ui_text"
+     ],
+     "severity": "critical",
+     "mitre_attack_mobile": [
+      "T1417"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "primitive",
+        "id": "PRIM_ACCESSIBILITY_READ"
+       },
+       {
+        "src": "indicator_set",
+        "id": "IND_WALLET_TERMS",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F11_T02",
+     "technique_name": "Clipboard Observation",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000012",
+       "API000013",
+       "API000014",
+       "API000015",
+       "API000016",
+       "API000022",
+       "API000018",
+       "API000019"
+      ]
+     },
+     "role_detail": [
+      "read_clipboard"
+     ],
+     "severity": "critical",
+     "mitre_attack_mobile": [
+      "T1417"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 2
+       }
+      ],
+      "any_of": [
+       {
+        "src": "indicator_set",
+        "id": "IND_CRYPTO_ADDRESS_REGEX",
+        "min": 1
+       },
+       {
+        "src": "indicator_set",
+        "id": "IND_WALLET_TERMS",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F11_T03",
+     "technique_name": "Overlay or Input UI",
+     "roles": [
+      "overlay"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000166",
+       "API000167",
+       "API000197",
+       "API000198",
+       "API000196",
+       "API000199"
+      ]
+     },
+     "role_detail": [
+      "overlay_or_input"
+     ],
+     "severity": "critical",
+     "mitre_attack_mobile": [
+      "T1417"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.SYSTEM_ALERT_WINDOW"
+       ],
+       "strength": "corroborating"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "primitive",
+        "id": "PRIM_OVERLAY_WINDOW"
+       },
+       {
+        "src": "indicator_set",
+        "id": "IND_WALLET_TERMS",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.7
+    }
+   ],
+   "severity": "critical",
+   "uses_primitives": [
+    "PRIM_ACCESSIBILITY_READ",
+    "PRIM_OVERLAY_WINDOW"
+   ]
+  },
+  {
+   "feature_id": "F12",
+   "feature_name": "Lock-Screen PIN / Pattern",
+   "description": "Indicators of capturing or observing lock-screen-like input or authentication UI.",
+   "category": "Credential Access",
+   "techniques": [
+    {
+     "technique_id": "F12_T01",
+     "technique_name": "Accessibility Input Observation",
+     "roles": [
+      "monitor"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000158",
+       "API000159",
+       "API000160",
+       "API000161",
+       "API000200",
+       "API000163",
+       "API000201"
+      ]
+     },
+     "role_detail": [
+      "observe_input_ui"
+     ],
+     "severity": "critical",
+     "mitre_attack_mobile": [
+      "T1417"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "primitive",
+        "id": "PRIM_ACCESSIBILITY_READ"
+       },
+       {
+        "src": "indicator_set",
+        "id": "IND_KEYGUARD_IDS",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F12_T02",
+     "technique_name": "Touch and Key Event Observation",
+     "roles": [
+      "monitor"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000202",
+       "API000203",
+       "API000198"
+      ],
+      "contextual": [
+       "API000204",
+       "API000205",
+       "API000206",
+       "API000207",
+       "API000208",
+       "API000209",
+       "API000210"
+      ]
+     },
+     "role_detail": [
+      "observe_input_events"
+     ],
+     "severity": "critical",
+     "mitre_attack_mobile": [
+      "T1417"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 3
+       },
+       {
+        "src": "indicator_set",
+        "id": "IND_KEYGUARD_IDS",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F12_T03",
+     "technique_name": "Overlay UI Creation",
+     "roles": [
+      "overlay"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000166",
+       "API000167"
+      ],
+      "contextual": [
+       "API000211"
+      ]
+     },
+     "role_detail": [
+      "overlay_ui"
+     ],
+     "severity": "critical",
+     "mitre_attack_mobile": [
+      "T1417"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.SYSTEM_ALERT_WINDOW"
+       ],
+       "strength": "corroborating"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "primitive",
+        "id": "PRIM_OVERLAY_WINDOW"
+       },
+       {
+        "src": "indicator_set",
+        "id": "IND_KEYGUARD_IDS",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F12_T04",
+     "technique_name": "Accessibility Service Configuration",
+     "roles": [
+      "declare"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000212",
+       "API000213",
+       "API000214",
+       "API000215"
+      ]
+     },
+     "role_detail": [
+      "accessibility_service"
+     ],
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1417"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "component",
+       "component_type": "service",
+       "permission": "android.permission.BIND_ACCESSIBILITY_SERVICE",
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 2
+       },
+       {
+        "src": "manifest.components",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    }
+   ],
+   "severity": "critical",
+   "uses_primitives": [
+    "PRIM_ACCESSIBILITY_READ",
+    "PRIM_OVERLAY_WINDOW"
+   ]
+  },
+  {
+   "feature_id": "F13",
+   "feature_name": "Notification Content",
+   "description": "Indicators of observing notifications and accessing their text or metadata.",
+   "category": "Sensitive Data Collection",
+   "techniques": [
+    {
+     "technique_id": "F13_T01",
+     "technique_name": "Notification Listener Access",
+     "roles": [
+      "monitor"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000218"
+      ],
+      "supporting": [
+       "API000216",
+       "API000217",
+       "API000219",
+       "API000220"
+      ]
+     },
+     "role_detail": [
+      "monitor_notifications"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1517"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "component",
+       "component_type": "service",
+       "permission": "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE",
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       },
+       {
+        "src": "manifest.components",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.8
+    },
+    {
+     "technique_id": "F13_T02",
+     "technique_name": "Notification Text and Metadata Extraction",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000221",
+       "API000222",
+       "API000223",
+       "API000224",
+       "API000225",
+       "API000226"
+      ],
+      "generic": [
+       "API000227",
+       "API000228",
+       "API000229",
+       "API000230"
+      ]
+     },
+     "role_detail": [
+      "read_notification_content"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1517"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "component",
+       "component_type": "service",
+       "permission": "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE",
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 3
+       },
+       {
+        "src": "manifest.components",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F13_T03",
+     "technique_name": "Notification Callback and Event Handling",
+     "roles": [
+      "monitor"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000231",
+       "API000232",
+       "API000216"
+      ]
+     },
+     "role_detail": [
+      "notification_event"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1517"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "component",
+       "component_type": "service",
+       "permission": "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE",
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 2
+       },
+       {
+        "src": "manifest.components",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    }
+   ],
+   "severity": "high",
+   "uses_primitives": [
+    "PRIM_NOTIFICATION_LISTENER"
+   ]
+  },
+  {
+   "feature_id": "F14",
+   "feature_name": "Installed Apps List",
+   "description": "Indicators of querying installed packages, applications, or launchable activities.",
+   "category": "Device Discovery",
+   "techniques": [
+    {
+     "technique_id": "F14_T01",
+     "technique_name": "Package Enumeration",
+     "roles": [
+      "enumerate"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000233",
+       "API000234"
+      ],
+      "supporting": [
+       "API000235",
+       "API000236"
+      ]
+     },
+     "role_detail": [
+      "enumerate_packages"
+     ],
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1418"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.QUERY_ALL_PACKAGES"
+       ],
+       "strength": "corroborating"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       }
+      ],
+      "min_distinct_total": 2
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.8
+    },
+    {
+     "technique_id": "F14_T02",
+     "technique_name": "Installed App Metadata Access",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000237",
+       "API000238"
+      ]
+     },
+     "role_detail": [
+      "read_package_metadata"
+     ],
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1418"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       },
+       {
+        "src": "technique",
+        "ids": [
+         "F14_T01"
+        ],
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F14_T03",
+     "technique_name": "Intent-Based App Discovery",
+     "roles": [
+      "enumerate"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000239",
+       "API000240",
+       "API000241"
+      ],
+      "supporting": [
+       "API000242",
+       "API000243"
+      ],
+      "generic": [
+       "API000244",
+       "API000245",
+       "API000246"
+      ]
+     },
+     "role_detail": [
+      "discover_activities"
+     ],
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1418"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       }
+      ],
+      "min_distinct_total": 2
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.8
+    }
+   ],
+   "severity": "low"
+  },
+  {
+   "feature_id": "F15",
+   "feature_name": "Browser History / Bookmarks / URLs",
+   "description": "Indicators of accessing browser-related records, URL data, web navigation, or web session state.",
+   "category": "Sensitive Data Collection",
+   "techniques": [
+    {
+     "technique_id": "F15_T01",
+     "technique_name": "Legacy Browser Provider Access",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000247",
+       "API000079",
+       "API000102",
+       "API000103",
+       "API000104"
+      ]
+     },
+     "role_detail": [
+      "query_browser_provider"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1409"
+     ],
+     "indicators": [
+      {
+       "type": "content_uri",
+       "value": "content://browser/bookmarks",
+       "strength": "strong"
+      },
+      {
+       "type": "content_uri",
+       "value": "content://browser/searches",
+       "strength": "strong"
+      },
+      {
+       "type": "content_uri",
+       "value": "content://com.android.chrome.browser/bookmarks",
+       "strength": "strong"
+      },
+      {
+       "type": "content_uri",
+       "value": "content://com.android.chrome.browser/history",
+       "strength": "strong"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "indicators",
+        "min": 1
+       }
+      ],
+      "apis_corroboration": [
+       {
+        "src": "apis.generic",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F15_T02",
+     "technique_name": "WebView Navigation and URL Handling",
+     "roles": [
+      "monitor"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000172",
+       "API000248",
+       "API000249",
+       "API000174",
+       "API000176",
+       "API000250",
+       "API000177"
+      ]
+     },
+     "role_detail": [
+      "observe_web_navigation"
+     ],
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1409"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.generic",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "supporting_only",
+     "max_status": "context_required",
+     "todo": "WebView navigation is benign alone; keep as supporting evidence for F29 and F44.",
+     "confidence_weight": 0.2
+    },
+    {
+     "technique_id": "F15_T03",
+     "technique_name": "Web Cookie Access",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000251",
+       "API000252",
+       "API000253",
+       "API000254"
+      ]
+     },
+     "role_detail": [
+      "access_web_cookies"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1409"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 2
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F15_T04",
+     "technique_name": "URL and URI Processing",
+     "roles": [
+      "transform"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000255",
+       "API000256",
+       "API000257",
+       "API000258",
+       "API000259",
+       "API000260",
+       "API000261",
+       "API000262",
+       "API000263"
+      ]
+     },
+     "role_detail": [
+      "process_urls"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1409"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 3
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    }
+   ],
+   "severity": "medium"
+  },
+  {
+   "feature_id": "F16",
+   "feature_name": "Device Accounts (Google / Email)",
+   "description": "Indicators of querying account identities or account authentication-related APIs.",
+   "category": "Sensitive Data Collection",
+   "techniques": [
+    {
+     "technique_id": "F16_T01",
+     "technique_name": "Account Enumeration",
+     "roles": [
+      "enumerate"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000191",
+       "API000192",
+       "API000264"
+      ],
+      "supporting": [
+       "API000265",
+       "API000266"
+      ]
+     },
+     "role_detail": [
+      "enumerate_accounts"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1426"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.GET_ACCOUNTS"
+       ],
+       "strength": "corroborating"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       }
+      ],
+      "min_distinct_total": 2
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.8
+    },
+    {
+     "technique_id": "F16_T02",
+     "technique_name": "Account Authentication Token APIs",
+     "roles": [
+      "acquire"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000193",
+       "API000267",
+       "API000269"
+      ],
+      "supporting": [
+       "API000268"
+      ]
+     },
+     "role_detail": [
+      "account_authentication"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1635"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.8
+    },
+    {
+     "technique_id": "F16_T03",
+     "technique_name": "Account Metadata Access",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000270",
+       "API000271"
+      ]
+     },
+     "role_detail": [
+      "read_account_metadata"
+     ],
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1426"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       },
+       {
+        "src": "technique",
+        "ids": [
+         "F16_T01"
+        ],
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    }
+   ],
+   "severity": "medium"
+  },
+  {
+   "feature_id": "F17",
+   "feature_name": "Phone Number / SIM Info",
+   "description": "Indicators of accessing telephony, SIM, subscriber, or device identifiers.",
+   "category": "Sensitive Data Collection",
+   "techniques": [
+    {
+     "technique_id": "F17_T01",
+     "technique_name": "Subscriber and SIM Identifiers",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000272",
+       "API000273",
+       "API000274",
+       "API000275",
+       "API000276",
+       "API000277",
+       "API000278"
+      ]
+     },
+     "role_detail": [
+      "read_sim_identifiers"
+     ],
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1426"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.READ_PHONE_STATE",
+        "android.permission.READ_PHONE_NUMBERS",
+        "android.permission.READ_PRIVILEGED_PHONE_STATE"
+       ],
+       "strength": "corroborating"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.8
+    },
+    {
+     "technique_id": "F17_T02",
+     "technique_name": "SIM and Network Operator Metadata",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000279",
+       "API000280",
+       "API000281"
+      ],
+      "supporting": [
+       "API000282",
+       "API000283",
+       "API000284",
+       "API000285"
+      ]
+     },
+     "role_detail": [
+      "read_sim_network_metadata"
+     ],
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1426"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       }
+      ],
+      "min_distinct_total": 2
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.8
+    },
+    {
+     "technique_id": "F17_T03",
+     "technique_name": "Telephony State and Cell Information",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000075",
+       "API000074",
+       "API000076",
+       "API000110",
+       "API000111"
+      ]
+     },
+     "role_detail": [
+      "read_telephony_state"
+     ],
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1426"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 3
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    }
+   ],
+   "severity": "low"
+  },
+  {
+   "feature_id": "F18",
+   "feature_name": "Wi-Fi / Network Info",
+   "description": "Indicators of collecting Wi-Fi connection, scan, or general network metadata.",
+   "category": "Sensitive Data Collection",
+   "techniques": [
+    {
+     "technique_id": "F18_T01",
+     "technique_name": "Wi-Fi Connection Metadata",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000073",
+       "API000288",
+       "API000289"
+      ],
+      "supporting": [
+       "API000286",
+       "API000287",
+       "API000290",
+       "API000291",
+       "API000292",
+       "API000293"
+      ]
+     },
+     "role_detail": [
+      "read_wifi_connection"
+     ],
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1422"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.ACCESS_WIFI_STATE"
+       ],
+       "strength": "corroborating"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       }
+      ],
+      "min_distinct_total": 2
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.8
+    },
+    {
+     "technique_id": "F18_T02",
+     "technique_name": "Wi-Fi Scanning",
+     "roles": [
+      "enumerate"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000072",
+       "API000071"
+      ],
+      "supporting": [
+       "API000294"
+      ]
+     },
+     "role_detail": [
+      "scan_wifi_networks"
+     ],
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1422"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.ACCESS_WIFI_STATE",
+        "android.permission.CHANGE_WIFI_STATE"
+       ],
+       "strength": "corroborating"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.8
+    },
+    {
+     "technique_id": "F18_T03",
+     "technique_name": "Network Connectivity and Interfaces",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000295",
+       "API000296",
+       "API000297",
+       "API000298",
+       "API000299",
+       "API000305"
+      ],
+      "supporting": [
+       "API000300",
+       "API000301",
+       "API000302",
+       "API000303",
+       "API000304",
+       "API000306",
+       "API000307",
+       "API000308"
+      ]
+     },
+     "role_detail": [
+      "read_network_state"
+     ],
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1422"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       }
+      ],
+      "min_distinct_total": 2
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.8
+    }
+   ],
+   "severity": "low"
+  },
+  {
+   "feature_id": "F19",
+   "feature_name": "On-screen Text / UI Content",
+   "description": "Indicators of extracting visible UI text, accessibility node data, or screen imagery.",
+   "category": "Surveillance",
+   "techniques": [
+    {
+     "technique_id": "F19_T01",
+     "technique_name": "Accessibility Node Text Extraction",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000158",
+       "API000159",
+       "API000160",
+       "API000161",
+       "API000162",
+       "API000163",
+       "API000164",
+       "API000165",
+       "API000200"
+      ]
+     },
+     "role_detail": [
+      "extract_ui_text"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1513"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "primitive",
+        "id": "PRIM_ACCESSIBILITY_READ",
+        "min_distinct": 5
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F19_T02",
+     "technique_name": "View and Text Widget Inspection",
+     "roles": [
+      "inspect"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000194",
+       "API000309",
+       "API000310",
+       "API000195",
+       "API000311",
+       "API000312",
+       "API000196",
+       "API000313",
+       "API000199"
+      ]
+     },
+     "role_detail": [
+      "inspect_ui_widgets"
+     ],
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1513"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.generic",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "supporting_only",
+     "max_status": "context_required",
+     "todo": "View.getText is universal; add a taint step to a network or file sink.",
+     "confidence_weight": 0.2
+    },
+    {
+     "technique_id": "F19_T03",
+     "technique_name": "Screen Image Capture Pipeline",
+     "roles": [
+      "capture"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000008",
+       "API000010",
+       "API000026",
+       "API000027",
+       "API000028",
+       "API000029",
+       "API000031",
+       "API000032",
+       "API000033",
+       "API000034",
+       "API000154"
+      ]
+     },
+     "role_detail": [
+      "capture_screen_image"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1513"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 3
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    }
+   ],
+   "severity": "high",
+   "uses_primitives": [
+    "PRIM_ACCESSIBILITY_READ"
+   ]
+  },
+  {
+   "feature_id": "F20",
+   "feature_name": "Send SMS",
+   "description": "Indicators of sending SMS or initiating SMS composition.",
+   "category": "Communication",
+   "techniques": [
+    {
+     "technique_id": "F20_T01",
+     "technique_name": "Direct SMS Sending APIs",
+     "roles": [
+      "send"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000089",
+       "API000090",
+       "API000091"
+      ],
+      "supporting": [
+       "API000092"
+      ]
+     },
+     "role_detail": [
+      "send_sms"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1582"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.SEND_SMS"
+       ],
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       },
+       {
+        "src": "manifest.permissions",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.8
+    },
+    {
+     "technique_id": "F20_T02",
+     "technique_name": "SMS Intent Composition",
+     "roles": [
+      "send"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000244",
+       "API000245",
+       "API000314",
+       "API000315"
+      ]
+     },
+     "role_detail": [
+      "compose_sms_intent"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1582"
+     ],
+     "indicators": [
+      {
+       "type": "intent_action",
+       "value": "android.intent.action.SENDTO",
+       "strength": "strong"
+      },
+      {
+       "type": "uri_scheme",
+       "value": "sms:",
+       "strength": "strong"
+      },
+      {
+       "type": "uri_scheme",
+       "value": "smsto:",
+       "strength": "strong"
+      },
+      {
+       "type": "uri_scheme",
+       "value": "mms:",
+       "strength": "strong"
+      },
+      {
+       "type": "uri_scheme",
+       "value": "mmsto:",
+       "strength": "strong"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "indicators",
+        "min": 1
+       }
+      ],
+      "apis_corroboration": [
+       {
+        "src": "apis.generic",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F20_T03",
+     "technique_name": "SMS Provider Modification",
+     "roles": [
+      "write"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000102",
+       "API000103",
+       "API000104",
+       "API000079"
+      ]
+     },
+     "role_detail": [
+      "modify_sms_provider"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1582"
+     ],
+     "indicators": [
+      {
+       "type": "content_uri",
+       "value": "content://sms",
+       "strength": "strong"
+      },
+      {
+       "type": "content_uri",
+       "value": "content://sms/inbox",
+       "strength": "strong"
+      },
+      {
+       "type": "content_uri",
+       "value": "content://sms/sent",
+       "strength": "strong"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "indicators",
+        "min": 1
+       }
+      ],
+      "apis_corroboration": [
+       {
+        "src": "apis.generic",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F20_T04",
+     "technique_name": "SMS Delivery and Sent Status Handling",
+     "roles": [
+      "monitor"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000316",
+       "API000317",
+       "API000318"
+      ],
+      "contextual": [
+       "API000083"
+      ]
+     },
+     "role_detail": [
+      "sms_status_callbacks"
+     ],
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1582"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       },
+       {
+        "src": "apis.generic",
+        "min": 1
+       },
+       {
+        "src": "technique",
+        "ids": [
+         "F20_T01"
+        ],
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    }
+   ],
+   "severity": "high",
+   "uses_primitives": [
+    "PRIM_SMS_SEND"
+   ]
+  },
+  {
+   "feature_id": "F21",
+   "feature_name": "Calendar Info",
+   "description": "Indicators of querying calendar events, instances, attendees, or reminders.",
+   "category": "Sensitive Data Collection",
+   "techniques": [
+    {
+     "technique_id": "F21_T01",
+     "technique_name": "Calendar Provider Query",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000079",
+       "API000319",
+       "API000320",
+       "API000321",
+       "API000322",
+       "API000323"
+      ]
+     },
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1636.001"
+     ],
+     "indicators": [
+      {
+       "type": "content_uri",
+       "value": "content://com.android.calendar/events",
+       "strength": "strong"
+      },
+      {
+       "type": "content_uri",
+       "value": "content://com.android.calendar/instances/when",
+       "strength": "strong"
+      },
+      {
+       "type": "content_uri",
+       "value": "content://com.android.calendar/attendees",
+       "strength": "strong"
+      },
+      {
+       "type": "content_uri",
+       "value": "content://com.android.calendar/reminders",
+       "strength": "strong"
+      }
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.READ_CALENDAR"
+       ],
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "indicators",
+        "min": 1
+       },
+       {
+        "src": "manifest.permissions",
+        "min": 1
+       }
+      ],
+      "apis_corroboration": [
+       {
+        "src": "apis.generic",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F21_T02",
+     "technique_name": "Calendar Data Modification",
+     "roles": [
+      "write",
+      "delete"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000102",
+       "API000103",
+       "API000104"
+      ]
+     },
+     "role_detail": [
+      "write",
+      "update",
+      "delete"
+     ],
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1636.001"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.WRITE_CALENDAR"
+       ],
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.generic",
+        "min": 1
+       },
+       {
+        "src": "manifest.permissions",
+        "min": 1
+       }
+      ],
+      "any_of": [
+       {
+        "src": "indicator_set",
+        "id": "IND_CALENDAR_URI",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.7
+    }
+   ],
+   "severity": "low"
+  },
+  {
+   "feature_id": "F22",
+   "feature_name": "Query the IMEI Number",
+   "description": "Indicators of retrieving the device's IMEI/MEID hardware identifier.",
+   "category": "Sensitive Data Collection",
+   "techniques": [
+    {
+     "technique_id": "F22_T01",
+     "technique_name": "Direct IMEI/Device ID Retrieval",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000276",
+       "API000277",
+       "API000275"
+      ],
+      "supporting": [
+       "API000278"
+      ]
+     },
+     "role_detail": [
+      "read_identifier"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1426"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.READ_PHONE_STATE",
+        "android.permission.READ_PRIVILEGED_PHONE_STATE"
+       ],
+       "strength": "corroborating"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.8
+    },
+    {
+     "technique_id": "F22_T02",
+     "technique_name": "Per-Slot IMEI Retrieval",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000277"
+      ]
+     },
+     "role_detail": [
+      "read_identifier"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1426"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.8
+    }
+   ],
+   "severity": "medium"
+  },
+  {
+   "feature_id": "F23",
+   "feature_name": "Query the ICCID",
+   "description": "Indicators of retrieving the SIM card serial number (ICCID).",
+   "category": "Sensitive Data Collection",
+   "techniques": [
+    {
+     "technique_id": "F23_T01",
+     "technique_name": "SIM Serial Number Retrieval",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000272"
+      ]
+     },
+     "role_detail": [
+      "read_identifier"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1426"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.8
+    },
+    {
+     "technique_id": "F23_T02",
+     "technique_name": "Subscription-Based ICCID Retrieval",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000325"
+      ],
+      "supporting": [
+       "API000324"
+      ]
+     },
+     "role_detail": [
+      "read_identifier"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1426"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.8
+    }
+   ],
+   "severity": "medium"
+  },
+  {
+   "feature_id": "F24",
+   "feature_name": "Country Code of SIM",
+   "description": "Indicators of retrieving SIM or network country codes, used for region targeting or exit logic.",
+   "category": "Sensitive Data Collection",
+   "techniques": [
+    {
+     "technique_id": "F24_T01",
+     "technique_name": "SIM/Network Country Retrieval",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000326"
+      ],
+      "supporting": [
+       "API000327"
+      ]
+     },
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1426"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       }
+      ],
+      "min_distinct_total": 2
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.8
+    },
+    {
+     "technique_id": "F24_T02",
+     "technique_name": "Locale-Based Country Inference",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000328",
+       "API000329"
+      ]
+     },
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1426"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.generic",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "supporting_only",
+     "max_status": "context_required",
+     "todo": "Locale reads are universal; only meaningful with a comparison plus exit pattern (see F49).",
+     "confidence_weight": 0.2
+    }
+   ],
+   "severity": "low"
+  },
+  {
+   "feature_id": "F25",
+   "feature_name": "Display Over Other Apps",
+   "description": "Indicators of drawing windows above other applications' UI (system overlay).",
+   "category": "Device Control",
+   "techniques": [
+    {
+     "technique_id": "F25_T01",
+     "technique_name": "Overlay Permission Check",
+     "roles": [
+      "acquire"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000330"
+      ]
+     },
+     "role_detail": [
+      "check_permission"
+     ],
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1411"
+     ],
+     "indicators": [
+      {
+       "type": "intent_action",
+       "value": "android.settings.action.MANAGE_OVERLAY_PERMISSION",
+       "strength": "strong"
+      }
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.SYSTEM_ALERT_WINDOW"
+       ],
+       "strength": "corroborating"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       },
+       {
+        "src": "indicators",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F25_T02",
+     "technique_name": "Overlay Window Creation",
+     "roles": [
+      "overlay"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000166",
+       "API000168",
+       "API000167"
+      ],
+      "contextual": [
+       "API000211"
+      ]
+     },
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1411"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.SYSTEM_ALERT_WINDOW"
+       ],
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "primitive",
+        "id": "PRIM_OVERLAY_WINDOW"
+       },
+       {
+        "src": "manifest.permissions",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    }
+   ],
+   "severity": "medium",
+   "uses_primitives": [
+    "PRIM_OVERLAY_WINDOW"
+   ]
+  },
+  {
+   "feature_id": "F26",
+   "feature_name": "Keylogging",
+   "description": "Indicators of capturing keystrokes or text input across the device, not limited to the app's own fields.",
+   "category": "Surveillance",
+   "techniques": [
+    {
+     "technique_id": "F26_T01",
+     "technique_name": "Accessibility-Based Input Capture",
+     "roles": [
+      "capture"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000158",
+       "API000159",
+       "API000160",
+       "API000163"
+      ]
+     },
+     "role_detail": [
+      "capture_input"
+     ],
+     "severity": "critical",
+     "mitre_attack_mobile": [
+      "T1417.001"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "component",
+       "component_type": "service",
+       "permission": "android.permission.BIND_ACCESSIBILITY_SERVICE",
+       "strength": "required"
+      },
+      {
+       "kind": "accessibility_config",
+       "event_types_any_of": [
+        "typeViewTextChanged",
+        "typeAllMask"
+       ],
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "primitive",
+        "id": "PRIM_ACCESSIBILITY_READ"
+       },
+       {
+        "src": "manifest.accessibility_config",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F26_T02",
+     "technique_name": "Input Method Service Capture",
+     "roles": [
+      "capture"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000331",
+       "API000332",
+       "API000333"
+      ]
+     },
+     "role_detail": [
+      "capture_input"
+     ],
+     "severity": "critical",
+     "mitre_attack_mobile": [
+      "T1417.001"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "component",
+       "component_type": "service",
+       "permission": "android.permission.BIND_INPUT_METHOD",
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 2
+       },
+       {
+        "src": "manifest.components",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F26_T03",
+     "technique_name": "Key/Touch Event Listener Capture",
+     "roles": [
+      "capture"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000334",
+       "API000204",
+       "API000206",
+       "API000335",
+       "API000336"
+      ]
+     },
+     "role_detail": [
+      "capture_input"
+     ],
+     "severity": "critical",
+     "mitre_attack_mobile": [
+      "T1417.001"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 3
+       },
+       {
+        "src": "primitive",
+        "id": "PRIM_OVERLAY_WINDOW"
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    }
+   ],
+   "severity": "critical",
+   "uses_primitives": [
+    "PRIM_ACCESSIBILITY_READ",
+    "PRIM_OVERLAY_WINDOW"
+   ]
+  },
+  {
+   "feature_id": "F27",
+   "feature_name": "Accessibility Service Abuse",
+   "description": "Indicators of declaring and using an AccessibilityService for purposes beyond assistive technology (UI reading, gesture injection, event interception).",
+   "category": "Device Control",
+   "techniques": [
+    {
+     "technique_id": "F27_T01",
+     "technique_name": "Accessibility Service Declaration and Lifecycle",
+     "roles": [
+      "declare"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000337",
+       "API000158",
+       "API000338",
+       "API000212",
+       "API000213",
+       "API000214"
+      ]
+     },
+     "role_detail": [
+      "declare_service"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1453"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "component",
+       "component_type": "service",
+       "permission": "android.permission.BIND_ACCESSIBILITY_SERVICE",
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 3
+       },
+       {
+        "src": "manifest.components",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F27_T02",
+     "technique_name": "UI Tree Traversal and Reading",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000159",
+       "API000164",
+       "API000165",
+       "API000339",
+       "API000340"
+      ]
+     },
+     "role_detail": [
+      "read_ui"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1453"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "component",
+       "component_type": "service",
+       "permission": "android.permission.BIND_ACCESSIBILITY_SERVICE",
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 3
+       },
+       {
+        "src": "manifest.components",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F27_T03",
+     "technique_name": "Gesture and Action Injection",
+     "roles": [
+      "control"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000341",
+       "API000342",
+       "API000343",
+       "API000344"
+      ]
+     },
+     "role_detail": [
+      "act_on_ui"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1453"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "component",
+       "component_type": "service",
+       "permission": "android.permission.BIND_ACCESSIBILITY_SERVICE",
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 2
+       },
+       {
+        "src": "manifest.components",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F27_T04",
+     "technique_name": "Screenshot via Accessibility",
+     "roles": [
+      "capture"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000345",
+       "API000346"
+      ]
+     },
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1453"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "component",
+       "component_type": "service",
+       "permission": "android.permission.BIND_ACCESSIBILITY_SERVICE",
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       },
+       {
+        "src": "manifest.components",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    }
+   ],
+   "severity": "high",
+   "uses_primitives": [
+    "PRIM_ACCESSIBILITY_READ",
+    "PRIM_ACCESSIBILITY_ACT"
+   ]
+  },
+  {
+   "feature_id": "F28",
+   "feature_name": "Remote Control (VNC / HVNC / RAT)",
+   "description": "Indicators of a remote-operator control channel combined with device interaction or hidden-session capability.",
+   "category": "Device Control",
+   "techniques": [
+    {
+     "technique_id": "F28_T01",
+     "technique_name": "Remote Interaction via Accessibility",
+     "roles": [
+      "control"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000341",
+       "API000342"
+      ]
+     },
+     "role_detail": [
+      "remote_act"
+     ],
+     "severity": "critical",
+     "mitre_attack_mobile": [
+      "T1453"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "component",
+       "component_type": "service",
+       "permission": "android.permission.BIND_ACCESSIBILITY_SERVICE",
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "primitive",
+        "id": "PRIM_ACCESSIBILITY_ACT"
+       }
+      ],
+      "any_of": [
+       {
+        "src": "technique",
+        "ids": [
+         "F28_T02",
+         "F28_T03"
+        ],
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F28_T02",
+     "technique_name": "Live Screen Feed",
+     "roles": [
+      "exfiltrate"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000028",
+       "API000347",
+       "API000348"
+      ]
+     },
+     "role_detail": [
+      "remote_view"
+     ],
+     "severity": "critical",
+     "mitre_attack_mobile": [
+      "T1453"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 2
+       }
+      ],
+      "any_of": [
+       {
+        "src": "technique",
+        "ids": [
+         "F28_T03"
+        ],
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F28_T03",
+     "technique_name": "Persistent Command Channel",
+     "roles": [
+      "communicate"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000349",
+       "API000350",
+       "API000351"
+      ],
+      "contextual": [
+       "API000352",
+       "API000353"
+      ]
+     },
+     "role_detail": [
+      "command_channel"
+     ],
+     "severity": "critical",
+     "mitre_attack_mobile": [
+      "T1453"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       },
+       {
+        "src": "apis.generic",
+        "min": 1
+       }
+      ],
+      "apis_corroboration": [
+       {
+        "src": "indicator_set",
+        "id": "IND_C2_DISPATCH",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F28_T04",
+     "technique_name": "Hidden Virtual Display Session (HVNC-style)",
+     "roles": [
+      "control"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000035",
+       "API000354"
+      ]
+     },
+     "role_detail": [
+      "hidden_session"
+     ],
+     "severity": "critical",
+     "mitre_attack_mobile": [
+      "T1453"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 2
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    }
+   ],
+   "severity": "critical",
+   "detection_style": "composite",
+   "uses_primitives": [
+    "PRIM_ACCESSIBILITY_ACT"
+   ],
+   "composite_rule": {
+    "detected_when": {
+     "all_of": [
+      {
+       "techniques": [
+        "F28_T03"
+       ]
+      },
+      {
+       "any_of_techniques": [
+        "F28_T01",
+        "F28_T02",
+        "F28_T04"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "feature_id": "F29",
+   "feature_name": "Credential Phishing (Overlay / WebView Injects)",
+   "description": "Indicators of presenting fraudulent login UI over or inside a targeted app.",
+   "category": "Credential Access",
+   "techniques": [
+    {
+     "technique_id": "F29_T01",
+     "technique_name": "Overlay-Based Fake Login UI",
+     "roles": [
+      "overlay"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000355",
+       "API000356"
+      ],
+      "generic": [
+       "API000166",
+       "API000357"
+      ]
+     },
+     "role_detail": [
+      "phish_overlay"
+     ],
+     "severity": "critical",
+     "mitre_attack_mobile": [
+      "T1411"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.SYSTEM_ALERT_WINDOW"
+       ],
+       "strength": "corroborating"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "primitive",
+        "id": "PRIM_OVERLAY_WINDOW"
+       },
+       {
+        "src": "apis.contextual",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F29_T02",
+     "technique_name": "WebView-Based Fake Login Page",
+     "roles": [
+      "overlay"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000172",
+       "API000173",
+       "API000175",
+       "API000176",
+       "API000177"
+      ]
+     },
+     "role_detail": [
+      "phish_webview"
+     ],
+     "severity": "critical",
+     "mitre_attack_mobile": [
+      "T1411"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.generic",
+        "min": 2
+       },
+       {
+        "src": "indicator_set",
+        "id": "IND_WEBVIEW_FAKE_FORM",
+        "min": 1
+       },
+       {
+        "src": "indicator_set",
+        "id": "IND_WEBVIEW_JS_INJECT",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F29_T03",
+     "technique_name": "Target App Detection",
+     "roles": [
+      "inspect"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000234",
+       "API000235"
+      ]
+     },
+     "role_detail": [
+      "detect_target"
+     ],
+     "severity": "critical",
+     "mitre_attack_mobile": [
+      "T1411"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       },
+       {
+        "src": "indicator_set",
+        "id": "IND_FINANCIAL_APP_PACKAGES",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    }
+   ],
+   "severity": "critical"
+  },
+  {
+   "feature_id": "F30",
+   "feature_name": "Camera Capture",
+   "description": "Indicators of accessing the device camera to capture photos or video streams.",
+   "category": "Surveillance",
+   "techniques": [
+    {
+     "technique_id": "F30_T01",
+     "technique_name": "Camera2 API Capture",
+     "roles": [
+      "capture"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000362",
+       "API000363"
+      ],
+      "supporting": [
+       "API000358",
+       "API000359",
+       "API000360",
+       "API000361"
+      ]
+     },
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1512"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.CAMERA"
+       ],
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       },
+       {
+        "src": "manifest.permissions",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.8
+    },
+    {
+     "technique_id": "F30_T02",
+     "technique_name": "Legacy Camera API Capture",
+     "roles": [
+      "capture"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000365"
+      ],
+      "supporting": [
+       "API000364",
+       "API000366"
+      ]
+     },
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1512"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.CAMERA"
+       ],
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       },
+       {
+        "src": "manifest.permissions",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.8
+    },
+    {
+     "technique_id": "F30_T03",
+     "technique_name": "CameraX Capture",
+     "roles": [
+      "capture"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000367"
+      ],
+      "supporting": [
+       "API000368"
+      ]
+     },
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1512"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.CAMERA"
+       ],
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       },
+       {
+        "src": "manifest.permissions",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.8
+    }
+   ],
+   "severity": "high"
+  },
+  {
+   "feature_id": "F31",
+   "feature_name": "Microphone / Audio Recording",
+   "description": "Indicators of capturing audio from the device microphone or internal playback.",
+   "category": "Surveillance",
+   "techniques": [
+    {
+     "technique_id": "F31_T01",
+     "technique_name": "MediaRecorder Audio Capture",
+     "roles": [
+      "capture"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000369"
+      ],
+      "generic": [
+       "API000044",
+       "API000046",
+       "API000047",
+       "API000370"
+      ]
+     },
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1429"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.RECORD_AUDIO"
+       ],
+       "strength": "required"
+      }
+     ],
+     "arg_constraints": [
+      {
+       "api": "API000369",
+       "arg_index": 1,
+       "allow_values": {
+        "MIC": 1,
+        "VOICE_UPLINK": 2,
+        "VOICE_DOWNLINK": 3,
+        "VOICE_CALL": 4,
+        "CAMCORDER": 5,
+        "VOICE_RECOGNITION": 6,
+        "VOICE_COMMUNICATION": 7
+       }
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       },
+       {
+        "src": "manifest.permissions",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "arg_gate_status": "context_required",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F31_T02",
+     "technique_name": "Raw AudioRecord Capture",
+     "roles": [
+      "capture"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000371"
+      ],
+      "supporting": [
+       "API000372"
+      ]
+     },
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1429"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.RECORD_AUDIO"
+       ],
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       },
+       {
+        "src": "manifest.permissions",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.8
+    },
+    {
+     "technique_id": "F31_T03",
+     "technique_name": "Internal Audio Playback Capture",
+     "roles": [
+      "capture"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "supporting": [
+       "API000373"
+      ],
+      "contextual": [
+       "API000374"
+      ]
+     },
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1429"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.RECORD_AUDIO"
+       ],
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       },
+       {
+        "src": "technique",
+        "ids": [
+         "F03_T01"
+        ],
+        "min": 1
+       },
+       {
+        "src": "manifest.permissions",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.7
+    }
+   ],
+   "severity": "high"
+  },
+  {
+   "feature_id": "F32",
+   "feature_name": "Call Recording",
+   "description": "Indicators of recording the audio of an active phone call.",
+   "category": "Surveillance",
+   "techniques": [
+    {
+     "technique_id": "F32_T01",
+     "technique_name": "Call-Scoped Audio Capture",
+     "roles": [
+      "capture"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000369"
+      ],
+      "generic": [
+       "API000047"
+      ]
+     },
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1429"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.RECORD_AUDIO"
+       ],
+       "strength": "required"
+      }
+     ],
+     "arg_constraints": [
+      {
+       "api": "API000369",
+       "arg_index": 1,
+       "allow_values": {
+        "MIC": 1,
+        "VOICE_UPLINK": 2,
+        "VOICE_DOWNLINK": 3,
+        "VOICE_CALL": 4,
+        "CAMCORDER": 5,
+        "VOICE_RECOGNITION": 6,
+        "VOICE_COMMUNICATION": 7
+       }
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       },
+       {
+        "src": "manifest.permissions",
+        "min": 1
+       }
+      ],
+      "any_of": [
+       {
+        "src": "technique",
+        "ids": [
+         "F32_T02"
+        ],
+        "min": 1
+       }
+      ],
+      "arg_gate": "requires_const_arg_tracking"
+     },
+     "detection_layer": "api+manifest",
+     "arg_gate_status": "context_required",
+     "todo": "Needs constant-argument tracking in the matcher for full precision.",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F32_T02",
+     "technique_name": "Call State Correlation",
+     "roles": [
+      "monitor"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000110",
+       "API000111",
+       "API000375",
+       "API000376",
+       "API000377"
+      ]
+     },
+     "role_detail": [
+      "detect_call_state"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1429"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 2
+       }
+      ],
+      "any_of": [
+       {
+        "src": "technique",
+        "ids": [
+         "F07_T03"
+        ],
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    }
+   ],
+   "severity": "high"
+  },
+  {
+   "feature_id": "F33",
+   "feature_name": "Phone Calls / USSD / Call Forwarding",
+   "description": "Indicators of placing calls, dialing USSD codes, or manipulating call-forwarding settings.",
+   "category": "Device Control",
+   "techniques": [
+    {
+     "technique_id": "F33_T01",
+     "technique_name": "Direct Call Placement",
+     "roles": [
+      "control"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000106"
+      ],
+      "supporting": [
+       "API000108"
+      ]
+     },
+     "role_detail": [
+      "place_call"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1616"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.CALL_PHONE",
+        "android.permission.MANAGE_OWN_CALLS"
+       ],
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       },
+       {
+        "src": "manifest.permissions",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.8
+    },
+    {
+     "technique_id": "F33_T02",
+     "technique_name": "Call Intent Composition",
+     "roles": [
+      "send"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000244",
+       "API000314"
+      ]
+     },
+     "role_detail": [
+      "compose_call"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1616"
+     ],
+     "indicators": [
+      {
+       "type": "intent_action",
+       "value": "android.intent.action.CALL",
+       "strength": "strong"
+      },
+      {
+       "type": "intent_action",
+       "value": "android.intent.action.DIAL",
+       "strength": "strong"
+      },
+      {
+       "type": "uri_scheme",
+       "value": "tel:",
+       "strength": "strong"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "indicators",
+        "min": 1
+       }
+      ],
+      "apis_corroboration": [
+       {
+        "src": "apis.generic",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F33_T03",
+     "technique_name": "USSD Code Execution",
+     "roles": [
+      "control"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000378"
+      ]
+     },
+     "role_detail": [
+      "ussd"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1616"
+     ],
+     "indicators": [
+      {
+       "type": "uri_scheme",
+       "value": "tel:*#*",
+       "strength": "strong"
+      }
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.CALL_PHONE"
+       ],
+       "strength": "corroborating"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.8
+    },
+    {
+     "technique_id": "F33_T04",
+     "technique_name": "Call Forwarding Configuration",
+     "roles": [
+      "control"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000378"
+      ]
+     },
+     "role_detail": [
+      "configure_forwarding"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1616"
+     ],
+     "indicators": [
+      {
+       "type": "uri_scheme",
+       "value": "tel:**21*",
+       "strength": "strong"
+      },
+      {
+       "type": "uri_scheme",
+       "value": "tel:*21*",
+       "strength": "strong"
+      },
+      {
+       "type": "uri_scheme",
+       "value": "tel:**61*",
+       "strength": "strong"
+      },
+      {
+       "type": "uri_scheme",
+       "value": "tel:**62*",
+       "strength": "strong"
+      },
+      {
+       "type": "uri_scheme",
+       "value": "tel:**67*",
+       "strength": "strong"
+      },
+      {
+       "type": "uri_scheme",
+       "value": "tel:##21#",
+       "strength": "strong"
+      },
+      {
+       "type": "uri_scheme",
+       "value": "tel:*%2321%23",
+       "strength": "strong"
+      }
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.CALL_PHONE"
+       ],
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       },
+       {
+        "src": "indicator_set",
+        "id": "IND_USSD_FORWARDING",
+        "min": 1
+       },
+       {
+        "src": "manifest.permissions",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.7
+    }
+   ],
+   "severity": "high"
+  },
+  {
+   "feature_id": "F34",
+   "feature_name": "Device Admin Abuse",
+   "description": "Indicators of requesting and using Device Administrator privileges for persistence or sabotage.",
+   "category": "Device Control",
+   "techniques": [
+    {
+     "technique_id": "F34_T01",
+     "technique_name": "Device Admin Receiver Declaration",
+     "roles": [
+      "declare"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000379",
+       "API000380",
+       "API000381",
+       "API000382"
+      ]
+     },
+     "role_detail": [
+      "declare_admin"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1626.001"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "component",
+       "component_type": "receiver",
+       "permission": "android.permission.BIND_DEVICE_ADMIN",
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 2
+       },
+       {
+        "src": "manifest.components",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F34_T02",
+     "technique_name": "Device Policy Enforcement",
+     "roles": [
+      "control"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000383",
+       "API000384",
+       "API000385",
+       "API000386",
+       "API000387"
+      ]
+     },
+     "role_detail": [
+      "enforce_policy"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1626.001"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 3
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F34_T03",
+     "technique_name": "Admin Activation Request",
+     "roles": [
+      "acquire"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000244",
+       "API000315"
+      ]
+     },
+     "role_detail": [
+      "request_admin"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1626.001"
+     ],
+     "indicators": [
+      {
+       "type": "intent_action",
+       "value": "android.app.action.ADD_DEVICE_ADMIN",
+       "strength": "strong"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "indicators",
+        "min": 1
+       }
+      ],
+      "apis_corroboration": [
+       {
+        "src": "apis.generic",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    }
+   ],
+   "severity": "high"
+  },
+  {
+   "feature_id": "F35",
+   "feature_name": "App Install / Uninstall / Launch / Block",
+   "description": "Indicators of silently installing, removing, launching, or disabling other applications.",
+   "category": "Device Control",
+   "techniques": [
+    {
+     "technique_id": "F35_T01",
+     "technique_name": "Package Installation",
+     "roles": [
+      "install"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000389"
+      ],
+      "supporting": [
+       "API000388",
+       "API000390"
+      ]
+     },
+     "severity": "high",
+     "mitre_attack_mobile": [],
+     "indicators": [
+      {
+       "type": "intent_action",
+       "value": "android.intent.action.VIEW",
+       "strength": "weak"
+      },
+      {
+       "type": "mime_type",
+       "value": "application/vnd.android.package-archive",
+       "strength": "strong"
+      }
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.REQUEST_INSTALL_PACKAGES",
+        "android.permission.INSTALL_PACKAGES"
+       ],
+       "strength": "corroborating"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       }
+      ],
+      "any_of": [
+       {
+        "src": "indicator_set",
+        "id": "IND_APK_MIME",
+        "min": 1
+       },
+       {
+        "src": "apis.supporting",
+        "min": 2
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.8
+    },
+    {
+     "technique_id": "F35_T02",
+     "technique_name": "Package Uninstallation",
+     "roles": [
+      "install"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000391"
+      ],
+      "generic": [
+       "API000244",
+       "API000314"
+      ]
+     },
+     "role_detail": [
+      "uninstall"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [],
+     "indicators": [
+      {
+       "type": "intent_action",
+       "value": "android.intent.action.DELETE",
+       "strength": "strong"
+      },
+      {
+       "type": "intent_action",
+       "value": "android.intent.action.UNINSTALL_PACKAGE",
+       "strength": "strong"
+      }
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.REQUEST_DELETE_PACKAGES",
+        "android.permission.DELETE_PACKAGES"
+       ],
+       "strength": "corroborating"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.8
+    },
+    {
+     "technique_id": "F35_T03",
+     "technique_name": "App Launch Control",
+     "roles": [
+      "control"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000392",
+       "API000393"
+      ]
+     },
+     "role_detail": [
+      "launch"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [],
+     "indicators": [
+      {
+       "type": "command",
+       "value": "am force-stop",
+       "strength": "weak"
+      },
+      {
+       "type": "command",
+       "value": "pm install",
+       "strength": "weak"
+      },
+      {
+       "type": "command",
+       "value": "pm uninstall",
+       "strength": "weak"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "supporting_only",
+     "max_status": "context_required",
+     "todo": "startActivity and getLaunchIntentForPackage are universal; needs target-package string indicators.",
+     "confidence_weight": 0.2
+    },
+    {
+     "technique_id": "F35_T04",
+     "technique_name": "App Component Blocking",
+     "roles": [
+      "control"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000394",
+       "API000395"
+      ]
+     },
+     "role_detail": [
+      "block"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [],
+     "arg_constraints": [
+      {
+       "api": "API000394",
+       "arg_index": 1,
+       "target": "other_package_or_nonlauncher_component"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       }
+      ],
+      "arg_gate": "requires_const_arg_tracking",
+      "exclusive_with": [
+       "F36_T01",
+       "F39_T01"
+      ]
+     },
+     "detection_layer": "api",
+     "todo": "Needs constant-argument tracking in the matcher for full precision.",
+     "confidence_weight": 0.5
+    }
+   ],
+   "severity": "high"
+  },
+  {
+   "feature_id": "F36",
+   "feature_name": "Hide App Icon",
+   "description": "Indicators of removing the app's launcher icon from the home screen/app drawer after install.",
+   "category": "Defense Evasion",
+   "techniques": [
+    {
+     "technique_id": "F36_T01",
+     "technique_name": "Launcher Component Disabling",
+     "roles": [
+      "evade"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000394"
+      ]
+     },
+     "role_detail": [
+      "hide_icon"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1628.001"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "launcher_present",
+       "strength": "corroborating"
+      }
+     ],
+     "arg_constraints": [
+      {
+       "api": "API000394",
+       "arg_index": 2,
+       "allow_values": {
+        "COMPONENT_ENABLED_STATE_DISABLED": 2
+       }
+      },
+      {
+       "api": "API000394",
+       "arg_index": 3,
+       "allow_values": {
+        "DONT_KILL_APP": 1
+       }
+      },
+      {
+       "api": "API000394",
+       "arg_index": 1,
+       "target": "own_launcher_component"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       }
+      ],
+      "arg_gate": "requires_const_arg_tracking"
+     },
+     "detection_layer": "api+manifest",
+     "arg_gate_status": "context_required",
+     "todo": "Needs constant-argument tracking in the matcher for full precision.",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F36_T02",
+     "technique_name": "No-Launcher Manifest Pattern",
+     "roles": [
+      "evade"
+     ],
+     "api_detectability": "not_api_detectable",
+     "role_detail": [
+      "hide_icon"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1628.001"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "launcher_absent",
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "manifest.components",
+        "min": 1
+       }
+      ],
+      "any_of": [
+       {
+        "src": "technique",
+        "ids": [
+         "F27_T01",
+         "F34_T01",
+         "F13_T01",
+         "F37_T01",
+         "F05_T02"
+        ],
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "manifest_only",
+     "confidence_weight": 0.7
+    }
+   ],
+   "severity": "medium"
+  },
+  {
+   "feature_id": "F37",
+   "feature_name": "Persistence (Boot / Foreground Service)",
+   "description": "Indicators of surviving reboot, task removal, or backgrounding to keep running continuously.",
+   "category": "Persistence",
+   "techniques": [
+    {
+     "technique_id": "F37_T01",
+     "technique_name": "Boot-Time Auto-Start",
+     "roles": [
+      "persist"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000083"
+      ]
+     },
+     "role_detail": [
+      "boot_persist"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1624.001"
+     ],
+     "indicators": [
+      {
+       "type": "intent_action",
+       "value": "android.intent.action.BOOT_COMPLETED",
+       "strength": "strong"
+      },
+      {
+       "type": "intent_action",
+       "value": "android.intent.action.MY_PACKAGE_REPLACED",
+       "strength": "strong"
+      },
+      {
+       "type": "intent_action",
+       "value": "android.intent.action.QUICKBOOT_POWERON",
+       "strength": "strong"
+      }
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.RECEIVE_BOOT_COMPLETED"
+       ],
+       "strength": "required"
+      },
+      {
+       "kind": "component",
+       "component_type": "receiver",
+       "intent_filter_action": "android.intent.action.BOOT_COMPLETED",
+       "strength": "corroborating"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "manifest.permissions",
+        "min": 1
+       }
+      ],
+      "any_of": [
+       {
+        "src": "manifest.components",
+        "min": 1
+       },
+       {
+        "src": "indicators",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F37_T02",
+     "technique_name": "Foreground Service Persistence",
+     "roles": [
+      "persist"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000396",
+       "API000397",
+       "API000398"
+      ]
+     },
+     "role_detail": [
+      "service_persist"
+     ],
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1541"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.FOREGROUND_SERVICE"
+       ],
+       "strength": "corroborating"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 2
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F37_T03",
+     "technique_name": "Scheduled Re-Launch",
+     "roles": [
+      "persist"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "supporting": [
+       "API000402"
+      ],
+      "contextual": [
+       "API000399",
+       "API000400",
+       "API000401",
+       "API000403",
+       "API000404"
+      ]
+     },
+     "role_detail": [
+      "scheduled_persist"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1603"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.SCHEDULE_EXACT_ALARM",
+        "android.permission.USE_EXACT_ALARM"
+       ],
+       "strength": "corroborating"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.supporting",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    }
+   ],
+   "severity": "medium"
+  },
+  {
+   "feature_id": "F38",
+   "feature_name": "Anti-Removal / Self-Defense",
+   "description": "Indicators of resisting uninstallation, debugging, or being killed.",
+   "category": "Defense Evasion",
+   "techniques": [
+    {
+     "technique_id": "F38_T01",
+     "technique_name": "Device Admin Uninstall Blocking",
+     "roles": [
+      "evade"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000380"
+      ]
+     },
+     "role_detail": [
+      "block_uninstall"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1629.001"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "component",
+       "component_type": "receiver",
+       "permission": "android.permission.BIND_DEVICE_ADMIN",
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       },
+       {
+        "src": "manifest.components",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F38_T02",
+     "technique_name": "Settings/Task-Manager Interception via Accessibility",
+     "roles": [
+      "evade"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000158",
+       "API000342"
+      ]
+     },
+     "role_detail": [
+      "block_removal_ui"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1629.001"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "component",
+       "component_type": "service",
+       "permission": "android.permission.BIND_ACCESSIBILITY_SERVICE",
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 2
+       },
+       {
+        "src": "indicator_set",
+        "id": "IND_SETTINGS_INTERCEPT",
+        "min": 1
+       },
+       {
+        "src": "manifest.components",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F38_T03",
+     "technique_name": "Process/Service Watchdog",
+     "roles": [
+      "persist"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000398",
+       "API000405",
+       "API000400"
+      ]
+     },
+     "role_detail": [
+      "self_restart"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1629.001"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 2
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    }
+   ],
+   "severity": "high"
+  },
+  {
+   "feature_id": "F39",
+   "feature_name": "Disable Play Protect / Remove AV",
+   "description": "Indicators of attempting to disable Google Play Protect or interfere with security/antivirus apps.",
+   "category": "Defense Evasion",
+   "techniques": [
+    {
+     "technique_id": "F39_T01",
+     "technique_name": "Security App Component Disabling",
+     "roles": [
+      "evade"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000394"
+      ]
+     },
+     "role_detail": [
+      "disable_target"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1629.003"
+     ],
+     "arg_constraints": [
+      {
+       "api": "API000394",
+       "arg_index": 2,
+       "allow_values": {
+        "COMPONENT_ENABLED_STATE_DISABLED": 2
+       }
+      },
+      {
+       "api": "API000394",
+       "arg_index": 3,
+       "allow_values": {
+        "DONT_KILL_APP": 1
+       }
+      },
+      {
+       "api": "API000394",
+       "arg_index": 1,
+       "target": "package_in_IND_SECURITY_APP_PACKAGES"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       },
+       {
+        "src": "indicator_set",
+        "id": "IND_SECURITY_APP_PACKAGES",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "arg_gate_status": "context_required",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F39_T02",
+     "technique_name": "Play Protect / Security Settings UI Automation",
+     "roles": [
+      "control"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000343",
+       "API000341",
+       "API000159"
+      ],
+      "generic": [
+       "API000244"
+      ]
+     },
+     "role_detail": [
+      "automate_settings"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1629.003"
+     ],
+     "indicators": [
+      {
+       "type": "intent_action",
+       "value": "android.settings.SECURITY_SETTINGS",
+       "strength": "strong"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 2
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    }
+   ],
+   "severity": "high"
+  },
+  {
+   "feature_id": "F40",
+   "feature_name": "Obfuscation / Packer / Anti-Analysis",
+   "description": "Indicators of resisting static/dynamic analysis: reflection, debugger/emulator detection, string/name obfuscation.",
+   "category": "Defense Evasion",
+   "techniques": [
+    {
+     "technique_id": "F40_T01",
+     "technique_name": "Reflective Invocation",
+     "roles": [
+      "evade"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000406",
+       "API000407",
+       "API000408",
+       "API000409"
+      ]
+     },
+     "role_detail": [
+      "obscure_call"
+     ],
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1406"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.generic",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "supporting_only",
+     "max_status": "context_required",
+     "todo": "Reflection is common in libraries; needs encrypted-string to Class.forName data flow.",
+     "confidence_weight": 0.2
+    },
+    {
+     "technique_id": "F40_T02",
+     "technique_name": "Debugger/Emulator/Root Detection",
+     "roles": [
+      "evade"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000410",
+       "API000411",
+       "API000412",
+       "API000414"
+      ],
+      "generic": [
+       "API000413"
+      ]
+     },
+     "role_detail": [
+      "detect_analysis_env"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1633"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       },
+       {
+        "src": "indicator_set",
+        "id": "IND_EMULATOR_ROOT_STRINGS",
+        "min": 2
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F40_T03",
+     "technique_name": "Native/Runtime Code Packing",
+     "roles": [
+      "evade"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000415",
+       "API000416"
+      ],
+      "contextual": [
+       "API000417"
+      ]
+     },
+     "role_detail": [
+      "unpack_at_runtime"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1406"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       },
+       {
+        "src": "indicator_set",
+        "id": "IND_PACKER_LIBS",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    }
+   ],
+   "severity": "medium"
+  },
+  {
+   "feature_id": "F41",
+   "feature_name": "Dropper / Multi-stage / Dynamic Code Loading",
+   "description": "Indicators of loading and executing code not present in the original APK's primary DEX.",
+   "category": "Code Execution",
+   "techniques": [
+    {
+     "technique_id": "F41_T01",
+     "technique_name": "DEX/Jar Class Loading",
+     "roles": [
+      "execute"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000418",
+       "API000419",
+       "API000420",
+       "API000421",
+       "API000422",
+       "API000423"
+      ]
+     },
+     "role_detail": [
+      "load_code"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1407"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 3
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F41_T02",
+     "technique_name": "Payload Download",
+     "roles": [
+      "communicate"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000424",
+       "API000425",
+       "API000426"
+      ]
+     },
+     "role_detail": [
+      "fetch_payload"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1407"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.generic",
+        "min": 1
+       },
+       {
+        "src": "indicator_set",
+        "id": "IND_PAYLOAD_EXTENSIONS",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F41_T03",
+     "technique_name": "Reflective Execution of Loaded Code",
+     "roles": [
+      "execute"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000406"
+      ]
+     },
+     "role_detail": [
+      "execute_loaded"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1407"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.generic",
+        "min": 1
+       },
+       {
+        "src": "technique",
+        "ids": [
+         "F41_T01"
+        ],
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    }
+   ],
+   "severity": "high"
+  },
+  {
+   "feature_id": "F42",
+   "feature_name": "Black Screen / Lock Concealment",
+   "description": "Indicators of hiding malicious activity behind a black or frozen screen, or by masking it as a lock-screen state.",
+   "category": "Device Control",
+   "techniques": [
+    {
+     "technique_id": "F42_T01",
+     "technique_name": "Full-Screen Black Overlay",
+     "roles": [
+      "overlay"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000166",
+       "API000171",
+       "API000427"
+      ]
+     },
+     "role_detail": [
+      "conceal"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.SYSTEM_ALERT_WINDOW"
+       ],
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "primitive",
+        "id": "PRIM_OVERLAY_WINDOW"
+       },
+       {
+        "src": "manifest.permissions",
+        "min": 1
+       }
+      ],
+      "any_of": [
+       {
+        "src": "technique",
+        "ids": [
+         "F42_T02",
+         "F27_T03"
+        ],
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F42_T02",
+     "technique_name": "Device Lock Trigger",
+     "roles": [
+      "control"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000383"
+      ]
+     },
+     "role_detail": [
+      "lock_device"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1629.002"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "component",
+       "component_type": "receiver",
+       "permission": "android.permission.BIND_DEVICE_ADMIN",
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       },
+       {
+        "src": "manifest.components",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    }
+   ],
+   "severity": "high",
+   "uses_primitives": [
+    "PRIM_OVERLAY_WINDOW"
+   ]
+  },
+  {
+   "feature_id": "F43",
+   "feature_name": "Fake Notifications / Push",
+   "description": "Indicators of displaying deceptive, spoofed, or remotely-triggered notifications.",
+   "category": "Communication",
+   "techniques": [
+    {
+     "technique_id": "F43_T01",
+     "technique_name": "Local Notification Posting",
+     "roles": [
+      "send"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000428",
+       "API000429",
+       "API000430",
+       "API000431",
+       "API000432"
+      ]
+     },
+     "role_detail": [
+      "post_notification"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [],
+     "manifest_evidence": [
+      {
+       "kind": "permission",
+       "any_of": [
+        "android.permission.POST_NOTIFICATIONS"
+       ],
+       "strength": "corroborating"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 3
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F43_T02",
+     "technique_name": "Remote Push-Triggered Notification",
+     "roles": [
+      "receive"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000433"
+      ]
+     },
+     "role_detail": [
+      "remote_trigger"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [],
+     "manifest_evidence": [
+      {
+       "kind": "component",
+       "component_type": "service",
+       "intent_filter_action": "com.google.firebase.MESSAGING_EVENT",
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       },
+       {
+        "src": "manifest.components",
+        "min": 1
+       },
+       {
+        "src": "technique",
+        "ids": [
+         "F43_T01"
+        ],
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.7
+    }
+   ],
+   "severity": "medium"
+  },
+  {
+   "feature_id": "F44",
+   "feature_name": "On-Device Fraud / Auto Transaction",
+   "description": "Indicators of autonomously completing financial transactions or form flows inside a target app without the user driving each step.",
+   "category": "Financial Fraud",
+   "techniques": [
+    {
+     "technique_id": "F44_T01",
+     "technique_name": "Autonomous UI Navigation",
+     "roles": [
+      "control"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000434"
+      ],
+      "contextual": [
+       "API000343",
+       "API000340"
+      ]
+     },
+     "role_detail": [
+      "automate_transaction"
+     ],
+     "severity": "critical",
+     "mitre_attack_mobile": [
+      "T1453"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "component",
+       "component_type": "service",
+       "permission": "android.permission.BIND_ACCESSIBILITY_SERVICE",
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "primitive",
+        "id": "PRIM_ACCESSIBILITY_ACT"
+       },
+       {
+        "src": "apis.contextual",
+        "min": 2
+       }
+      ],
+      "any_of": [
+       {
+        "src": "technique",
+        "ids": [
+         "F44_T02",
+         "F05_T02",
+         "F13_T01"
+        ],
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F44_T02",
+     "technique_name": "OTP Interception for Transaction Confirmation",
+     "roles": [
+      "receive"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000216"
+      ]
+     },
+     "role_detail": [
+      "intercept_otp"
+     ],
+     "severity": "critical",
+     "mitre_attack_mobile": [
+      "T1453"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       },
+       {
+        "src": "indicator_set",
+        "id": "IND_OTP_TERMS",
+        "min": 1
+       },
+       {
+        "src": "technique",
+        "ids": [
+         "F13_T01",
+         "F05_T02"
+        ],
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F44_T03",
+     "technique_name": "WebView-Driven Transaction Scripting",
+     "roles": [
+      "control"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000174"
+      ]
+     },
+     "role_detail": [
+      "automate_transaction"
+     ],
+     "severity": "critical",
+     "mitre_attack_mobile": [
+      "T1453"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.generic",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "supporting_only",
+     "max_status": "context_required",
+     "todo": "Needs bank-specific JavaScript selectors, so build a target list.",
+     "confidence_weight": 0.2
+    }
+   ],
+   "severity": "critical",
+   "detection_style": "composite",
+   "uses_primitives": [
+    "PRIM_ACCESSIBILITY_ACT",
+    "PRIM_NOTIFICATION_LISTENER"
+   ],
+   "composite_rule": {
+    "detected_when": {
+     "all_of": [
+      {
+       "techniques": [
+        "F44_T01"
+       ]
+      },
+      {
+       "any_of_techniques": [
+        "F44_T02",
+        "F05_T02",
+        "F13_T01"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "feature_id": "F45",
+   "feature_name": "Mass SMS / Self-Propagation",
+   "description": "Indicators of sending SMS to many recipients, typically harvested from the contact list, to spread a malicious link.",
+   "category": "Propagation",
+   "techniques": [
+    {
+     "technique_id": "F45_T01",
+     "technique_name": "Bulk SMS Dispatch",
+     "roles": [
+      "send"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000089",
+       "API000090"
+      ]
+     },
+     "role_detail": [
+      "send_bulk"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1582"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "primitive",
+        "id": "PRIM_SMS_SEND"
+       },
+       {
+        "src": "technique",
+        "ids": [
+         "F06_T01",
+         "F45_T02"
+        ],
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F45_T02",
+     "technique_name": "Recipient List Harvesting",
+     "roles": [
+      "read"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000435",
+       "API000079"
+      ]
+     },
+     "role_detail": [
+      "gather_recipients"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1582"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.generic",
+        "min": 1
+       },
+       {
+        "src": "technique",
+        "ids": [
+         "F06_T01"
+        ],
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    }
+   ],
+   "severity": "high",
+   "detection_style": "composite",
+   "uses_primitives": [
+    "PRIM_SMS_SEND"
+   ],
+   "composite_rule": {
+    "detected_when": {
+     "all_of": [
+      {
+       "techniques": [
+        "F20_T01",
+        "F06_T01"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "feature_id": "F46",
+   "feature_name": "Device Info Collection",
+   "description": "Indicators of aggregating general device/hardware/software fingerprint information, typically for profiling or targeting.",
+   "category": "Device Discovery",
+   "techniques": [
+    {
+     "technique_id": "F46_T01",
+     "technique_name": "Build and OS Fingerprint Collection",
+     "roles": [
+      "fingerprint"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000413",
+       "API000436",
+       "API000437",
+       "API000438",
+       "API000439",
+       "API000412",
+       "API000440",
+       "API000441"
+      ]
+     },
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1426"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 3
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F46_T02",
+     "technique_name": "Telephony/Network Fingerprint Collection",
+     "roles": [
+      "fingerprint"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000283",
+       "API000281",
+       "API000284"
+      ]
+     },
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1426"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 2
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F46_T03",
+     "technique_name": "Installed Software Fingerprint Collection",
+     "roles": [
+      "fingerprint"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000234",
+       "API000233"
+      ]
+     },
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1426"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       },
+       {
+        "src": "technique",
+        "ids": [
+         "F46_T01",
+         "F46_T02"
+        ],
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    }
+   ],
+   "severity": "low"
+  },
+  {
+   "feature_id": "F47",
+   "feature_name": "Firebase (FCM / Firestore) C2",
+   "description": "Indicators of using Firebase Cloud Messaging or Firestore as a command-and-control or data-exfiltration channel.",
+   "category": "Command and Control",
+   "techniques": [
+    {
+     "technique_id": "F47_T01",
+     "technique_name": "FCM Command Reception",
+     "roles": [
+      "receive"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000433",
+       "API000442",
+       "API000443"
+      ]
+     },
+     "role_detail": [
+      "receive_command"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1481"
+     ],
+     "manifest_evidence": [
+      {
+       "kind": "component",
+       "component_type": "service",
+       "intent_filter_action": "com.google.firebase.MESSAGING_EVENT",
+       "strength": "corroborating"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 2
+       }
+      ]
+     },
+     "detection_layer": "api+manifest",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F47_T02",
+     "technique_name": "Firestore Data Exfiltration/Command Sync",
+     "roles": [
+      "exfiltrate"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000444",
+       "API000445",
+       "API000446",
+       "API000447",
+       "API000448"
+      ]
+     },
+     "role_detail": [
+      "exfil_or_sync"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1481"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 3
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    }
+   ],
+   "severity": "medium"
+  },
+  {
+   "feature_id": "F48",
+   "feature_name": "Telegram C2 / Exfiltration",
+   "description": "Indicators of using the Telegram Bot API as a command-and-control or exfiltration channel.",
+   "category": "Command and Control",
+   "techniques": [
+    {
+     "technique_id": "F48_T01",
+     "technique_name": "HTTP Exfiltration to Telegram Bot API",
+     "roles": [
+      "exfiltrate"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000449",
+       "API000425",
+       "API000426"
+      ]
+     },
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1481",
+      "T1646"
+     ],
+     "indicators": [
+      {
+       "type": "host",
+       "value": "api.telegram.org",
+       "strength": "strong"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.generic",
+        "min": 1
+       },
+       {
+        "src": "indicator_set",
+        "id": "IND_TELEGRAM",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F48_T02",
+     "technique_name": "Multipart File Upload",
+     "roles": [
+      "exfiltrate"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000450"
+      ]
+     },
+     "role_detail": [
+      "exfiltrate_file"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1481",
+      "T1646"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       }
+      ],
+      "any_of": [
+       {
+        "src": "indicator_set",
+        "id": "IND_TELEGRAM",
+        "min": 1
+       },
+       {
+        "src": "technique",
+        "ids": [
+         "F48_T01"
+        ],
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    }
+   ],
+   "severity": "high"
+  },
+  {
+   "feature_id": "F49",
+   "feature_name": "Geo / Region Targeting or Exit",
+   "description": "Indicators of conditionally altering behavior (including self-termination) based on device locale, SIM country, or IP geolocation.",
+   "category": "Defense Evasion",
+   "techniques": [
+    {
+     "technique_id": "F49_T01",
+     "technique_name": "SIM/Network Country Gate",
+     "roles": [
+      "evade"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000326",
+       "API000327"
+      ]
+     },
+     "role_detail": [
+      "gate_behavior"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1627.001"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "supporting_only",
+     "max_status": "context_required",
+     "todo": "Needs control-flow pattern: country compare followed by finish, killProcess or System.exit. Add those exit APIs to the API registry.",
+     "confidence_weight": 0.2
+    },
+    {
+     "technique_id": "F49_T02",
+     "technique_name": "Locale-Based Gate",
+     "roles": [
+      "evade"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000328",
+       "API000329",
+       "API000451"
+      ]
+     },
+     "role_detail": [
+      "gate_behavior"
+     ],
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1627.001"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.generic",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "supporting_only",
+     "max_status": "context_required",
+     "todo": "Same as F49_T01 for locale.",
+     "confidence_weight": 0.2
+    },
+    {
+     "technique_id": "F49_T03",
+     "technique_name": "IP-Based Geolocation Gate",
+     "roles": [
+      "evade"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000424"
+      ]
+     },
+     "role_detail": [
+      "gate_behavior"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1627.001"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.generic",
+        "min": 1
+       },
+       {
+        "src": "indicator_set",
+        "id": "IND_IP_GEO_HOSTS",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    }
+   ],
+   "severity": "medium"
+  },
+  {
+   "feature_id": "F50",
+   "feature_name": "Premium Subscription / Ad Fraud",
+   "description": "Indicators of silently subscribing the victim to premium services or generating fraudulent ad impressions/clicks.",
+   "category": "Financial Fraud",
+   "techniques": [
+    {
+     "technique_id": "F50_T01",
+     "technique_name": "Silent WAP/Carrier Billing Subscription",
+     "roles": [
+      "control"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000172",
+       "API000174",
+       "API000176",
+       "API000177"
+      ]
+     },
+     "role_detail": [
+      "subscribe"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.generic",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "supporting_only",
+     "max_status": "context_required",
+     "todo": "Add APIs or strings for cellular-only network binding (requestNetwork with TRANSPORT_CELLULAR, NET_CAPABILITY_WIFI_P2P/MMS) and carrier subscription hosts.",
+     "confidence_weight": 0.2
+    },
+    {
+     "technique_id": "F50_T02",
+     "technique_name": "SMS-Based Subscription Confirmation",
+     "roles": [
+      "send"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000085"
+      ],
+      "generic": [
+       "API000089",
+       "API000090",
+       "API000091"
+      ]
+     },
+     "role_detail": [
+      "confirm_subscription"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F50_T03",
+     "technique_name": "Hidden Ad Impression/Click Fraud",
+     "roles": [
+      "control"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000172",
+       "API000425"
+      ]
+     },
+     "role_detail": [
+      "ad_fraud"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1472"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.generic",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "supporting_only",
+     "max_status": "context_required",
+     "todo": "Needs hidden-WebView pattern (setVisibility GONE or 0x0 size plus loadUrl to ad hosts).",
+     "confidence_weight": 0.2
+    }
+   ],
+   "severity": "high",
+   "uses_primitives": [
+    "PRIM_SMS_SEND"
+   ]
+  },
+  {
+   "feature_id": "F51",
+   "feature_name": "AI / LLM Integration",
+   "description": "Indicators of an app calling a third-party AI/LLM API, either as a legitimate feature or to dynamically generate malicious instructions/content.",
+   "category": "Artificial Intelligence",
+   "techniques": [
+    {
+     "technique_id": "F51_T01",
+     "technique_name": "LLM API HTTP Calls",
+     "roles": [
+      "communicate"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000426",
+       "API000449"
+      ]
+     },
+     "role_detail": [
+      "call_llm"
+     ],
+     "severity": "low",
+     "mitre_attack_mobile": [],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.generic",
+        "min": 1
+       },
+       {
+        "src": "indicator_set",
+        "id": "IND_LLM_ENDPOINTS",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F51_T02",
+     "technique_name": "On-Device Model Inference",
+     "roles": [
+      "execute"
+     ],
+     "api_detectability": "direct",
+     "apis": {
+      "primary": [
+       "API000452",
+       "API000453"
+      ]
+     },
+     "role_detail": [
+      "local_inference"
+     ],
+     "severity": "low",
+     "mitre_attack_mobile": [],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.primary",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.8
+    }
+   ],
+   "severity": "low"
+  },
+  {
+   "feature_id": "F52",
+   "feature_name": "Firmware / Supply-chain Implant",
+   "description": "Indicators of code operating with pre-installed/system-level privilege or evidence of tampering with the device's software supply chain, rather than a user-installed app.",
+   "category": "Supply Chain",
+   "techniques": [
+    {
+     "technique_id": "F52_T01",
+     "technique_name": "System Property / Partition Inspection",
+     "roles": [
+      "inspect"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000454"
+      ]
+     },
+     "role_detail": [
+      "detect_privilege"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       },
+       {
+        "src": "indicator_set",
+        "id": "IND_SYSTEM_PARTITION",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    },
+    {
+     "technique_id": "F52_T02",
+     "technique_name": "Privileged Permission Usage Without User Grant Flow",
+     "roles": [
+      "acquire"
+     ],
+     "api_detectability": "not_api_detectable",
+     "role_detail": [
+      "use_privileged_permission"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [],
+     "manifest_evidence": [
+      {
+       "kind": "shared_uid_or_privileged_permission",
+       "any_of": [
+        "android.uid.system",
+        "android.permission.INSTALL_PACKAGES",
+        "android.permission.WRITE_SECURE_SETTINGS",
+        "android.permission.MODIFY_PHONE_STATE",
+        "android.permission.CAPTURE_AUDIO_OUTPUT",
+        "android.permission.READ_PRIVILEGED_PHONE_STATE"
+       ],
+       "strength": "required"
+      }
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "manifest.permissions",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "manifest_only",
+     "confidence_weight": 0.7
+    }
+   ],
+   "severity": "high"
+  },
+  {
+   "feature_id": "F53",
+   "feature_name": "DDoS Attacks",
+   "description": "Indicators of a device being used to flood a target with network traffic as part of a botnet.",
+   "category": "Network Operations",
+   "techniques": [
+    {
+     "technique_id": "F53_T01",
+     "technique_name": "High-Volume Outbound Connections",
+     "roles": [
+      "control"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000349",
+       "API000455"
+      ]
+     },
+     "role_detail": [
+      "flood"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1643"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.generic",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "supporting_only",
+     "max_status": "context_required",
+     "todo": "Needs loop or counter heuristics around Socket.connect and DatagramSocket.send.",
+     "confidence_weight": 0.2
+    },
+    {
+     "technique_id": "F53_T02",
+     "technique_name": "Concurrent Attack Thread Management",
+     "roles": [
+      "control"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000456",
+       "API000457",
+       "API000458"
+      ]
+     },
+     "role_detail": [
+      "scale_flood"
+     ],
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1643"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.generic",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "supporting_only",
+     "max_status": "context_required",
+     "todo": "Needs pool-size or thread-count constants.",
+     "confidence_weight": 0.2
+    }
+   ],
+   "severity": "high"
+  },
+  {
+   "feature_id": "F54",
+   "feature_name": "Network Scanning / Exploit Propagation",
+   "description": "Indicators of probing the local network or other hosts for open ports/services, typically to spread or pivot.",
+   "category": "Network Operations",
+   "techniques": [
+    {
+     "technique_id": "F54_T01",
+     "technique_name": "Local Network Enumeration",
+     "roles": [
+      "enumerate"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000305",
+       "API000307"
+      ],
+      "generic": [
+       "API000073",
+       "API000459"
+      ]
+     },
+     "role_detail": [
+      "enumerate_network"
+     ],
+     "severity": "low",
+     "mitre_attack_mobile": [
+      "T1423"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 2
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F54_T02",
+     "technique_name": "Port/Host Probing",
+     "roles": [
+      "enumerate"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000349"
+      ],
+      "contextual": [
+       "API000460"
+      ]
+     },
+     "role_detail": [
+      "scan"
+     ],
+     "severity": "medium",
+     "mitre_attack_mobile": [
+      "T1423"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 1
+       },
+       {
+        "src": "apis.generic",
+        "min": 1
+       }
+      ],
+      "any_of": [
+       {
+        "src": "technique",
+        "ids": [
+         "F54_T01"
+        ],
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    }
+   ],
+   "severity": "medium"
+  },
+  {
+   "feature_id": "F55",
+   "feature_name": "OCR / Image-based Credential Theft",
+   "description": "Indicators of running optical character recognition over captured images/screenshots to extract text such as credentials or recovery phrases.",
+   "category": "Surveillance",
+   "techniques": [
+    {
+     "technique_id": "F55_T01",
+     "technique_name": "ML Kit Text Recognition",
+     "roles": [
+      "capture"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "contextual": [
+       "API000461",
+       "API000462",
+       "API000463",
+       "API000464"
+      ]
+     },
+     "role_detail": [
+      "ocr"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1513"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.contextual",
+        "min": 2
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.5
+    },
+    {
+     "technique_id": "F55_T02",
+     "technique_name": "Bundled Native OCR Engine",
+     "roles": [
+      "capture"
+     ],
+     "api_detectability": "context_dependent",
+     "apis": {
+      "generic": [
+       "API000415"
+      ]
+     },
+     "role_detail": [
+      "ocr"
+     ],
+     "severity": "high",
+     "mitre_attack_mobile": [
+      "T1513"
+     ],
+     "evidence_rule": {
+      "scope": "app_code_only",
+      "all_of": [
+       {
+        "src": "apis.generic",
+        "min": 1
+       },
+       {
+        "src": "indicator_set",
+        "id": "IND_OCR_ENGINES",
+        "min": 1
+       }
+      ]
+     },
+     "detection_layer": "api",
+     "confidence_weight": 0.7
+    }
+   ],
+   "severity": "high"
+  }
+ ],
+ "shared_primitives": {
+  "PRIM_ACCESSIBILITY_READ": {
+   "description": "Reading UI content through an AccessibilityService. Shared by F10, F11, F12, F19, F26, F27; never sufficient alone for a feature-specific verdict.",
+   "apis": [
+    "API000158",
+    "API000159",
+    "API000160",
+    "API000161",
+    "API000162",
+    "API000163",
+    "API000164",
+    "API000165",
+    "API000200",
+    "API000201"
+   ],
+   "min_distinct": 3,
+   "requires": {
+    "manifest": "accessibility_service_declared"
+   }
+  },
+  "PRIM_ACCESSIBILITY_ACT": {
+   "description": "Injecting gestures or actions through an AccessibilityService. Shared by F27_T03, F28_T01, F44_T01.",
+   "apis": [
+    "API000341",
+    "API000342",
+    "API000343"
+   ],
+   "min_distinct": 1,
+   "requires": {
+    "manifest": "accessibility_service_declared"
+   }
+  },
+  "PRIM_OVERLAY_WINDOW": {
+   "description": "Adding a window over other apps. Shared by F10_T02, F11_T03, F12_T03, F25_T02, F26_T03, F29_T01, F42_T01.",
+   "apis": [
+    "API000166",
+    "API000167",
+    "API000168",
+    "API000211"
+   ],
+   "min_distinct": 1,
+   "requires": {
+    "manifest_any_of": [
+     "permission:android.permission.SYSTEM_ALERT_WINDOW",
+     "accessibility_service_declared"
+    ]
+   }
+  },
+  "PRIM_SMS_SEND": {
+   "description": "Direct SMS sending. Shared by F20_T01, F45_T01, F50_T02.",
+   "apis": [
+    "API000089",
+    "API000090",
+    "API000091"
+   ],
+   "min_distinct": 1,
+   "requires": {
+    "manifest": "permission:android.permission.SEND_SMS"
+   }
+  },
+  "PRIM_NOTIFICATION_LISTENER": {
+   "description": "Reading notifications as a NotificationListenerService. Shared by F13 and F44_T02.",
+   "apis": [
+    "API000216",
+    "API000218"
+   ],
+   "min_distinct": 1,
+   "requires": {
+    "manifest": "service_permission:android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+   }
+  }
+ },
+ "indicator_sets": {
+  "IND_WALLET_TERMS": {
+   "description": "Seed-phrase and wallet UI strings / package names",
+   "type": "string_contains",
+   "values": [
+    "seed phrase",
+    "recovery phrase",
+    "secret recovery",
+    "mnemonic",
+    "wallet password",
+    "import wallet",
+    "io.metamask",
+    "com.wallet.crypto.trustapp",
+    "exodusmovement.exodus",
+    "app.phantom",
+    "com.coinbase.android"
+   ],
+   "seed_list_extend": true
+  },
+  "IND_CRYPTO_ADDRESS_REGEX": {
+   "description": "Regex literals used for clipboard address swapping",
+   "type": "string_contains",
+   "values": [
+    "0x[a-fA-F0-9]{40}",
+    "[13][a-km-zA-HJ-NP-Z1-9]{25,34}",
+    "bc1[a-z0-9]{39,59}",
+    "T[A-Za-z1-9]{33}"
+   ]
+  },
+  "IND_CREDENTIAL_TERMS": {
+   "description": "Credential-field strings and view ids",
+   "type": "string_contains",
+   "values": [
+    "password",
+    "passwd",
+    "passcode",
+    "username",
+    "otp",
+    "cvv",
+    "card number",
+    "cardnumber",
+    "iban"
+   ]
+  },
+  "IND_KEYGUARD_IDS": {
+   "description": "Lock-screen, SystemUI and Settings credential view ids",
+   "type": "string_contains",
+   "values": [
+    "com.android.systemui:id/",
+    "keyguard_pin_view",
+    "lockPatternView",
+    "com.android.settings:id/lockPassword",
+    "com.android.settings:id/lockPattern",
+    "com.android.keyguard"
+   ]
+  },
+  "IND_OTP_TERMS": {
+   "description": "OTP and verification-code strings or regex",
+   "type": "string_contains",
+   "values": [
+    "otp",
+    "verification code",
+    "one-time",
+    "one time password",
+    "\\d{4,8}",
+    "[0-9]{4,8}"
+   ]
+  },
+  "IND_TELEGRAM": {
+   "description": "Telegram Bot API endpoints",
+   "type": "host_or_path",
+   "values": [
+    "api.telegram.org",
+    "/sendMessage",
+    "/sendDocument",
+    "/sendPhoto",
+    "/getUpdates"
+   ]
+  },
+  "IND_LLM_ENDPOINTS": {
+   "description": "Hosted LLM API endpoints and paths",
+   "type": "host_or_path",
+   "values": [
+    "api.openai.com",
+    "api.anthropic.com",
+    "generativelanguage.googleapis.com",
+    "api.groq.com",
+    "openrouter.ai",
+    "api.mistral.ai",
+    "api.deepseek.com",
+    "api.cohere.ai",
+    "api.together.xyz",
+    "api.x.ai",
+    "api-inference.huggingface.co",
+    "/v1/chat/completions",
+    "/v1/messages",
+    ":generateContent"
+   ]
+  },
+  "IND_IP_GEO_HOSTS": {
+   "description": "IP geolocation lookups",
+   "type": "host_or_path",
+   "values": [
+    "ip-api.com",
+    "ipinfo.io",
+    "ipapi.co",
+    "ipwho.is",
+    "ipwhois.app",
+    "geolocation-db.com",
+    "extreme-ip-lookup.com",
+    "freegeoip.app",
+    "ipgeolocation.io",
+    "api.country.is"
+   ]
+  },
+  "IND_USSD_FORWARDING": {
+   "description": "GSM supplementary-service codes for call forwarding",
+   "type": "uri_scheme",
+   "values": [
+    "tel:**21*",
+    "tel:*21*",
+    "tel:**61*",
+    "tel:**62*",
+    "tel:**67*",
+    "tel:##21#",
+    "tel:*%2321%23"
+   ]
+  },
+  "IND_APK_MIME": {
+   "description": "APK installation MIME type",
+   "type": "mime_type",
+   "values": [
+    "application/vnd.android.package-archive"
+   ]
+  },
+  "IND_PAYLOAD_EXTENSIONS": {
+   "description": "Dropped payload file extensions",
+   "type": "string_contains",
+   "values": [
+    ".dex",
+    ".jar",
+    ".apk",
+    ".so",
+    ".zip",
+    ".bin",
+    ".enc"
+   ]
+  },
+  "IND_OCR_ENGINES": {
+   "description": "Bundled native OCR engines and models",
+   "type": "string_contains",
+   "values": [
+    "libtesseract",
+    "tesseract",
+    "leptonica",
+    "tessdata",
+    ".traineddata",
+    "libpaddle",
+    "libncnn",
+    "libopencv_text"
+   ]
+  },
+  "IND_SECURITY_APP_PACKAGES": {
+   "description": "Package prefixes of AV and security apps plus Play Protect",
+   "type": "package_name",
+   "values": [
+    "com.google.android.gms",
+    "com.android.vending",
+    "com.avast.android",
+    "com.kaspersky",
+    "com.eset.",
+    "com.bitdefender",
+    "com.mcafee",
+    "com.symantec",
+    "com.lookout",
+    "org.malwarebytes",
+    "com.avira",
+    "com.drweb",
+    "com.zimperium"
+   ],
+   "seed_list_extend": true
+  },
+  "IND_SETTINGS_INTERCEPT": {
+   "description": "Settings and installer screens watched to block removal",
+   "type": "string_contains",
+   "values": [
+    "com.android.settings",
+    "com.android.packageinstaller",
+    "com.google.android.packageinstaller",
+    "com.miui.securitycenter",
+    "Force stop",
+    "Uninstall",
+    "Deactivate",
+    "Device admin"
+   ]
+  },
+  "IND_EMULATOR_ROOT_STRINGS": {
+   "description": "Emulator, root and hooking-framework strings",
+   "type": "string_contains",
+   "values": [
+    "goldfish",
+    "ranchu",
+    "vbox",
+    "genymotion",
+    "sdk_gphone",
+    "test-keys",
+    "/system/bin/su",
+    "/sbin/su",
+    "com.topjohnwu.magisk",
+    "frida",
+    "xposed"
+   ]
+  },
+  "IND_PACKER_LIBS": {
+   "description": "Known commercial packer native libraries",
+   "type": "string_contains",
+   "values": [
+    "libjiagu",
+    "libDexHelper",
+    "libsecexe",
+    "libsecmain",
+    "libexec.so",
+    "libexecmain",
+    "libshell",
+    "libprotectClass",
+    "libmobisec",
+    "libnqshield",
+    "libegis"
+   ]
+  },
+  "IND_WEBVIEW_JS_INJECT": {
+   "description": "JavaScript injected into WebViews",
+   "type": "string_contains",
+   "values": [
+    "javascript:",
+    "document.getElementById",
+    "document.querySelector",
+    "document.forms"
+   ]
+  },
+  "IND_WEBVIEW_FAKE_FORM": {
+   "description": "Local HTML form or password-field markers",
+   "type": "string_contains",
+   "values": [
+    "type=\"password\"",
+    "type='password'",
+    "<form",
+    "file:///android_asset/"
+   ]
+  },
+  "IND_FINANCIAL_APP_PACKAGES": {
+   "description": "Targeted banking and wallet packages (seed list)",
+   "type": "package_name",
+   "values": [
+    "com.paypal.android.p2pmobile",
+    "com.coinbase.android",
+    "piuk.blockchain.android",
+    "io.metamask",
+    "com.wallet.crypto.trustapp",
+    "com.binance.dev",
+    "com.google.android.apps.nbu.paisa.user",
+    "com.phonepe.app"
+   ],
+   "seed_list_extend": true
+  },
+  "IND_SYSTEM_PARTITION": {
+   "description": "System partition paths and build properties",
+   "type": "string_contains",
+   "values": [
+    "/system/priv-app",
+    "/system/app/",
+    "ro.build.tags",
+    "ro.boot.verifiedbootstate",
+    "ro.boot.flash.locked"
+   ]
+  },
+  "IND_CONTACTS_URI": {
+   "description": "Contacts provider",
+   "type": "content_uri",
+   "values": [
+    "content://com.android.contacts",
+    "content://contacts"
+   ]
+  },
+  "IND_CALENDAR_URI": {
+   "description": "Calendar provider",
+   "type": "content_uri",
+   "values": [
+    "content://com.android.calendar"
+   ]
+  },
+  "IND_SMS_URI": {
+   "description": "SMS/MMS provider content URIs",
+   "type": "content_uri",
+   "values": [
+    "content://sms",
+    "content://mms-sms",
+    "content://mms"
+   ]
+  },
+  "IND_CALL_LOG_URI": {
+   "description": "Call-log provider content URI",
+   "type": "content_uri",
+   "values": [
+    "content://call_log"
+   ]
+  },
+  "IND_BROWSER_HISTORY_URI": {
+   "description": "Chrome and legacy browser bookmark/history providers",
+   "type": "content_uri",
+   "values": [
+    "content://com.android.chrome.browser/bookmarks",
+    "content://com.android.chrome.browser/history",
+    "content://browser/bookmarks",
+    "content://browser/history"
+   ]
+  },
+  "IND_SHELL_COMMANDS": {
+   "description": "Shell command strings executed through Runtime.exec or ProcessBuilder",
+   "type": "command",
+   "values": [
+    "am force-stop",
+    "pm install",
+    "pm uninstall",
+    "screencap",
+    "input tap",
+    "su"
+   ]
+  },
+  "IND_C2_TOKENS": {
+   "description": "Short command tokens used by remote-control dispatch loops",
+   "type": "command",
+   "values": [
+    "ping",
+    "pong",
+    "shell",
+    "upload",
+    "download",
+    "screenshot",
+    "tap",
+    "swipe",
+    "sms",
+    "call",
+    "lock",
+    "unlock",
+    "reboot",
+    "wake"
+   ]
+  },
+  "IND_C2_DISPATCH": {
+   "description": "Synthetic set: three or more IND_C2_TOKENS values dispatched from one method (switch/equals chain)",
+   "type": "method_cluster",
+   "values": []
+  }
+ },
+ "library_attribution_note": "See defaults.evidence_policy.library_policy",
+ "severity_scale": {
+  "low": "Common capability, weak signal alone",
+  "medium": "Sensitive access, moderate abuse potential",
+  "high": "Strong abuse potential",
+  "critical": "Directly enables credential theft, fraud or remote control"
+ },
+ "mitre_note": "ATT&CK Mobile IDs were written from memory; verify against the current matrix before publishing. Empty list = no clean mapping.",
+ "changelog_3_2": [
+  "evidence_rule per technique (all_of, any_of, min_distinct_total, scope)",
+  "indicator strength; indicator_sets referenced by id",
+  "manifest_evidence layer with detection_layer per technique",
+  "shared_primitives and feature composite_rule for F28, F29, F44, F45",
+  "roles replaced by a 21-value vocabulary; originals kept in role_detail",
+  "status rules, severity, mitre_attack_mobile, confidence_weight",
+  "F04_T03 getGeofencingClient moved to F04_T04; F07_T02 no longer duplicates F33_T01 calls; F09_T04 constants moved to indicators; F44_T02 and F20_T04 depend on other techniques"
+ ]
+}

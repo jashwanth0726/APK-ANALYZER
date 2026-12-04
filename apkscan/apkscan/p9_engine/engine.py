@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..config import Config
+from ..evidence import eligible_api
 from ..logging_util import get_logger
 from ..models import (
     ApiHit,
@@ -96,19 +97,7 @@ class Engine:
 
     @staticmethod
     def _is_non_generic(hit: ApiHit, tier: str) -> bool:
-        """True only for app-origin hits reachable from an APP entry (FIX 3).
-
-        A hit in the technique's ``generic`` tier is generic evidence even
-        when its origin is ``app``, and a library-origin hit is generic for
-        every tier.  A hit reached only from a library manifest component is
-        ``library_driven``: app code exists, but no app entry point can drive
-        it, so it is library evidence too.  None may reach ``detected`` alone.
-        """
-        return (
-            hit.origin == "app"
-            and hit.reach_class != "library_driven"
-            and tier not in ("generic", "dead_code")
-        )
+        return eligible_api(hit, tier)
 
     def _hits_for_ids(
         self, technique_id: str, ids: list[str], tier: str = "primary"
@@ -134,7 +123,8 @@ class Engine:
             # ``by_api`` is a fallback for ids no tier bucket carries; when a
             # hit only exists there, the clause's own tier decides.
             for hit in self.mapping.by_api.get(api_id, []):
-                consider(hit, tier)
+                actual_tier = self.feature_index.tier_of(technique_id, hit.api_id) or tier
+                consider(hit, actual_tier)
         return (
             list(non_generic.values()),
             len(non_generic),
@@ -187,7 +177,7 @@ class Engine:
                 src,
                 satisfied,
                 (
-                    f"{capability} app-origin distinct API id(s) of {len(ids)} "
+                    f"{capability} eligible distinct API id(s) of {len(ids)} "
                     f"candidate(s), min {minimum} (generic {generic_total})"
                 ),
                 non_generic,
@@ -250,7 +240,8 @@ class Engine:
                 src,
                 satisfied,
                 f"{primitive_id}: {primitive.get('status', 'missing')}, {distinct} distinct (min {required}), requires: {primitive.get('requires_detail', '')}",
-                distinct,
+                distinct if satisfied else 0,
+                0 if satisfied else distinct,
             )
         if src == "manifest.permissions":
             # Same evidence objects the manifest evaluator produced, so the
@@ -344,9 +335,7 @@ class Engine:
             hit
             for hits in bucket.tiers.values()
             for hit in hits
-            if hit.origin == "app"
-            and hit.reachable_from_entry is not False
-            and hit.reach_class != "library_driven"
+            if eligible_api(hit)
         ]
 
     def _referenced_sets(self, technique: TechniqueDef) -> set[str]:
@@ -452,7 +441,7 @@ class Engine:
             outcomes.extend(any_outcomes)
             if not any(outcome.satisfied for outcome in any_outcomes):
                 all_ok = False
-        total = sum(outcome.non_generic for outcome in outcomes if outcome.src.startswith("apis."))
+        total = len({api_id for outcome in outcomes if outcome.src.startswith("apis.") and outcome.non_generic for api_id in outcome.values})
         min_total = rule.get("min_distinct_total")
         if min_total is not None and total < int(min_total):
             all_ok = False
@@ -611,7 +600,7 @@ class Engine:
         app_tiers = {
             tier
             for tier, hits in bucket.tiers.items()
-            if any(hit.origin == "app" for hit in hits)
+            if any(eligible_api(hit, tier) for hit in hits)
         }
         arg_status = self.arguments.constraint_status.get(technique.technique_id)
         arg_gate_status = str(technique.data.get("arg_gate_status") or "")
@@ -666,7 +655,7 @@ class Engine:
             for tier, tier_hits in bucket.tiers.items()
             if tier not in ("generic", "dead_code")
             for hit in tier_hits
-            if hit.origin == "app"
+            if eligible_api(hit, tier)
         ]
         if (
             status == "detected"
@@ -687,6 +676,33 @@ class Engine:
                 "no entry point could be resolved to it"
             )
 
+        # A3/B1: name the reason when a partial technique's app evidence is not
+        # app-reachable.  ``possibly_reachable`` is a heuristic root, and
+        # ``None`` means the graph could not decide -- neither is dead code.
+        if (
+            self.reachability is not None
+            and self.reachability.enabled
+            and status in ("detected", "partial_evidence")
+            and app_capability_hits
+            and not any(
+                hit.reachable_from_entry is True
+                and hit.reach_class in ("app_reachable", "library_driven")
+                for hit in app_capability_hits
+            )
+        ):
+            if any(
+                hit.reach_class == "possibly_reachable" for hit in app_capability_hits
+            ):
+                result.cap_reason = result.cap_reason or "reachability_possibly_reachable"
+            elif any(
+                hit.reachable_from_entry is None for hit in app_capability_hits
+            ):
+                result.cap_reason = result.cap_reason or "reachability_unknown"
+            elif all(
+                hit.reachable_from_entry is False for hit in app_capability_hits
+            ):
+                result.cap_reason = result.cap_reason or "dead_code_only"
+
         # C: a missing runtime permission must not keep a feature partial when
         # app-origin API and indicator evidence both exist.  Report detected
         # with permission_missing=true instead.
@@ -701,6 +717,9 @@ class Engine:
             and all(item.kind == "permission" for item in missing_evidence)
             and non_generic > 0
             and self._app_strong_indicators(technique)
+            and all(o.satisfied or o.src == "manifest.permissions" for o in outcomes if o.role == "required")
+            and (not any(o.role == "any_of" for o in outcomes) or any(o.satisfied for o in outcomes if o.role == "any_of"))
+            and any(o.satisfied and o.src.startswith(("apis.primary", "apis.supporting")) for o in outcomes)
         ):
             status = "detected"
             result.permission_missing = True
@@ -719,7 +738,7 @@ class Engine:
             for tier, tier_hits in bucket.tiers.items()
             if tier != "generic"
             for hit in tier_hits
-            if hit.origin == "app"
+            if eligible_api(hit, tier)
         ]
         required_manifest = any(
             item.strength == "required" and item.satisfied
@@ -868,6 +887,26 @@ class Engine:
                 status = "not_detected"
 
         basis, confirming, corroborating = self._evidence_basis(outcomes)
+        # Strings alone establish context, not an executable capability.
+        if status == "detected" and basis == "indicator_only":
+            status = "context_required"
+            result.cap_reason = "indicator_only"
+            result.reasons.append("[CAP] indicator-only evidence does not establish an executable capability")
+        # A failed generic primitive is not feature-specific partial evidence.
+        # Preserve genuine primary/supporting partial counts even below a minimum.
+        required = [o for o in outcomes if o.role in ("required", "any_of")]
+        specific = any(o.non_generic > 0 and o.src in ("apis.primary", "apis.supporting", "indicators", "indicator_set") for o in required)
+        passed = any(o.satisfied and o.src not in ("apis.generic", "apis.contextual") and o.non_generic > 0 for o in required)
+        missing_context = any(o.role == "required" and o.src in ("indicator_set", "indicators") and not o.satisfied for o in required)
+        if status == "partial_evidence" and (not (specific or passed) or (missing_context and not specific)):
+            status = "context_required" if (generic or non_generic or result.corroborated) else "not_detected"
+            result.cap_reason = result.cap_reason or "insufficient_feature_specific_evidence"
+            result.reasons.append("[CAP] no sufficient feature-specific partial evidence; raw matches retained")
+        if status == "partial_evidence" and not basis:
+            for o in required:
+                if o.non_generic > 0 and o.src in ("apis.primary", "apis.supporting"):
+                    basis = o.src.replace("apis.", "api_") + "_partial"
+                    break
         result.clause_results = [
             ClauseResult(
                 src=outcome.src,
@@ -924,7 +963,7 @@ class Engine:
             if tier == "dead_code":
                 continue
             for hit in hits[:10]:
-                if hit.origin != "app":
+                if not eligible_api(hit, tier):
                     continue
                 items.append(
                     EvidenceItem(
@@ -976,6 +1015,7 @@ class Engine:
             rows.append(
                 {
                     "kind": "api.dead_code",
+                    "technique_id": technique.technique_id,
                     "api_id": hit.api_id,
                     "origin": hit.origin,
                     "origin_reason": hit.origin_reason,
@@ -998,11 +1038,12 @@ class Engine:
         bucket = self._technique_hits(technique.technique_id)
         for tier, hits in bucket.tiers.items():
             for hit in hits:
-                if hit.origin == "app" and hit.reach_class != "library_driven":
+                if tier == "dead_code" or eligible_api(hit, tier):
                     continue
                 rows.append(
                     {
                         "kind": f"api.{tier}",
+                        "technique_id": technique.technique_id,
                         "api_id": hit.api_id,
                         "origin": hit.origin,
                         "origin_reason": hit.origin_reason,
@@ -1051,12 +1092,13 @@ class Engine:
             for api_id in clause.get("ids") or []
         }
         if rule_ids:
-            for tier, tier_hits in bucket.tiers.items():
-                if tier == "dead_code":
-                    continue
-                for hit in tier_hits:
-                    if hit.api_id in rule_ids and hit not in hits:
+            known = {(h.api_id, h.location.dex, h.location.smali_file, h.location.line, h.match_type) for h in hits}
+            for api_id in rule_ids:
+                for hit in self.mapping.by_api.get(api_id, []):
+                    identity = (hit.api_id, hit.location.dex, hit.location.smali_file, hit.location.line, hit.match_type)
+                    if hit.reachable_from_entry is not False and identity not in known:
                         hits.append(hit)
+                        known.add(identity)
         return hits
 
     # -- orchestration -----------------------------------------------------
@@ -1092,16 +1134,13 @@ class Engine:
         # or library noise.
         if self.payload_unresolved:
             for technique_id, result in self.results.items():
-                if result.status == "not_evaluated":
-                    continue
-                if technique_id.startswith(self.DROPPER_VISIBLE):
+                if result.status != "not_detected":
                     continue
                 result.status = "not_evaluated"
                 result.cap_reason = "payload_unresolved"
                 result.reasons.append(
-                    "[CAP] payload_unresolved: analysis completeness is "
-                    "incomplete because a packed/encrypted payload was not "
-                    "unpacked; this technique may be implemented in that payload"
+                    "[CAP] payload_unresolved: relevant code coverage is incomplete; "
+                    "this technique may exist in code that could not be analyzed"
                 )
         for cycle in cycles:
             for technique_id in cycle:
@@ -1158,7 +1197,7 @@ class Engine:
         ranked = [result for result in results if result.status != "not_evaluated"]
         if not ranked:
             return None
-        return max(ranked, key=lambda item: STATUS_RANK.get(item.status, 0))
+        return max(ranked, key=lambda item: (STATUS_RANK.get(item.status, 0), {"mixed": 6, "indicator_plus_api": 6, "api_primary": 5, "api_supporting": 4, "primitive": 3, "manifest_only": 2, "api_contextual": 1, "indicator_only": 0}.get(item.evidence_basis, 0)))
 
     @classmethod
     def _highest_status(cls, results: list[TechniqueResult]) -> tuple[str, list[str]]:

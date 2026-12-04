@@ -14,7 +14,7 @@ from conftest import run_cli, sample_dir
 
 
 def analyze(tmp_path, apk, *extra):
-    result = run_cli("analyze", str(apk), "-o", str(tmp_path), "--json-only", *extra)
+    result = run_cli("analyze", str(apk), "-o", str(tmp_path), "--json-only", *extra, "--debug")
     assert result.exit_code == 0, result.output
     return sample_dir(tmp_path)
 
