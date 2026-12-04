@@ -128,6 +128,12 @@ class Registries:
     #: Library ancestor descriptor -> family, from
     #: ``library_fingerprints.json``'s ``structural_ancestors`` section.
     structural_ancestors: dict[str, str] = field(default_factory=dict)
+    #: Library family -> distinctive ``name(descriptor)`` method signatures,
+    #: from ``library_fingerprints.json``'s ``method_signatures`` section.
+    library_method_signatures: dict[str, set[str]] = field(default_factory=dict)
+    #: Library family -> characteristic string constants, from
+    #: ``library_fingerprints.json``'s ``characteristic_strings`` section.
+    library_characteristic_strings: dict[str, set[str]] = field(default_factory=dict)
     packer_fingerprints: list[dict[str, Any]] = field(default_factory=list)
     library_fingerprints_meta: dict[str, Any] = field(default_factory=dict)
 
@@ -241,9 +247,15 @@ PACKER_KEYS = frozenset(
 
 def _load_library_fingerprints(
     path: Path, issues: list[RegistryIssue]
-) -> tuple[dict[str, set[str]], dict[str, str], dict[str, Any]]:
+) -> tuple[
+    dict[str, set[str]],
+    dict[str, str],
+    dict[str, set[str]],
+    dict[str, set[str]],
+    dict[str, Any],
+]:
     if not path.is_file():
-        return {}, {}, {}
+        return {}, {}, {}, {}, {}
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
@@ -254,9 +266,11 @@ def _load_library_fingerprints(
                 message=f"cannot read {path.name}: {exc}",
             )
         )
-        return {}, {}, {}
+        return {}, {}, {}, {}, {}
     families: dict[str, set[str]] = {}
     structural: dict[str, str] = {}
+    method_signatures: dict[str, set[str]] = {}
+    characteristic_strings: dict[str, set[str]] = {}
     for family, values in (payload.get("structural_ancestors") or {}).items():
         if not isinstance(values, list):
             issues.append(
@@ -295,7 +309,41 @@ def _load_library_fingerprints(
             )
             continue
         families[str(family)] = {value.strip("/") for value in values if value.strip("/")}
-    return families, structural, payload
+    for family, values in (payload.get("method_signatures") or {}).items():
+        if not isinstance(values, list) or not all(
+            isinstance(value, str) and "(" in value for value in values
+        ):
+            issues.append(
+                RegistryIssue(
+                    code="library_fingerprint_invalid",
+                    severity="error",
+                    message=(
+                        f"method_signatures family {family!r} must be a list of "
+                        "name(descriptor) signatures"
+                    ),
+                    context={"family": str(family)},
+                )
+            )
+            continue
+        method_signatures[str(family)] = {value for value in values}
+    for family, values in (payload.get("characteristic_strings") or {}).items():
+        if not isinstance(values, list) or not all(
+            isinstance(value, str) and len(value) >= 3 for value in values
+        ):
+            issues.append(
+                RegistryIssue(
+                    code="library_fingerprint_invalid",
+                    severity="error",
+                    message=(
+                        f"characteristic_strings family {family!r} must be a "
+                        "list of strings"
+                    ),
+                    context={"family": str(family)},
+                )
+            )
+            continue
+        characteristic_strings[str(family)] = {value for value in values}
+    return families, structural, method_signatures, characteristic_strings, payload
 
 
 def _load_packer_fingerprints(
@@ -363,9 +411,13 @@ def load_registries(registry_dir: Path | str) -> Registries:
         signals_meta = json.loads(signals_path.read_text(encoding="utf-8"))
 
     issues: list[RegistryIssue] = []
-    library_fingerprints, structural_ancestors, library_meta = _load_library_fingerprints(
-        root / LIBRARY_FINGERPRINTS_NAME, issues
-    )
+    (
+        library_fingerprints,
+        structural_ancestors,
+        library_method_signatures,
+        library_characteristic_strings,
+        library_meta,
+    ) = _load_library_fingerprints(root / LIBRARY_FINGERPRINTS_NAME, issues)
     packer_fingerprints = _load_packer_fingerprints(
         root / PACKER_FINGERPRINTS_NAME, issues
     )
@@ -456,6 +508,8 @@ def load_registries(registry_dir: Path | str) -> Registries:
         signals_meta=signals_meta,
         library_fingerprints=library_fingerprints,
         structural_ancestors=structural_ancestors,
+        library_method_signatures=library_method_signatures,
+        library_characteristic_strings=library_characteristic_strings,
         packer_fingerprints=packer_fingerprints,
         library_fingerprints_meta=library_meta,
     )

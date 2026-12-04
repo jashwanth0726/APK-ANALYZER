@@ -648,3 +648,115 @@ question was asked; each item below is implemented as described.
     `test_matching.py`, `test_obfuscated_origin.py`, `test_packed_sample.py` and
     `test_review_round5.py` were rewritten to the new policy rather than
     loosening assertions. The suite is 159 passed.
+
+## Seventh review round (J: scan-all, evidence origin, reachability)
+
+68. **No class is skipped.** Every class in every DEX (including nested and
+    analyst-supplied DEX) is disassembled and every actual `invoke-*`
+    instruction is matched. No package prefix short-circuits scanning. The
+    `library_policy.denylist_prefixes` list is now only a **hint** in origin
+    classification: a prefix match without structural or signature evidence
+    yields `unknown` + `origin_reason=library_name_hint:<prefix>`, never
+    `library` and never `app`.
+
+69. **Evidence for an origin.** App: the manifest package and declared
+    components (high confidence). Library: a structural ancestor from
+    `library_fingerprints.json`, a renamed-library root, or at least
+    `LIBRARY_METHOD_SIGNATURE_MIN` (2) distinct method signatures the class
+    itself declares, matched against the new `method_signatures` section
+    (okhttp3, okio, retrofit2, gson, glide). Manifest ownership is checked
+    before the structural rules so an app `MainActivity extends
+    AppCompatActivity` stays app; a manifest-declared library component is
+    treated as app-owned by declaration. Unattributed non-obfuscated classes
+    remain `app` with `origin_confidence=low` (needed for `analyze-dex` and
+    obfuscated samples), reported by the `low_confidence_app_share` limitation.
+
+70. **Reachability phase (`p11_reach`, phase 3.5).** The graph is built during
+    disassembly: `invoke-*` operands are edges, and `const-string` values that
+    name an analysed class are reflection targets. Targets are resolved against
+    the class hierarchy (`Lcls;->member(desc)` on the class or an app ancestor).
+    Entry points: manifest components and the Application class, lifecycle and
+    callback methods (`LIFECYCLE_METHODS`), `<clinit>`, `Thread`/`Runnable`/
+    `AsyncTask`/`Callable`/`Handler` targets, listener callbacks
+    (`CALLBACK_INTERFACES`), and reflected classes. BFS is multi-source and
+    bounded by `reach_max_bfs_hops` (64); reported paths are capped at
+    `reach_max_path_hops` (12). With no resolvable entry point every hit is
+    `unknown`, so nothing is called dead without evidence.
+
+71. **Behaviour gating.** Mapping routes app-origin hits with
+    `reachable_from_entry is False` to a separate `dead_code` bucket; the
+    engine excludes that bucket (and any hit flagged unreachable) from
+    non-generic and generic counts, lists it in `technique.dead_code_evidence`
+    and the `dead_code_evidence` limitation, and never raises a status from it.
+    `detected` additionally requires at least one reachable app-origin
+    capability hit when reachability ran; if only unknown-reachability app hits
+    exist the status is capped at `partial_evidence` with
+    `cap_reason: reachability_unknown`. Library-origin hits remain
+    `library_evidence` regardless of reachability. `--no-reachability` skips
+    annotation entirely (`enabled: false`) and restores the phase-6 statuses.
+
+72. **Reporting.** `report.json` gains `reachability` (enabled, entry-point
+    kinds/counts, graph and reached node counts) and `stats.entry_points`,
+    `reachable_hits`, `unreachable_hits`, `unknown_reach_hits` (app-origin hits
+    only). The HTML adds reachability cards, a Reachability section, and
+    reachability/entry-path columns in the evidence and API tables, plus a
+    separate dead-code table per technique (dead hits are not repeated in the
+    API table). The CLI echoes phase 4 (reachability) before phase 5 (mapping)
+    and writes `reachability.json` on every run.
+
+73. **Manifest-signal overlay unchanged.** The `SIG_FOREIGN_PACKAGE_ACTION`
+    overlay still excludes platform/library-prefix actions and components from
+    its own annotation. Signals never change a technique status or evaluation,
+    so this presentation-only heuristic is not an origin or scan decision; it
+    was left as the round-3 false-positive fix it is.
+
+74. **Tests.** `tests/fixtures/build_reach.py` models the three-way case in one
+    APK (reachable app call, unreachable app call, structurally-library
+    `La/b;` class); `tests/test_reachability.py` checks detection,
+    `dead_code_evidence`, `library_evidence`, the `--no-reachability` restore
+    and the per-hit fields. Existing fixtures whose worker methods had no
+    caller gained the declared launcher that calls them
+    (`build_round6.cleaner_dex`, `build_round6.nobra_dex`,
+    `build.dropper_dex`, `build.packed_components_dex`) instead of weakening
+    assertions. `test_matching.py` now asserts that a denylist prefix is only a
+    hint. No real sample (Launcher3 or otherwise) is present in this workspace,
+    so the round's report was verified on the synthetic fixtures only.
+
+75. **Intent frames and reach classes.** Each reached method records which
+    entry point reached it (`entry_origins`) and a `reach_class`:
+    `app_reachable` for an app entry, `library_driven` for a library manifest
+    component (WorkManager's `SystemJobService`), `unknown` when the entry's own
+    ownership cannot be decided. A path is only app capability when its entry
+    is app-origin, and `reach_intent_frame` records the first app-origin frame
+    whose callee is library/unknown code. A `library_driven` app-origin hit is
+    excluded from `_is_non_generic` and reported in `library_evidence`; it can
+    never raise a status. Entries from unknown-origin classes are annotated
+    `reachable_from_entry=None` so their techniques cap at `partial_evidence`
+    (`reachability_unknown`) instead of claiming they run. Declared components
+    contribute their lifecycle methods as entry points whatever their origin,
+    so a declared library service is a LIBRARY entry, not a dead end.
+
+76. **Fingerprint fixes.** `method_signatures` never matched real DEX output
+    before: Androguard's `EncodedMethod.descriptor` contains a space between
+    parameters (`(Ljava/lang/String; Ljava/lang/Class;)...`) while the registry
+    stores compact descriptors, and the phase-2 classifier received an empty
+    `class_signatures` dict by value (`... or {}`), so signatures found during
+    the pass never reached the hits. Both are fixed; the dict is now shared by
+    reference. `library_fingerprints.json` gains androidx
+    (appcompat/fragment/recyclerview/lifecycle/work/room/core), google
+    (gms/firebase) and grpc method signatures, plus a `characteristic_strings`
+    section (two distinct literals per family) for renamed copies whose methods
+    are renamed as well. Class string constants are collected during the same
+    disassembly pass (`DisasmResult.class_strings`, bounded sample). Explicit
+    library fingerprints now outrank the package of a declared component;
+    an exactly declared class is app/high even in a short obfuscated root.
+
+77. **Tests (round 7b).** `build_reach.py` now also models a library wrapper
+    (gson signatures) called by the app entry point, which calls back into app
+    code (intent frame, `detected`), and a manifest-declared library service
+    (`Lq/z;`, gson signatures) that is `library_driven` and cannot raise F20.
+    `test_reachability.py` asserts the intent frame, `reach_class`,
+    `library_driven_hits`, the 8-hop cap and the library-only APK; it also
+    asserts a library component's hits are `library_evidence`, not dead code.
+    `test_matching.py` adds characteristic-string and declared-component
+    fingerprint cases. Suite: 167 passed.

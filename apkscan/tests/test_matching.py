@@ -161,15 +161,108 @@ def test_hierarchy_resolver_matches_framework_api_through_app_subclass():
     assert hits[0].matched_via == "ancestor:Landroid/accessibilityservice/AccessibilityService;"
 
 
-def test_library_denylist_is_exact_prefix_not_lookalike():
+def test_library_package_name_is_only_a_hint_never_an_origin():
+    """A denylist prefix cannot label a class library or app on its own."""
     registries = type("R", (), {"library_prefixes": ("Lcom/google/android/gms/",), "framework_ancestors": {}})()
     classifier = OriginClassifier(registries, "com.example")
-    assert classifier.classify("Lcom/google/android/gms/net/GmsNet;") == "library"
-    assert classifier.is_library("Lcom/google/android/gmsevil/Payload;") is False
+    origin, confidence = classifier.classify_with_confidence(
+        "Lcom/google/android/gms/net/GmsNet;"
+    )
+    assert (origin, confidence) == ("unknown", "low")
+    assert classifier.is_library("Lcom/google/android/gms/net/GmsNet;") is False
+    assert (
+        classifier.origin_reason("Lcom/google/android/gms/net/GmsNet;")
+        == "library_name_hint:Lcom/google/android/gms/"
+    )
+    # The prefix is exact: a look-alike package is not even a hint.
     assert classifier.classify("Lcom/google/android/gmsevil/Payload;") == "app"
     assert classifier.classify("Lcom/example/Main;") == "app"
     assert classifier.confidence("Lcom/example/Main;") == "high"
     assert classifier.confidence("Lcom/google/android/gmsevil/Payload;") == "low"
+
+
+def test_structural_ancestor_is_library_evidence():
+    registries = type("R", (), {"library_prefixes": (), "framework_ancestors": {}})()
+    hierarchy = Hierarchy([("La/b;", "Landroidx/appcompat/app/AppCompatActivity;", [])])
+    classifier = OriginClassifier(
+        registries,
+        "com.example",
+        structural_ancestors={"Landroidx/appcompat/app/AppCompatActivity;": "androidx"},
+        hierarchy=hierarchy,
+    )
+    assert classifier.classify("La/b;") == "library"
+    assert classifier.origin_reason("La/b;") == "structural_library:androidx"
+
+
+def test_defined_library_method_signatures_are_library_evidence():
+    registries = type("R", (), {"library_prefixes": (), "framework_ancestors": {}})()
+    signatures = {
+        "okhttp3": {
+            "newCall(Lokhttp3/Request;)Lokhttp3/Call;",
+            "execute(Lokhttp3/Request;)Lokhttp3/Response;",
+        }
+    }
+    classifier = OriginClassifier(
+        registries,
+        "com.example",
+        class_signatures={
+            "Lx/y;": set(signatures["okhttp3"]),
+            "Lcom/x/z;": {"newCall(Lokhttp3/Request;)Lokhttp3/Call;"},
+        },
+        library_method_signatures=signatures,
+    )
+    assert classifier.classify("Lx/y;") == "library"
+    assert classifier.origin_reason("Lx/y;") == "method_signature:okhttp3"
+    # One matching signature is not enough evidence.
+    assert classifier.classify("Lcom/x/z;") == "app"
+
+
+def test_characteristic_strings_are_library_evidence():
+    registries = type("R", (), {"library_prefixes": (), "framework_ancestors": {}})()
+    classifier = OriginClassifier(
+        registries,
+        "com.example",
+        class_strings={
+            "Lz/q;": {
+                "Failed to parse android.support.FILE_PROVIDER_PATHS meta-data",
+                "androidx.core.content.FileProvider",
+            },
+            "Lcom/other/One;": {"androidx.core.content.FileProvider"},
+        },
+        library_characteristic_strings={
+            "androidx": {
+                "Failed to parse android.support.FILE_PROVIDER_PATHS meta-data",
+                "androidx.core.content.FileProvider",
+            }
+        },
+    )
+    assert classifier.classify("Lz/q;") == "library"
+    assert classifier.origin_reason("Lz/q;") == "characteristic_string:androidx"
+    # One matching literal is not enough evidence.
+    assert classifier.classify("Lcom/other/One;") == "app"
+
+
+def test_declared_component_with_library_fingerprint_is_library():
+    """A declared component is app code unless a real fingerprint says library."""
+    registries = type("R", (), {"library_prefixes": (), "framework_ancestors": {}})()
+    signatures = {
+        "gson": {
+            "toJson(Ljava/lang/Object;)Ljava/lang/String;",
+            "fromJson(Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/Object;",
+        }
+    }
+    classifier = OriginClassifier(
+        registries,
+        "com.example",
+        ["Lcom/lib/"],
+        class_signatures={"Lcom/lib/Sync;": set(signatures["gson"])},
+        library_method_signatures=signatures,
+        declared_classes={"Lcom/lib/Sync;", "Lbc/a;"},
+    )
+    assert classifier.classify("Lcom/lib/Sync;") == "library"
+    # Being declared is ownership evidence for an otherwise unattributed class.
+    assert classifier.classify("Lbc/a;") == "app"
+    assert classifier.confidence("Lbc/a;") == "high"
 
 
 def test_short_obfuscated_root_is_never_app():

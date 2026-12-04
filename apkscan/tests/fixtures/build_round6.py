@@ -174,6 +174,25 @@ def cleaner_dex() -> bytes:
             ("return-void",),
         ],
     )
+    # Declared launcher: its onCreate is the entry point that actually calls
+    # the service, so reachability keeps F35/F37 reachable.
+    main = builder.add_class(
+        "Lvizeeva/fast/cleaner/MainActivity;", "Landroid/app/Activity;"
+    )
+    _constructor(builder, main)
+    main.add_method(
+        "onCreate",
+        "(Landroid/os/Bundle;)V",
+        ACC_PUBLIC,
+        [
+            (
+                "invoke-static",
+                [0],
+                "Lvizeeva/fast/cleaner/UpdateService;->fetchConfig()V",
+            ),
+            ("return-void",),
+        ],
+    )
     a11y = builder.add_class("Landroidx/appcompat/app/A11yCompat;")
     _constructor(builder, a11y)
     a11y.add_method(
@@ -204,6 +223,20 @@ def nobra_dex() -> bytes:
             ("invoke-virtual", [0, 1, 2, 3, 4], "Landroid/content/ContentResolver;->query(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;"),
             # Unresolved state/target: must be context_required, not partial.
             ("invoke-virtual", [0, 1, 2], "Landroid/content/pm/PackageManager;->setComponentEnabledSetting(Landroid/content/ComponentName;II)V"),
+            ("return-void",),
+        ],
+    )
+    # Declared launcher: reachability starts here and reaches collect().
+    main = builder.add_class(
+        "Lcom/nobra/crygms/tktols/MainActivity;", "Landroid/app/Activity;"
+    )
+    _constructor(builder, main)
+    main.add_method(
+        "onCreate",
+        "(Landroid/os/Bundle;)V",
+        ACC_PUBLIC,
+        [
+            ("invoke-static", [0], "Lcom/nobra/crygms/tktols/Grabber;->collect()V"),
             ("return-void",),
         ],
     )

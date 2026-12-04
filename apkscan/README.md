@@ -146,14 +146,41 @@ asset names keep their `native`/`asset_name` origin and are weak as well.
 
 ### Origin classification and app-code evidence
 
-A class counts as `app` only when it sits under the manifest package, under the
-package of a manifest-declared component (including the Application and launcher
-class), or in a non-obfuscated package. R8/ProGuard output in short roots
-(`La/a/`, `Lt7/`, `Lk6/`, `Lq/a;`) is `unknown`, never app. Known library
-prefixes and the structural fingerprints in `registries/library_fingerprints.json`
-(a superclass/interface such as `Landroidx/appcompat/app/AppCompatActivity;`,
-`Lcom/google/android/gms/...`, `io.grpc...`, `Lcom/airbnb/lottie...`) are
-`library` even under an obfuscated name.
+Origin is decided from evidence, never from a class name alone:
+
+* the manifest package and every declared component (including the Application
+  and launcher class) are **app**, `origin_confidence=high`;
+* the class hierarchy against `structural_ancestors` in
+  `registries/library_fingerprints.json` (a superclass/interface such as
+  `Landroidx/appcompat/app/AppCompatActivity;`) is **library** even under an
+  obfuscated name;
+* a renamed-library root found by the repackage-layout detector is **library**;
+* the signatures of methods the class *itself declares*, matched against the
+  `method_signatures` section of `library_fingerprints.json` (at least two
+  distinct matches, e.g. okhttp3 `execute(Request)Response` + `newCall`), are
+  **library**; descriptors are compared without whitespace because Androguard
+  renders them space-separated;
+* the `characteristic_strings` section covers renamed copies whose methods were
+  renamed too: two distinct distinctive literals of one family (provider
+  meta-data errors, `androidx.work.impl...SystemJobService`, class-name
+  strings) make the class **library**.
+
+The fingerprint registry covers androidx (core, appcompat, fragment,
+recyclerview, lifecycle, work, room), com.google (gms, firebase, material),
+io.grpc, lottie, keeplive, okhttp/okio/retrofit/gson/glide. An explicit
+fingerprint outranks the *package* of a declared component, so a declared
+WorkManager service stays library code; the manifest package itself still
+outranks structural hints, so the app's own `MainActivity extends
+AppCompatActivity` stays app. A class the manifest declares exactly is app
+(high confidence) even in a short obfuscated root.
+
+`library_policy.denylist_prefixes` is only a **hint**. A class that matches a
+prefix without structural or signature evidence is `unknown` with
+`origin_reason=library_name_hint:<prefix>`; it is never labelled `library` on
+the strength of its package, and never silently trusted as app either. R8
+output in short roots (`La/a/`, `Lt7/`, `Lk6/`) is `unknown`; any other
+unattributed class falls back to `app` with `origin_confidence=low` and the
+`low_confidence_app_share` limitation.
 
 Only app-origin hits can support a technique above the generic tier. Library,
 unknown and native evidence is mapped to `generic`, can never produce
@@ -184,6 +211,47 @@ Gates added in round 6:
   become `not_evaluated` with `cap_reason: payload_unresolved`; only the
   dropper-visible families (F35 install/launch, F36 hide-icon, F37 persistence)
   are still evaluated.
+
+### Reachability, entry points and dead code
+
+Every hit is annotated with `reachable_from_entry`, `reach_entry`, the shortest
+`reach_path` (up to 8 hops, phase 3.5) and a `reach_class`:
+`app_reachable` (a path from an APP entry point exists), `library_driven`
+(reachable only from a library manifest component), `unreachable` (dead code)
+or `unknown` (the entry point's ownership itself cannot be decided). The call
+graph is built in
+the same disassembly pass as the hits: every `invoke-*` instruction is an edge,
+and `const-string` values that name analysed classes are reflection targets.
+Entry points are the manifest components, lifecycle/callback methods
+(`onCreate`, `onStartCommand`, `onReceive`, `onAccessibilityEvent`,
+`onNotificationPosted`, …), static initializers, `Thread`/`Runnable`/
+`AsyncTask`/`Handler` targets, listener callbacks and reflected classes.
+
+Behaviour gating:
+
+* `detected` needs app-origin evidence in a method an entry point can reach;
+* an app-origin hit in a method no entry point reaches goes to the `dead_code`
+bucket, is listed in `technique.dead_code_evidence` and the
+`dead_code_evidence` limitation, and never raises a status;
+* when reachability cannot be decided (no entry point resolved) the technique
+  is capped at `partial_evidence` with `cap_reason: reachability_unknown`;
+* library-origin hits stay `library_evidence` whatever their reachability, and
+  an app-origin hit reached only from a library entry (`library_driven`) is
+  library evidence too: no app entry point can drive it;
+* a path through a library wrapper still counts when it starts at an APP entry
+  point; `reach_intent_frame` records the first app-origin frame whose callee
+  is library/unknown code (the place where app code hands control to a bundled
+  library on the way to the hit).
+
+The JSON report gains `reachability` (entry-point kinds and origins,
+graph/reached counts, `reach_classes`, intent-frame count) and
+`stats.entry_points`, `reachable_hits`, `library_driven_hits`,
+`unreachable_hits` and `unknown_reach_hits` (app-origin only, except
+`library_driven_hits`). Every evidence, library-evidence and dead-code row
+carries `reachable`, `reach_class`, `reach_entry`, `reach_path` and
+`reach_intent_frame`. `--no-reachability` disables the phase and restores the
+pure static-evidence behaviour; `reachability.json` is always written and
+records `enabled`.
 
 ### Behaviour findings and the dropper verdict
 
@@ -341,6 +409,7 @@ writer's counter at the moment the instruction is emitted.
 | 1 | `p1_extract/` | APK/DEX | `dex/`, `manifest.xml`, `extraction_report.json` |
 | 2 | `p2_disasm/` | DEX bytes | `disasm/`, `disassembly_index.jsonl`, `strings.jsonl` |
 | 3 | `p3_apimatch/` | instructions | `api_matches.jsonl` |
+| 3.5 | `p11_reach/` | call graph + manifest | `reachability.json`, reach fields in `api_matches.jsonl` |
 | 4 | `p4_mapping/` | hits | `preliminary_features.json` |
 | 5 | `p5_manifest/` | manifest + res/xml | `manifest_evidence.json` |
 | 6 | `p6_indicators/` | strings | `indicators.json` |

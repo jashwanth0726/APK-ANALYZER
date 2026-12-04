@@ -26,6 +26,7 @@ from ..p5_manifest.manifest import ManifestInfo
 from ..p6_indicators.indicators import IndicatorResult
 from ..p7_args.args import ArgAnalysis
 from ..p8_primitives.primitives import PrimitiveResult
+from ..p11_reach.reach import ReachResult
 from ..registry.feature_index import FeatureIndex
 from ..registry.loader import Registries, TechniqueDef
 from ..registry.validator import topo_order
@@ -71,6 +72,7 @@ class Engine:
         arguments: ArgAnalysis,
         config: Config,
         payload_unresolved: bool = False,
+        reachability: ReachResult | None = None,
     ) -> None:
         self.registries = registries
         self.feature_index = feature_index
@@ -83,6 +85,9 @@ class Engine:
         #: G: a packed/encrypted payload was not unpacked, so only the
         #: dropper-visible techniques (F35/F36/F37) are evaluated.
         self.payload_unresolved = payload_unresolved
+        #: Phase 3.5 result.  ``None`` means the phase was disabled or never
+        #: ran, in which case reachability never caps or demotes anything.
+        self.reachability = reachability
         self.results: dict[str, TechniqueResult] = {}
 
     # -- evidence access ---------------------------------------------------
@@ -91,13 +96,19 @@ class Engine:
 
     @staticmethod
     def _is_non_generic(hit: ApiHit, tier: str) -> bool:
-        """True only for app-origin hits in a non-generic tier (FIX 3).
+        """True only for app-origin hits reachable from an APP entry (FIX 3).
 
         A hit in the technique's ``generic`` tier is generic evidence even
         when its origin is ``app``, and a library-origin hit is generic for
-        every tier.  Neither may reach ``detected`` on its own.
+        every tier.  A hit reached only from a library manifest component is
+        ``library_driven``: app code exists, but no app entry point can drive
+        it, so it is library evidence too.  None may reach ``detected`` alone.
         """
-        return hit.origin == "app" and tier != "generic"
+        return (
+            hit.origin == "app"
+            and hit.reach_class != "library_driven"
+            and tier not in ("generic", "dead_code")
+        )
 
     def _hits_for_ids(
         self, technique_id: str, ids: list[str], tier: str = "primary"
@@ -108,7 +119,8 @@ class Engine:
         generic: dict[str, ApiHit] = {}
 
         def consider(hit: ApiHit, hit_tier: str) -> None:
-            if hit.api_id not in wanted:
+            if hit.api_id not in wanted or hit.reachable_from_entry is False:
+                # Dead code is never evidence, whichever bucket carries it.
                 return
             if self._is_non_generic(hit, hit_tier):
                 non_generic.setdefault(hit.api_id, hit)
@@ -135,6 +147,8 @@ class Engine:
         non_generic: dict[str, ApiHit] = {}
         generic: dict[str, ApiHit] = {}
         for hit in hits:
+            if hit.reachable_from_entry is False:
+                continue
             if self._is_non_generic(hit, tier):
                 non_generic.setdefault(hit.api_id, hit)
             else:
@@ -331,6 +345,8 @@ class Engine:
             for hits in bucket.tiers.values()
             for hit in hits
             if hit.origin == "app"
+            and hit.reachable_from_entry is not False
+            and hit.reach_class != "library_driven"
         ]
 
     def _referenced_sets(self, technique: TechniqueDef) -> set[str]:
@@ -641,6 +657,36 @@ class Engine:
                 "required for detected"
             )
 
+        # Reachability (phase 3.5): ``detected`` needs app-origin evidence in a
+        # method an entry point can actually reach.  Unreachable hits never
+        # leave the dead_code bucket; when reachability itself is unknown the
+        # strongest honest status is partial_evidence.
+        app_capability_hits = [
+            hit
+            for tier, tier_hits in bucket.tiers.items()
+            if tier not in ("generic", "dead_code")
+            for hit in tier_hits
+            if hit.origin == "app"
+        ]
+        if (
+            status == "detected"
+            and self.reachability is not None
+            and self.reachability.enabled
+            and app_capability_hits
+            and not any(
+                hit.reachable_from_entry is True for hit in app_capability_hits
+            )
+            and any(
+                hit.reachable_from_entry is None for hit in app_capability_hits
+            )
+        ):
+            status = "partial_evidence"
+            result.cap_reason = "reachability_unknown"
+            result.reasons.append(
+                "[CAP] reachability_unknown: app-origin API evidence exists, but "
+                "no entry point could be resolved to it"
+            )
+
         # C: a missing runtime permission must not keep a feature partial when
         # app-origin API and indicator evidence both exist.  Report detected
         # with permission_missing=true instead.
@@ -840,6 +886,7 @@ class Engine:
         result.status = status  # type: ignore[assignment]
         result.evidence = self._collect_evidence(technique, outcomes)
         result.library_evidence = self._library_evidence(technique)
+        result.dead_code_evidence = self._dead_code_evidence(technique)
         return result
 
     def _evidence_origin_summary(self, technique: TechniqueDef) -> str:
@@ -851,7 +898,10 @@ class Engine:
         """
         origins: set[str] = set()
         bucket = self._technique_hits(technique.technique_id)
-        for hits in bucket.tiers.values():
+        for tier, hits in bucket.tiers.items():
+            if tier == "dead_code":
+                # Dead code is not evidence that anything runs.
+                continue
             for hit in hits:
                 origins.add(hit.origin)
         for hit in self._indicator_hits(technique.technique_id):
@@ -871,6 +921,8 @@ class Engine:
         items: list[EvidenceItem] = []
         bucket = self._technique_hits(technique.technique_id)
         for tier, hits in bucket.tiers.items():
+            if tier == "dead_code":
+                continue
             for hit in hits[:10]:
                 if hit.origin != "app":
                     continue
@@ -884,6 +936,11 @@ class Engine:
                         class_name=hit.calling_class,
                         method=hit.location.method,
                         line=hit.location.line,
+                        reachable=hit.reachable_from_entry,
+                        reach_entry=hit.reach_entry,
+                        reach_path=hit.reach_path,
+                        reach_class=hit.reach_class,
+                        reach_intent_frame=hit.reach_intent_frame,
                     )
                 )
                 break
@@ -907,13 +964,41 @@ class Engine:
                 items.append(EvidenceItem(kind="primitive", detail=outcome.detail))
         return items
 
+    def _dead_code_evidence(self, technique: TechniqueDef) -> list[dict[str, Any]]:
+        """App-origin hits in methods no entry point reaches (phase 3.5).
+
+        Reported separately and never counted as capability: dead code proves
+        the bytes exist, not that the app can execute them.
+        """
+        bucket = self._technique_hits(technique.technique_id)
+        rows: list[dict[str, Any]] = []
+        for hit in bucket.tiers.get("dead_code", []):
+            rows.append(
+                {
+                    "kind": "api.dead_code",
+                    "api_id": hit.api_id,
+                    "origin": hit.origin,
+                    "origin_reason": hit.origin_reason,
+                    "class": hit.calling_class,
+                    "method": hit.location.method,
+                    "line": hit.location.line,
+                    "smali_file": hit.location.smali_file,
+                    "reachable": False,
+                    "reach_class": "unreachable",
+                    "reach_entry": hit.reach_entry,
+                    "reach_path": hit.reach_path,
+                    "reach_intent_frame": hit.reach_intent_frame,
+                }
+            )
+        return rows[:40]
+
     def _library_evidence(self, technique: TechniqueDef) -> list[dict[str, Any]]:
         """A3: non-app hits are reported separately, never as capability."""
         rows: list[dict[str, Any]] = []
         bucket = self._technique_hits(technique.technique_id)
         for tier, hits in bucket.tiers.items():
             for hit in hits:
-                if hit.origin == "app":
+                if hit.origin == "app" and hit.reach_class != "library_driven":
                     continue
                 rows.append(
                     {
@@ -925,6 +1010,11 @@ class Engine:
                         "method": hit.location.method,
                         "line": hit.location.line,
                         "smali_file": hit.location.smali_file,
+                        "reachable": hit.reachable_from_entry,
+                        "reach_class": hit.reach_class,
+                        "reach_entry": hit.reach_entry,
+                        "reach_path": hit.reach_path,
+                        "reach_intent_frame": hit.reach_intent_frame,
                     }
                 )
         for hit in self._indicator_hits(technique.technique_id):
@@ -948,7 +1038,11 @@ class Engine:
     def _related_hits(self, technique: TechniqueDef) -> list[ApiHit]:
         bucket = self._technique_hits(technique.technique_id)
         hits: list[ApiHit] = []
-        for tier_hits in bucket.tiers.values():
+        for tier, tier_hits in bucket.tiers.items():
+            # Dead code has its own evidence list; repeating it in the API
+            # table would report the same hit twice.
+            if tier == "dead_code":
+                continue
             hits.extend(tier_hits)
         rule_ids = {
             str(api_id)
@@ -957,7 +1051,9 @@ class Engine:
             for api_id in clause.get("ids") or []
         }
         if rule_ids:
-            for tier_hits in bucket.tiers.values():
+            for tier, tier_hits in bucket.tiers.items():
+                if tier == "dead_code":
+                    continue
                 for hit in tier_hits:
                     if hit.api_id in rule_ids and hit not in hits:
                         hits.append(hit)

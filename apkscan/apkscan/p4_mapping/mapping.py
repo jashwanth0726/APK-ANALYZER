@@ -1,8 +1,10 @@
 """Phase 4: API -> technique tier mapping with distinct-API counting.
 
 Hits from library, unknown (short obfuscated root) and native origins are
-downgraded to the ``generic`` tier: a UI helper in ``Landroidx/`` or an
-unattributed R8 class must not produce feature-specific evidence.
+downgraded to the ``generic`` tier: a UI helper in a bundled library or an
+unattributed R8 class must not produce feature-specific evidence.  App-origin
+hits whose method no entry point reaches go to the separate ``dead_code``
+bucket: they prove the code exists, never that it runs.
 """
 from __future__ import annotations
 
@@ -30,6 +32,7 @@ class TechniqueHits:
             "supporting": [],
             "contextual": [],
             "generic": [],
+            "dead_code": [],
         }
     )
 
@@ -106,7 +109,14 @@ def map_hits(
             bucket = mapping.setdefault(technique_id, TechniqueHits(feature_id=feature_id))
             # A3: only app-origin hits may support a technique above the
             # generic tier, so unknown-origin evidence is never capability.
-            effective = "generic" if hit.origin != "app" else tier
+            # Reachability: an app-origin hit in dead code is its own bucket,
+            # never a capability tier (phase 3.5).
+            if hit.origin != "app":
+                effective = "generic"
+            elif hit.reachable_from_entry is False:
+                effective = "dead_code"
+            else:
+                effective = tier
             hits = bucket.tiers.setdefault(effective, [])
             if len(hits) < max(hit_cap, 1):
                 hits.append(hit)

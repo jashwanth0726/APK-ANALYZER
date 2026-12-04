@@ -20,6 +20,11 @@ MatchVia = str
 ArgState = Literal["resolved", "partial", "unresolved"]
 
 
+def method_node(class_name: str, method: str, descriptor: str) -> str:
+    """Canonical call-graph node key: ``Lcls;->name(desc)``."""
+    return f"{class_name}->{method}{descriptor}"
+
+
 class Location(BaseModel):
     """Where an observation was made. Offsets are in 16-bit code units."""
 
@@ -55,6 +60,17 @@ class ApiHit(BaseModel):
     match_type: str = ""
     instruction_text: str = ""
     args: list[ArgResolution] = Field(default_factory=list)
+    #: Reachability (phase 3.5).  ``None`` means unknown: reachability was
+    #: disabled, the method is not in the analysed code, or no entry point
+    #: could be resolved.  ``False`` means the method is dead code.
+    reachable_from_entry: bool | None = None
+    reach_entry: str = ""
+    reach_path: list[str] = Field(default_factory=list)
+    #: ``app_reachable``, ``library_driven``, ``unreachable`` or ``unknown``.
+    reach_class: str = ""
+    #: First app-origin frame whose callee is library/unknown code: the frame
+    #: where app code hands control to a bundled library on the way to the hit.
+    reach_intent_frame: str = ""
 
 
 class IndicatorHit(BaseModel):
@@ -89,6 +105,11 @@ class EvidenceItem(BaseModel):
     class_name: str = ""
     method: str = ""
     line: int = 0
+    reachable: bool | None = None
+    reach_entry: str = ""
+    reach_path: list[str] = Field(default_factory=list)
+    reach_class: str = ""
+    reach_intent_frame: str = ""
 
 
 class ClauseResult(BaseModel):
@@ -136,6 +157,9 @@ class TechniqueResult(BaseModel):
     cap_reason: str = ""
     #: Non-app API hits kept out of the technique's capability evidence (A3).
     library_evidence: list[dict[str, Any]] = Field(default_factory=list)
+    #: App-origin hits in methods no entry point reaches (dead code).  They are
+    #: evidence that the capability exists, never evidence that it runs.
+    dead_code_evidence: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class FeatureResult(BaseModel):
@@ -208,6 +232,11 @@ class AnalysisStats(BaseModel):
     generic_only_techniques: int = 0
     not_evaluated_techniques: int = 0
     unresolved_args: int = 0
+    entry_points: int = 0
+    reachable_hits: int = 0
+    library_driven_hits: int = 0
+    unreachable_hits: int = 0
+    unknown_reach_hits: int = 0
 
 
 class Report(BaseModel):
@@ -251,5 +280,8 @@ class Report(BaseModel):
     children: list[dict[str, Any]] = Field(default_factory=list)
     status_legend: dict[str, str] = Field(default_factory=dict)
     status_legend_note: str = ""
+    #: Phase 3.5 result: entry points, reachable/unreachable/unknown counts and
+    #: the call-graph limits that were applied.
+    reachability: dict[str, Any] = Field(default_factory=dict)
     stats: AnalysisStats = Field(default_factory=AnalysisStats)
     scope: Literal["matched_technique_only", "full"] = "matched_technique_only"

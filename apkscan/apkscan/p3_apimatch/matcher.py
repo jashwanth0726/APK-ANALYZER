@@ -11,7 +11,12 @@ from collections import defaultdict
 from typing import Iterable, Iterator
 
 from ..androguard_compat import ResolvedInstruction
-from ..config import LOADER_API_MIN_DISTINCT, LOADER_API_SIGNATURES
+from ..config import (
+    LIBRARY_METHOD_SIGNATURE_MIN,
+    LIBRARY_STRING_FINGERPRINT_MIN,
+    LOADER_API_MIN_DISTINCT,
+    LOADER_API_SIGNATURES,
+)
 from ..logging_util import get_logger
 from ..models import ApiHit, Location
 from ..registry.api_index import ApiIndex
@@ -101,21 +106,29 @@ def _well_formed(descriptor: str) -> bool:
 
 
 class OriginClassifier:
-    """Classify the *calling* class: app, library (exact prefix) or unknown.
+    """Classify the *calling* class from evidence, never from its name.
 
-    A class counts as **app** only when it sits under the manifest package, the
-    package of a manifest-declared component (including the Application and
-    launcher class), or a non-obfuscated package.  R8/ProGuard output in short
-    roots (``La/a/``, ``Lt7/``, ``Lk6/``, ``Lq/a;``) is **unknown**, never app:
-    without a structural fingerprint there is no way to tell app code from a
+    Evidence that decides an origin, strongest first:
+
+    * the manifest's own package (app, high);
+    * the class hierarchy against ``structural_ancestors``,
+      a renamed library root found by ``renamed_libs``, the signatures of
+      methods the class itself defines (``method_signatures``) and the
+      characteristic strings it contains (``characteristic_strings``), all in
+      ``library_fingerprints.json`` (library);
+    * an exactly declared manifest component, or the package of one (app);
+      an explicit library fingerprint still wins over this package hint.
+
+    A package name is only a **hint**: a class that matches a denylist prefix
+    but has no structural, hierarchical or signature evidence is ``unknown``
+    with ``origin_reason=library_name_hint:<prefix>``.  It is never named
+    ``library`` on the strength of its package alone, and never ``app`` either.
+
+    R8/ProGuard output in short roots (``La/a/``, ``Lt7/``, ``Lk6/``) is
+    ``unknown``: without a fingerprint there is no way to tell app code from a
     re-rooted library, and assuming app was the largest source of false
-    positives on real samples.
-
-    Known library prefixes and the structural fingerprints in
-    ``library_fingerprints.json`` (a superclass/interface such as
-    ``Landroidx/appcompat/app/AppCompatActivity;``) are **library** even when
-    the class name is obfuscated.  The deny-list is an exact prefix, never a
-    substring, so ``Lcom/google/android/gmsevil/`` stays app code.
+    positives on real samples.  Any other unattributed class falls back to
+    ``app`` with ``origin_confidence=low`` and a reported limitation.
 
     ``origin_confidence`` is ``high`` only for the trusted packages above.
     """
@@ -128,7 +141,13 @@ class OriginClassifier:
         renamed_prefixes: dict[str, str] | None = None,
         structural_ancestors: dict[str, str] | None = None,
         hierarchy: Hierarchy | None = None,
+        class_signatures: dict[str, set[str]] | None = None,
+        library_method_signatures: dict[str, set[str]] | None = None,
+        declared_classes: Iterable[str] | None = None,
+        class_strings: dict[str, set[str]] | None = None,
+        library_characteristic_strings: dict[str, set[str]] | None = None,
     ) -> None:
+        #: Denylist prefixes are a hint only; they never assign an origin.
         self.prefixes = tuple(registries.library_prefixes)
         self.package_prefix = _package_prefix(package)
         self.component_prefixes = tuple(
@@ -141,6 +160,24 @@ class OriginClassifier:
         #: ``library_fingerprints.json``'s ``structural_ancestors`` section.
         self.structural_ancestors = dict(structural_ancestors or {})
         self.hierarchy = hierarchy
+        #: Class descriptor -> the ``name(descriptor)`` strings it defines.
+        #: Kept by reference: phase 2 fills it while scanning, so hits seen
+        #: later in the same pass must see the signatures of their class.
+        self.class_signatures = (
+            class_signatures if class_signatures is not None else {}
+        )
+        #: Library family -> distinctive method signatures.
+        self.library_method_signatures = library_method_signatures or {}
+        #: Descriptors the manifest declares exactly (components, application,
+        #: appComponentFactory).  Being declared is ownership evidence, so even
+        #: an obfuscated short-root name is app code.
+        self.declared_classes = set(declared_classes or ())
+        #: Class descriptor -> the string constants its methods contain (also
+        #: filled during the same pass, so kept by reference).
+        self.class_strings = class_strings if class_strings is not None else {}
+        #: Library family -> characteristic strings only that family contains.
+        self.library_characteristic_strings = library_characteristic_strings or {}
+        self._string_families: dict[str, str | None] = {}
 
     def renamed_reason(self, descriptor: str) -> str | None:
         best: str | None = None
@@ -170,17 +207,88 @@ class OriginClassifier:
         renamed = self.renamed_reason(descriptor)
         if renamed:
             return renamed
-        family = self.structural_family(descriptor)
-        if family:
-            return f"structural_library:{family}"
+        if self.structural_family(descriptor):
+            return f"structural_library:{self.structural_family(descriptor)}"
+        signature_family = self.method_signature_family(descriptor)
+        if signature_family:
+            return f"method_signature:{signature_family}"
+        string_family = self.characteristic_string_family(descriptor)
+        if string_family:
+            return f"characteristic_string:{string_family}"
+        hint = self.library_name_hint(descriptor)
+        if hint:
+            return f"library_name_hint:{hint}"
         if not self.is_trusted(descriptor) and self._obfuscated_root(descriptor):
             return "obfuscated_root"
         return ""
 
+    def library_name_hint(self, descriptor: str) -> str | None:
+        """The first denylist prefix that matches, if any (a hint, not proof)."""
+        for prefix in self.prefixes:
+            if descriptor.startswith(prefix):
+                return prefix
+        return None
+
+    def method_signature_family(self, descriptor: str) -> str | None:
+        """The library family whose distinctive methods this class defines.
+
+        Matched on the method bodies the class itself declares: R8 renames
+        methods too, but a class that keeps ``execute(Lokhttp3/Request;)...``
+        and ``newCall(Lokhttp3/Request;)...`` is okhttp3 code whatever its
+        class name says.  At least ``LIBRARY_METHOD_SIGNATURE_MIN`` distinct
+        matches are required, so one coincidental signature is not evidence.
+        """
+        if not self.library_method_signatures:
+            return None
+        defined = self.class_signatures.get(descriptor)
+        if not defined:
+            return None
+        # Androguard renders descriptors with a space between parameters
+        # (``(Ljava/lang/String; Ljava/lang/Class;)...``); the registry stores
+        # them compactly.  Compare without whitespace so a renamed library is
+        # recognised on real DEX output too.
+        normalized = {value.replace(" ", "") for value in defined}
+        for family, signatures in self.library_method_signatures.items():
+            if (
+                len(normalized & {value.replace(" ", "") for value in signatures})
+                >= LIBRARY_METHOD_SIGNATURE_MIN
+            ):
+                return family
+        return None
+
+    def characteristic_string_family(self, descriptor: str) -> str | None:
+        """The library family whose characteristic strings this class holds.
+
+        A renamed copy keeps a few distinctive literals (provider meta-data
+        errors, class-name strings, protocol messages).  Two distinct matches
+        are required so one shared word cannot mislabel app code.
+        """
+        if descriptor in self._string_families:
+            return self._string_families[descriptor]
+        family: str | None = None
+        values = self.class_strings.get(descriptor)
+        if values and self.library_characteristic_strings:
+            lowered = {value.lower() for value in values}
+            for candidate, needles in self.library_characteristic_strings.items():
+                if len(lowered & {needle.lower() for needle in needles}) >= (
+                    LIBRARY_STRING_FINGERPRINT_MIN
+                ):
+                    family = candidate
+                    break
+        if family is not None:
+            # Only positive results are cached: a class is classified while
+            # its own methods are still being scanned, so a negative answer
+            # now may simply mean its strings have not all been seen yet.
+            self._string_families[descriptor] = family
+        return family
+
     def is_library(self, descriptor: str) -> bool:
-        if any(descriptor.startswith(prefix) for prefix in self.prefixes):
-            return True
-        return self.renamed_reason(descriptor) is not None
+        return bool(
+            self.renamed_reason(descriptor)
+            or self.structural_family(descriptor)
+            or self.method_signature_family(descriptor)
+            or self.characteristic_string_family(descriptor)
+        )
 
     def is_framework(self, descriptor: str) -> bool:
         return descriptor.startswith(FRAMEWORK_NAMESPACES)
@@ -188,6 +296,8 @@ class OriginClassifier:
     def is_trusted(self, descriptor: str) -> bool:
         """Under the manifest package or a declared component package."""
         if self.package_prefix and descriptor.startswith(self.package_prefix):
+            return True
+        if descriptor in self.declared_classes:
             return True
         return any(descriptor.startswith(prefix) for prefix in self.component_prefixes)
 
@@ -206,24 +316,33 @@ class OriginClassifier:
     def classify(self, descriptor: str) -> str:
         if not _well_formed(descriptor):
             return "unknown"
-        if self.is_library(descriptor):
-            return "library"
         if self.is_framework(descriptor):
             return "unknown"
+        # The manifest package is ownership proof: an app's own MainActivity
+        # legitimately extends AppCompatActivity and stays app code.
+        if self.package_prefix and descriptor.startswith(self.package_prefix):
+            return "app"
+        # An explicit library fingerprint (hierarchy, method signatures,
+        # characteristic strings, renamed root) beats the *package* of a
+        # declared component: a declared WorkManager service is still library
+        # code, and package names are never trusted on their own.
+        if self.is_library(descriptor):
+            return "library"
         if self.is_trusted(descriptor):
             return "app"
-        if self.structural_family(descriptor):
-            return "library"
         if self._obfuscated_root(descriptor):
+            return "unknown"
+        if self.library_name_hint(descriptor):
+            # A package name is a hint, never proof: report the class as
+            # unattributed instead of guessing library or app.
             return "unknown"
         return "app"
 
     def confidence(self, descriptor: str) -> str:
-        # A renamed or structurally identified library is never the app's own
-        # code: its origin is inferred, so low.
-        if self.renamed_reason(descriptor) or self.structural_family(descriptor):
-            return "low"
+        # Any inferred origin is low; only manifest-owned code is high.
         if self.package_prefix and descriptor.startswith(self.package_prefix):
+            return "high"
+        if descriptor in self.declared_classes:
             return "high"
         if any(descriptor.startswith(prefix) for prefix in self.component_prefixes):
             return "high"

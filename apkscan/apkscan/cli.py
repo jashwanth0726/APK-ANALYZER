@@ -1,6 +1,7 @@
 """apkscan command line interface."""
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -38,6 +39,7 @@ from .p6_indicators.indicators import evaluate_indicators
 from .p7_args.args import analyze_arguments
 from .p7_args.droppers import analyze_behaviors, dropper_verdict
 from .p8_primitives.primitives import evaluate_primitives
+from .p11_reach.reach import analyze_reachability, annotate_hits
 from .p9_engine.engine import Engine
 from .p10_report.report import build_report, write_reports
 from .p3_apimatch.matcher import OriginClassifier
@@ -99,12 +101,7 @@ def _pipelines(
         encoding="utf-8",
     )
 
-    click.echo("phase 4: mapping APIs onto techniques")
-    mapping = map_hits(disasm.hits_path, registries, feature_index, config)
-    mapping.write(outdir / "preliminary_features.json")
-    click.echo(f"  {mapping.mapped_hits}/{mapping.total_hits} hits mapped to techniques")
-
-    click.echo("phase 5: manifest evidence")
+    click.echo("phase 3: manifest evidence")
     manifest = parse_manifest(extracted, registries, config)
     if manifest.available:
         manifest.write(outdir / "manifest_evidence.json")
@@ -164,9 +161,8 @@ def _pipelines(
         f"classes present, analysis completeness={verdict}, {len(signals)} manifest signal(s)"
     )
 
-    click.echo("phase 6: string indicators")
-    # FIX 1: indicator strings use the same classifier as API hits, including
-    # the renamed-library roots detected in phase 2.
+    # FIX 1 + phase 3.5: one classifier for indicators and reachability, with
+    # the renamed-library roots and method signatures found in phase 2.
     origins = OriginClassifier(
         registries,
         package,
@@ -174,7 +170,51 @@ def _pipelines(
         disasm.renamed_prefixes,
         structural_ancestors=registries.structural_ancestors,
         hierarchy=disasm.hierarchy,
+        class_signatures=disasm.class_signatures,
+        library_method_signatures=registries.library_method_signatures,
+        declared_classes={
+            "L" + name.replace(".", "/") + ";" for name in declared_names
+        },
+        class_strings=disasm.class_strings,
+        library_characteristic_strings=(
+            registries.library_characteristic_strings
+        ),
     )
+    click.echo("phase 4: reachability")
+    reach = analyze_reachability(
+        method_nodes=disasm.method_nodes,
+        edges=disasm.edges,
+        reflection_strings=disasm.reflection_strings,
+        hierarchy=disasm.hierarchy,
+        origins=origins,
+        manifest=manifest,
+        declared_descriptors=[
+            "L" + name.replace(".", "/") + ";" for name in declared_names
+        ],
+        config=config,
+    )
+    reach_counts = annotate_hits(disasm.hits_path, reach)
+    (outdir / "reachability.json").write_text(
+        json.dumps(reach.to_json(), indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    if reach.enabled:
+        click.echo(
+            f"  {len(reach.entries)} entry points, {len(reach.reached)} reachable "
+            f"methods; hits app_reachable={reach_counts['reachable']}, "
+            f"library_driven={reach_counts['library_driven']}, "
+            f"unreachable={reach_counts['unreachable']}, "
+            f"unknown={reach_counts['unknown']}"
+        )
+    else:
+        click.echo("  skipped (--no-reachability)")
+
+    click.echo("phase 5: mapping APIs onto techniques")
+    mapping = map_hits(disasm.hits_path, registries, feature_index, config)
+    mapping.write(outdir / "preliminary_features.json")
+    click.echo(f"  {mapping.mapped_hits}/{mapping.total_hits} hits mapped to techniques")
+
+    click.echo("phase 6: string indicators")
     # E: a declared accessibility service only counts when its class is app
     # code and really extends AccessibilityService; the engine gates the
     # accessibility techniques on this annotation.
@@ -243,6 +283,7 @@ def _pipelines(
         arguments,
         config,
         payload_unresolved=bool(encrypted_payloads) and verdict != "complete",
+        reachability=reach,
     )
     features, techniques = engine.run()
     consistency_problems = check_declared_unverified_consistency(techniques, manifest)
@@ -278,6 +319,7 @@ def _pipelines(
         behavior_findings=behavior_json,
         dropper_verdict=dropper,
         parent_sha256=parent_sha256,
+        reachability=reach,
     )
     write_reports(outdir, report, disasm, config, json_only=json_only)
     if config.try_static_decrypt and not behaviors.empty:
@@ -401,6 +443,11 @@ def main(verbose: bool) -> None:
 @click.argument("apk", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.option("-o", "--outdir", required=True, type=click.Path(path_type=Path))
 @click.option("--no-manifest", is_flag=True, help="Skip manifest analysis.")
+@click.option(
+    "--no-reachability",
+    is_flag=True,
+    help="Disable entry-point reachability; every app-origin hit counts again.",
+)
 @click.option("--max-class-errors", type=int, default=50, show_default=True)
 @click.option("--json-only", is_flag=True, help="Skip HTML and the smali viewer.")
 @click.option("--full", "full_report", is_flag=True, help="Report every technique.")
@@ -427,11 +474,12 @@ def main(verbose: bool) -> None:
     ),
 )
 @click.option("--verbose", is_flag=True, help="Debug logging.")
-def analyze(apk, outdir, no_manifest, max_class_errors, json_only, full_report, index_mode, registry_dir, extra_dex, try_static_decrypt, verbose):
+def analyze(apk, outdir, no_manifest, no_reachability, max_class_errors, json_only, full_report, index_mode, registry_dir, extra_dex, try_static_decrypt, verbose):
     """Analyze an APK and write per-sample output under OUTDIR/<sha256>/."""
     configure(verbose)
     config = Config.from_cli(
         no_manifest=no_manifest,
+        no_reachability=no_reachability,
         max_class_errors=max_class_errors,
         full_report=full_report,
         verbose=verbose,
@@ -458,6 +506,11 @@ def analyze(apk, outdir, no_manifest, max_class_errors, json_only, full_report, 
 @click.option("--json-only", is_flag=True)
 @click.option("--full", "full_report", is_flag=True)
 @click.option(
+    "--no-reachability",
+    is_flag=True,
+    help="Disable entry-point reachability; every app-origin hit counts again.",
+)
+@click.option(
     "--index-mode",
     type=click.Choice(INDEX_MODES),
     default="hits-only",
@@ -465,11 +518,15 @@ def analyze(apk, outdir, no_manifest, max_class_errors, json_only, full_report, 
 )
 @click.option("--registry-dir", type=click.Path(path_type=Path), default=None)
 @click.option("--verbose", is_flag=True)
-def analyze_dex(dex, outdir, json_only, full_report, index_mode, registry_dir, verbose):
+def analyze_dex(dex, outdir, json_only, full_report, no_reachability, index_mode, registry_dir, verbose):
     """Analyze a single DEX file (manifest-dependent techniques are not evaluated)."""
     configure(verbose)
     config = Config.from_cli(
-        no_manifest=True, full_report=full_report, verbose=verbose, index_mode=index_mode
+        no_manifest=True,
+        no_reachability=no_reachability,
+        full_report=full_report,
+        verbose=verbose,
+        index_mode=index_mode,
     )
     from .p1_extract.extract import hashes
 

@@ -49,6 +49,14 @@ EXEMPT_MEDIA_FORMATS: dict[str, tuple[str, ...]] = {
 
 INDEX_MODES = ("full", "hits-only")
 
+#: A class that defines this many distinct methods whose signatures match one
+#: library family's ``method_signatures`` is library evidence (never a name).
+LIBRARY_METHOD_SIGNATURE_MIN = 2
+
+#: A class that contains this many distinct characteristic strings of one
+#: library family is library evidence even when its methods were renamed.
+LIBRARY_STRING_FINGERPRINT_MIN = 2
+
 #: Thresholds for the manifest-versus-DEX completeness verdict (CHANGE 4).
 COMPLETENESS_COMPLETE_RATIO = 0.9
 COMPLETENESS_PARTIAL_RATIO = 0.3
@@ -136,6 +144,13 @@ class Config:
     entropy_threshold: float = 7.2
     max_hits_in_json: int = 200_000
     index_mode: str = "hits-only"
+    #: Reachability analysis (phase 3.5).  Disabling it restores the pure
+    #: static-evidence behaviour: every app-origin hit counts again.
+    no_reachability: bool = False
+    #: Maximum hops kept in a reported entry -> hit path (the spec's 8 hops).
+    reach_max_path_hops: int = 8
+    #: Maximum BFS depth, so a hostile call graph cannot stall the analysis.
+    reach_max_bfs_hops: int = 64
     #: FIX 7, opt-in and experimental: apply a literal key found by the dropper
     #: locator to its candidate asset and analyze validated output as a child.
     try_static_decrypt: bool = False

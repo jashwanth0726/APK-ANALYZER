@@ -516,11 +516,19 @@ def packed_components_dex() -> bytes:
         if not descriptor.startswith("Lcom/"):
             descriptor = "L" + PACKED_PACKAGE.replace(".", "/") + "/" + descriptor[1:]
         klass = builder.add_class(descriptor)
+        constructor = [
+            ("invoke-direct", [0], "Ljava/lang/Object;-><init>()V"),
+        ]
+        if name == ".Decoy0":
+            # The declared component's constructor reaches run(), so the SMS
+            # hit stays reachable instead of becoming dead code.
+            constructor.append(("invoke-static", [0], f"{descriptor}->run()V"))
+        constructor.append(("return-void",))
         klass.add_method(
             "<init>",
             "()V",
             ACC_PUBLIC | ACC_CONSTRUCTOR,
-            [("invoke-direct", [0], "Ljava/lang/Object;-><init>()V"), ("return-void",)],
+            constructor,
         )
         if name == ".Decoy0":
             klass.add_method(
@@ -1099,6 +1107,33 @@ def dropper_dex() -> bytes:
                 [0, 1, 1],
                 "Ldalvik/system/PathClassLoader;-><init>(Ljava/lang/String;Ljava/lang/ClassLoader;)V",
             ),
+            ("return-void",),
+        ],
+    )
+    # Declared launcher: the entry point that reaches the installer, decryptor
+    # and loader methods, so reachability does not classify them as dead code.
+    main = builder.add_class(
+        "L" + DROPPER_PACKAGE.replace(".", "/") + "/Main;",
+        "Landroid/app/Activity;",
+    )
+    main.add_method(
+        "<init>",
+        "()V",
+        ACC_PUBLIC | ACC_CONSTRUCTOR,
+        [("invoke-direct", [0], "Ljava/lang/Object;-><init>()V"), ("return-void",)],
+    )
+    main.add_method(
+        "onCreate",
+        "(Landroid/os/Bundle;)V",
+        ACC_PUBLIC,
+        [
+            ("invoke-static", [0], "LR9554ed3AX;->install()V"),
+            (
+                "invoke-static",
+                [0],
+                "LR4d236d9AX/R08de05aAX/R9a46f36AX;->decrypt()V",
+            ),
+            ("invoke-static", [0], "Lzload/aa;->scan()V"),
             ("return-void",),
         ],
     )

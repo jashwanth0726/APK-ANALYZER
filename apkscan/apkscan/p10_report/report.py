@@ -30,6 +30,7 @@ from ..p5_manifest.roles import ROLE_HINT_NOTE
 from ..p6_indicators.indicators import IndicatorResult
 from ..p7_args.args import ArgAnalysis
 from ..p8_primitives.primitives import PrimitiveResult
+from ..p11_reach.reach import ReachResult
 from ..registry.loader import Registries
 from ..textutil import safe_text
 
@@ -70,6 +71,7 @@ def _limitations(
     mapping: PreliminaryMapping,
     hits: list[ApiHit],
     consistency: ConsistencyResult | None = None,
+    reachability: ReachResult | None = None,
 ) -> list[Limitation]:
     limitations = [
         Limitation(
@@ -199,6 +201,42 @@ def _limitations(
                 count=mapping.unmapped_hits,
             )
         )
+    if reachability is not None:
+        dead = [
+            hit
+            for hit in hits
+            if hit.origin == "app" and hit.reachable_from_entry is False
+        ]
+        if dead:
+            limitations.append(
+                Limitation(
+                    kind="dead_code_evidence",
+                    message=(
+                        "App-origin API hits in methods no entry point reaches: "
+                        "the code exists but is never executed on any analysed "
+                        "path, so it never raises a technique status."
+                    ),
+                    count=len(dead),
+                )
+            )
+        unknown = [
+            hit
+            for hit in hits
+            if hit.origin == "app" and hit.reachable_from_entry is None
+        ]
+        if reachability.enabled and unknown:
+            limitations.append(
+                Limitation(
+                    kind="reachability_unknown",
+                    message=(
+                        "App-origin API hits whose reachability could not be "
+                        "decided (no entry point resolved, or the method is "
+                        "outside the call graph); their techniques are capped at "
+                        "partial_evidence."
+                    ),
+                    count=len(unknown),
+                )
+            )
     app_hits = [hit for hit in hits if hit.origin == "app"]
     if app_hits:
         low = sum(1 for hit in app_hits if hit.origin_confidence == "low")
@@ -281,6 +319,7 @@ def build_report(
     behavior_findings: dict[str, Any] | None = None,
     dropper_verdict: str = "none",
     parent_sha256: str = "",
+    reachability: ReachResult | None = None,
 ) -> Report:
     hits: list[ApiHit] = []
     for api_hits in mapping.by_api.values():
@@ -294,6 +333,7 @@ def build_report(
                     hits.append(hit)
     hits.sort(key=lambda hit: (hit.location.smali_file, hit.location.line, hit.api_id))
     app_hits = [hit for hit in hits if hit.origin == "app"]
+    reach_enabled = bool(reachability is not None and reachability.enabled)
 
     stats = AnalysisStats(
         dex_files=len(extracted.dex_files),
@@ -313,6 +353,23 @@ def build_report(
         generic_only_techniques=sum(1 for item in techniques if item.status == "context_required"),
         not_evaluated_techniques=sum(1 for item in techniques if item.status == "not_evaluated"),
         unresolved_args=arguments.unresolved,
+        entry_points=len(reachability.entries) if reach_enabled else 0,
+        reachable_hits=sum(
+            1
+            for hit in app_hits
+            if hit.reachable_from_entry is True and hit.reach_class != "library_driven"
+        ),
+        library_driven_hits=sum(
+            1 for hit in hits if hit.reach_class == "library_driven"
+        ),
+        unreachable_hits=sum(
+            1 for hit in app_hits if hit.reachable_from_entry is False
+        ),
+        unknown_reach_hits=(
+            sum(1 for hit in app_hits if hit.reachable_from_entry is None)
+            if reach_enabled
+            else 0
+        ),
     )
     sample = extracted.sample.model_copy(
         update={
@@ -394,7 +451,14 @@ def build_report(
         primitives=primitives.primitives,
         registry_issues=issues,
         limitations=_limitations(
-            extracted, disasm, arguments, techniques, mapping, hits, consistency
+            extracted,
+            disasm,
+            arguments,
+            techniques,
+            mapping,
+            hits,
+            consistency,
+            reachability,
         ),
         app_role_hints=app_role_hints or [],
         renamed_libraries=renamed_libraries or [],
@@ -413,6 +477,9 @@ def build_report(
         parent_sha256=parent_sha256,
         status_legend=dict(STATUS_LEGEND),
         status_legend_note=STATUS_LEGEND_NOTE,
+        reachability=(
+            reachability.to_json() if reachability is not None else {"enabled": False}
+        ),
         stats=stats,
         scope="full" if config.full_report else "matched_technique_only",
     )

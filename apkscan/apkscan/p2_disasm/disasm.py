@@ -15,7 +15,7 @@ from typing import Any, Iterator
 from ..androguard_compat import ClassInfo, DexFile, MethodInfo, parse_dex
 from ..config import Config
 from ..logging_util import get_logger
-from ..models import ApiHit, Location
+from ..models import ApiHit, Location, method_node
 from ..p1_extract.extract import DexInput
 from ..p3_apimatch.matcher import Hierarchy, Matcher, OriginClassifier
 from ..p3_apimatch.renamed_libs import RenamedLibrary, detect_renamed_libraries
@@ -85,6 +85,20 @@ class DisasmResult:
     renamed_prefixes: dict[str, str] = field(default_factory=dict)
     #: Ordered dropper-relevant instruction trace (FIX 6, report only).
     behavior_tracer: BehaviorTracer = field(default_factory=BehaviorTracer)
+    #: Call graph: node key -> ``{"class", "method", "descriptor"}`` for every
+    #: analysed method, filled in the same disassembly pass as the hits.
+    method_nodes: dict[str, dict[str, str]] = field(default_factory=dict)
+    #: Node key -> set of referenced targets ``Lcls;->member(desc)``.  Targets
+    #: are resolved against the class hierarchy later, in ``p11_reach``.
+    edges: dict[str, set[str]] = field(default_factory=dict)
+    #: Node key -> string constants that may name reflection targets.
+    reflection_strings: dict[str, set[str]] = field(default_factory=dict)
+    #: Class descriptor -> the ``name(descriptor)`` signatures it declares,
+    #: used as library-method evidence by ``OriginClassifier``.
+    class_signatures: dict[str, set[str]] = field(default_factory=dict)
+    #: Class descriptor -> a bounded sample of its string constants, used as
+    #: characteristic-string library evidence by ``OriginClassifier``.
+    class_strings: dict[str, set[str]] = field(default_factory=dict)
 
 
 class Disassembly:
@@ -173,6 +187,16 @@ class Disassembly:
                 renamed_prefixes,
                 structural_ancestors=self.registries.structural_ancestors,
                 hierarchy=result.hierarchy,
+                class_signatures=result.class_signatures,
+                library_method_signatures=self.registries.library_method_signatures,
+                declared_classes={
+                    "L" + name.replace(".", "/") + ";"
+                    for name in (protected_classes or ())
+                },
+                class_strings=result.class_strings,
+                library_characteristic_strings=(
+                    self.registries.library_characteristic_strings
+                ),
             ),
         )
 
@@ -282,6 +306,15 @@ class Disassembly:
             for interface in klass.interfaces:
                 interface_lines.append((interface, buffer.emit(f".implements {interface}")))
 
+            # Method signatures must be known before any hit in this class is
+            # classified: a library method signature is origin evidence.
+            try:
+                result.class_signatures[owner] = {
+                    f"{item.name}{item.descriptor}" for item in klass.methods()
+                }
+            except Exception:
+                pass
+
             for field_item in klass.fields():
                 try:
                     field_access = field_item.get_access_flags_string() or ""
@@ -357,6 +390,13 @@ class Disassembly:
                 "source": source,
             },
         )
+        node = method_node(owner, name, descriptor)
+        result.method_nodes[node] = {
+            "class": owner,
+            "method": name,
+            "descriptor": descriptor,
+        }
+        result.class_signatures.setdefault(owner, set()).add(f"{name}{descriptor}")
         method_location = Location(
             dex=safe_text(dex_name),
             class_name=safe_text(owner),
@@ -390,6 +430,17 @@ class Disassembly:
                     source=source,
                 )
                 hits = matcher.match_instruction(insn, owner, location)
+                if (
+                    insn.name.startswith("invoke-")
+                    and insn.member_name
+                    and insn.class_descriptor
+                ):
+                    # Record the raw call edge; p11_reach resolves it against
+                    # the hierarchy and ignores framework-only targets.
+                    result.edges.setdefault(node, set()).add(
+                        f"{insn.class_descriptor}->{insn.member_name}"
+                        f"{insn.descriptor or ''}"
+                    )
                 if self._tracer is not None:
                     self._tracer.observe(insn, location, owner, name)
                 string_hit = False
@@ -398,6 +449,10 @@ class Disassembly:
                     if strings_in_method < self.config.max_string_bytes and len(value) <= 8192:
                         string_hit = True
                         strings_in_method += 1
+                        if len(result.reflection_strings.get(node, ())) < 200:
+                            result.reflection_strings.setdefault(node, set()).add(value)
+                        if len(result.class_strings.get(owner, ())) < 400:
+                            result.class_strings.setdefault(owner, set()).add(value)
                         result.strings += 1
                         strings_fh.write(
                             json.dumps(

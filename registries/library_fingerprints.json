@@ -128,6 +128,125 @@
       "io/sentry"
     ]
   },
+  "method_signatures_note": "Distinctive methods a library class declares. A class that defines at least LIBRARY_METHOD_SIGNATURE_MIN (2) of one family's signatures is library code even when its package was renamed, because R8 renames classes but keeps method descriptors. Matched against the methods the class itself declares, never against the class name.",
+  "method_signatures": {
+    "okhttp3": [
+      "newCall(Lokhttp3/Request;)Lokhttp3/Call;",
+      "execute(Lokhttp3/Request;)Lokhttp3/Response;",
+      "enqueue(Lokhttp3/Callback;)V",
+      "newBuilder()Lokhttp3/OkHttpClient$Builder;"
+    ],
+    "okio": [
+      "readByteArray()[B",
+      "writeUtf8(Ljava/lang/String;)Lokio/Buffer;",
+      "readUtf8Line()Ljava/lang/String;",
+      "buffer()Lokio/BufferedSource;"
+    ],
+    "retrofit2": [
+      "create(Ljava/lang/Class;)Ljava/lang/Object;",
+      "execute()Lretrofit2/Call;",
+      "enqueue(Lretrofit2/Callback;)V"
+    ],
+    "gson": [
+      "toJson(Ljava/lang/Object;)Ljava/lang/String;",
+      "fromJson(Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/Object;",
+      "newBuilder()Lcom/google/gson/GsonBuilder;"
+    ],
+    "glide": [
+      "load(Ljava/lang/Object;)Lcom/bumptech/glide/RequestBuilder;",
+      "into(Landroid/widget/ImageView;)Lcom/bumptech/glide/request/target/Target;"
+    ],
+    "androidx_appcompat": [
+      "setSupportActionBar(Landroidx/appcompat/widget/Toolbar;)V",
+      "getSupportActionBar()Landroidx/appcompat/app/ActionBar;"
+    ],
+    "androidx_fragment": [
+      "getSupportFragmentManager()Landroidx/fragment/app/FragmentManager;",
+      "beginTransaction()Landroidx/fragment/app/FragmentTransaction;"
+    ],
+    "androidx_recyclerview": [
+      "setLayoutManager(Landroidx/recyclerview/widget/RecyclerView$LayoutManager;)V",
+      "setAdapter(Landroidx/recyclerview/widget/RecyclerView$Adapter;)V"
+    ],
+    "androidx_lifecycle": [
+      "getLifecycle()Landroidx/lifecycle/Lifecycle;",
+      "getViewModelStore()Landroidx/lifecycle/ViewModelStore;"
+    ],
+    "androidx_work": [
+      "doWork()Landroidx/work/ListenableWorker$Result;",
+      "enqueue(Landroidx/work/WorkRequest;)Landroidx/work/Operation;"
+    ],
+    "androidx_room": [
+      "databaseBuilder(Landroid/content/Context;Ljava/lang/Class;Ljava/lang/String;)Landroidx/room/RoomDatabase$Builder;",
+      "build()Landroidx/room/RoomDatabase;"
+    ],
+    "androidx_core": [
+      "checkSelfPermission(Landroid/content/Context;Ljava/lang/String;)I",
+      "getDrawable(Landroid/content/Context;I)Landroid/graphics/drawable/Drawable;"
+    ],
+    "google_gms": [
+      "getFusedLocationProviderClient(Landroid/content/Context;)Lcom/google/android/gms/location/FusedLocationProviderClient;",
+      "requestLocationUpdates(Lcom/google/android/gms/location/LocationRequest;Lcom/google/android/gms/location/LocationCallback;Landroid/os/Looper;)Lcom/google/android/gms/tasks/Task;"
+    ],
+    "firebase": [
+      "getToken()Lcom/google/android/gms/tasks/Task;",
+      "onMessageReceived(Lcom/google/firebase/messaging/RemoteMessage;)V"
+    ],
+    "grpc": [
+      "newCall(Lio/grpc/MethodDescriptor;Lio/grpc/CallOptions;)Lio/grpc/ClientCall;",
+      "newBlockingStub(Lio/grpc/Channel;)Lio/grpc/stub/AbstractStub;"
+    ]
+  },
+  "characteristic_strings_note": "Distinctive literals only a library family contains. A class that holds at least LIBRARY_STRING_FINGERPRINT_MIN (2) of one family's strings is library code even when R8 renamed its package and methods, because resource paths, meta-data error messages and class-name strings survive renaming.",
+  "characteristic_strings": {
+    "androidx": [
+      "Failed to parse android.support.FILE_PROVIDER_PATHS meta-data",
+      "androidx.core.content.FileProvider",
+      "androidx.work.impl.background.systemjob.SystemJobService",
+      "androidx.appcompat.widget.Toolbar",
+      "androidx.lifecycle.ViewModelProvider"
+    ],
+    "okhttp3": [
+      "okhttp3.OkHttpClient",
+      "okhttp3.internal.http2",
+      "unexpected end of stream"
+    ],
+    "okio": [
+      "okio.Buffer",
+      "okio.ByteString",
+      "okio.Timeout"
+    ],
+    "gson": [
+      "com.google.gson.Gson",
+      "com.google.gson.JsonSyntaxException",
+      "com.google.gson.internal.bind.TypeAdapters"
+    ],
+    "firebase": [
+      "com.google.firebase.messaging.FirebaseMessagingService",
+      "FirebaseMessaging",
+      "google_app_id"
+    ],
+    "grpc": [
+      "io.grpc.ManagedChannel",
+      "io.grpc.StatusRuntimeException",
+      "io.grpc.stub"
+    ],
+    "lottie": [
+      "com.airbnb.lottie.LottieAnimationView",
+      "lottie_cache_",
+      "LottieComposition"
+    ],
+    "keeplive": [
+      "com.fanjun.keeplive.Keeplive",
+      "KeepliveService",
+      "keeplive_daemon"
+    ],
+    "glide": [
+      "com.bumptech.glide.Glide",
+      "com.bumptech.glide.load.engine",
+      "Glide.with"
+    ]
+  },
   "structural_ancestors": {
     "androidx": [
       "Landroidx/appcompat/app/AppCompatActivity;",

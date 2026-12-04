@@ -58,11 +58,12 @@
 <div class="subhead">{{ title }}{% if hits %} ({{ hits|length }}){% endif %}</div>
 {% if hits %}
 <table>
-  <tr><th>API</th><th>Class &rarr; method</th><th>Match</th><th>Origin</th><th>Confidence</th><th>Location</th></tr>
+  <tr><th>API</th><th>Class &rarr; method</th><th>Reachability</th><th>Match</th><th>Origin</th><th>Confidence</th><th>Location</th></tr>
   {% for hit in hits[:cap] %}
   <tr>
     <td class="mono">{{ hit.api_id }}</td>
     <td class="mono">{{ hit.calling_class }}<br><span class="muted">{{ hit.location.method }}{{ hit.location.descriptor }}</span></td>
+    <td>{% if hit.reachable_from_entry is true %}<span class="pass">reachable</span>{% elif hit.reachable_from_entry is false %}<span class="fail">dead code</span>{% else %}<span class="muted">unknown</span>{% endif %}{% if hit.reach_path %}<br><span class="mono muted" style="font-size:10px">{{ hit.reach_path|join(" &rarr; ") }}</span>{% endif %}</td>
     <td>{{ hit.match_type }}<br><span class="muted">{{ hit.matched_via }}</span></td>
     <td>{{ hit.origin }}</td>
     <td>{{ hit.origin_confidence }}</td>
@@ -86,6 +87,8 @@
     <div class="card"><div class="k">Classes</div><div class="v">{{ report.stats.classes }}</div></div>
     <div class="card"><div class="k">Instructions</div><div class="v">{{ report.stats.instructions }}</div></div>
     <div class="card"><div class="k">API hits</div><div class="v">{{ report.stats.api_hits }}</div></div>
+    <div class="card"><div class="k">Entry points</div><div class="v">{{ report.stats.entry_points }}</div></div>
+    <div class="card"><div class="k">Reachable / library-driven / dead app hits</div><div class="v">{{ report.stats.reachable_hits }} / {{ report.stats.library_driven_hits }} / {{ report.stats.unreachable_hits }}</div></div>
     <div class="card"><div class="k">Features detected</div><div class="v">{{ features | selectattr("status", "equalto", "detected") | list | length }}</div></div>
     <div class="card"><div class="k">Scope</div><div class="v" style="font-size:13px">{{ report.scope }}</div></div>
     <div class="card"><div class="k">Library-only features</div><div class="v">{{ library_only|length }}</div></div>
@@ -106,6 +109,23 @@
   <p class="muted">Declared components present in analyzed DEX: {{ report.consistency.present|length }} of {{ report.consistency.declared|length }}.</p>
   {% endif %}
 </div>
+{% endif %}
+
+{% if report.reachability.enabled %}
+<h2>Reachability</h2>
+<p class="section-note">The call graph is built from every <code>invoke-*</code> instruction, starting at manifest components, lifecycle/callback methods, static initializers, thread and listener targets, and reflected classes. App-origin hits in methods no entry point reaches are reported as dead code and never raise a technique status; hits with unknown reachability cap their technique at partial evidence.</p>
+<table>
+  <tr><th>Reachability entry kind</th><th>Count</th></tr>
+  {% for kind, count in report.reachability.entry_point_kinds.items() %}
+  <tr><td class="mono">{{ kind }}</td><td>{{ count }}</td></tr>
+  {% endfor %}
+  <tr><td class="mono">reachable methods</td><td>{{ report.reachability.reached_nodes }} / {{ report.reachability.graph_nodes }}</td></tr>
+  <tr><td class="mono">reached from app entries</td><td>{{ report.reachability.reach_classes.app_reachable or 0 }}</td></tr>
+  <tr><td class="mono">reached only from library entries (library driven)</td><td>{{ report.reachability.reach_classes.library_driven or 0 }}</td></tr>
+  <tr><td class="mono">unreachable (dead code)</td><td>{{ report.reachability.unreachable_nodes or 0 }}</td></tr>
+  <tr><td class="mono">unknown entry ownership</td><td>{{ report.reachability.reach_classes.unknown or 0 }}</td></tr>
+  <tr><td class="mono">paths with an intent frame</td><td>{{ report.reachability.intent_frames or 0 }}</td></tr>
+</table>
 {% endif %}
 
 {% if report.renamed_libraries %}
@@ -340,18 +360,35 @@
         </table>
         {% endif %}
         {% if technique.evidence %}
-        <div class="subhead">Evidence (origin / API / class &rarr; method / line)</div>
+        <div class="subhead">Evidence (origin / reachability / API / class &rarr; method / line)</div>
         <table>
-          <tr><th>Kind</th><th>Detail</th><th>Origin</th><th>API</th><th>Class</th><th>Method</th><th>Line</th></tr>
+          <tr><th>Kind</th><th>Detail</th><th>Origin</th><th>Reachability</th><th>Entry path / intent frame</th><th>API</th><th>Class</th><th>Method</th><th>Line</th></tr>
           {% for item in technique.evidence[:30] %}
           <tr>
             <td class="mono">{{ item.kind }}</td>
             <td class="muted">{{ item.detail }}</td>
             <td>{{ item.origin or "&mdash;" }}</td>
+            <td>{% if item.reachable is true %}<span class="pass">{{ item.reach_class or "reachable" }}</span>{% elif item.reachable is false %}<span class="fail">dead code</span>{% else %}<span class="muted">{{ item.reach_class or "unknown" }}</span>{% endif %}{% if item.reach_intent_frame %}<br><span class="mono muted" style="font-size:10px">intent: {{ item.reach_intent_frame }}</span>{% endif %}</td>
+            <td class="mono muted" style="font-size:10px">{{ item.reach_path|join(" &rarr; ") or "&mdash;" }}</td>
             <td class="mono">{{ item.api_id or "&mdash;" }}</td>
             <td class="mono">{{ item.class_name or "&mdash;" }}</td>
             <td class="mono">{{ item.method or "&mdash;" }}</td>
             <td>{{ item.line or "&mdash;" }}</td>
+          </tr>
+          {% endfor %}
+        </table>
+        {% endif %}
+        {% if technique.dead_code_evidence %}
+        <div class="subhead">Dead code (app-origin, unreachable from every entry point; never capability)</div>
+        <table>
+          <tr><th>API</th><th>Class &rarr; method</th><th>Reach class</th><th>Line</th><th>File</th></tr>
+          {% for item in technique.dead_code_evidence[:20] %}
+          <tr>
+            <td class="mono">{{ item.api_id }}</td>
+            <td class="mono">{{ item.class }}<br><span class="muted">{{ item.method }}</span></td>
+            <td class="muted">{{ item.reach_class or "unreachable" }}</td>
+            <td>{{ item.line }}</td>
+            <td class="mono muted">{{ item.smali_file }}</td>
           </tr>
           {% endfor %}
         </table>
