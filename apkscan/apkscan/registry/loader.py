@@ -136,6 +136,8 @@ class Registries:
     library_characteristic_strings: dict[str, set[str]] = field(default_factory=dict)
     packer_fingerprints: list[dict[str, Any]] = field(default_factory=list)
     library_fingerprints_meta: dict[str, Any] = field(default_factory=dict)
+    api_registry_name: str = ""
+    feature_registry_name: str = ""
 
     @property
     def library_prefixes(self) -> tuple[str, ...]:
@@ -400,9 +402,16 @@ def _load_packer_fingerprints(
 
 
 def load_registries(registry_dir: Path | str) -> Registries:
+    """Load the API and feature registries from ``registry_dir``."""
     root = Path(registry_dir)
-    api_path = root / API_REGISTRY_NAME
-    feature_path = root / FEATURE_REGISTRY_NAME
+    api_name, feature_name = API_REGISTRY_NAME, FEATURE_REGISTRY_NAME
+    api_path = root / api_name
+    feature_path = root / feature_name
+    for path in (api_path, feature_path):
+        if not path.is_file():
+            raise FileNotFoundError(
+                f"registry files not found: expected {path.name} in {root}"
+            )
     api_meta = json.loads(api_path.read_text(encoding="utf-8"))
     feature_meta = json.loads(feature_path.read_text(encoding="utf-8"))
     signals_path = root / MANIFEST_SIGNALS_NAME
@@ -512,10 +521,12 @@ def load_registries(registry_dir: Path | str) -> Registries:
         library_characteristic_strings=library_characteristic_strings,
         packer_fingerprints=packer_fingerprints,
         library_fingerprints_meta=library_meta,
+        api_registry_name=api_name,
+        feature_registry_name=feature_name,
     )
     _seed_framework_ancestors(registries)
     log.debug(
-        "loaded %d APIs, %d features, %d techniques, %d indicator sets",
+        "loaded registries: %d APIs, %d features, %d techniques, %d indicator sets",
         len(entries),
         len(features),
         len(techniques),

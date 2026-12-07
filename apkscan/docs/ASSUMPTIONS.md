@@ -5,18 +5,7 @@ question was asked; each item below is implemented as described.
 
 ## Registry provenance
 
-1. **The two attached JSON documents were not mounted in the sandbox
-   filesystem.** They were transcribed into reviewable seeds
-   (`registries/seeds/api_registry.psv`, `registries/seeds/feature_registry.tsv`,
-   `registries/seeds/feature_registry_meta.json`) and expanded by
-   `tools/build_registries.py` into the canonical
-   `registries/api_registry_v2_4_smali.json` and
-   `registries/feature_registry_F01_F55_v3_2.json`.
-   The builder asserts the contract counts (472 APIs, 55 features, 162
-   techniques, 22 indicator sets, 5 primitives) and that no technique
-   references an unknown API id, so structural drift is caught immediately.
-   Seed transcription is compact by design (tier letters + id ranges); a future
-   hand-off should diff the generated JSON against the original attachment.
+*(to be rewritten: registry data removed; this section described deleted registries)*
 
 2. **API000344** is declared as method `Builder` on
    `Landroid/accessibilityservice/GestureDescription;`. It is normalized at
@@ -150,7 +139,7 @@ question was asked; each item below is implemented as described.
     the stats and `disasm_errors.json` lists every failure.
 
 23. **Report scope** defaults to `matched_technique_only` from the registry;
-    `--full` lists all 162 techniques. `evaluation.json` always contains all of
+    `--full` lists all techniques. `evaluation.json` always contains all of
     them.
 
 24. **HTML viewer.** Hit links point at `viewer/<smali path>.html#L<line>`
@@ -593,7 +582,7 @@ question was asked; each item below is implemented as described.
     argument-gated. `JobScheduler.schedule` moved the other way, from contextual
     to supporting for F37_T03, because it is a direct scheduling capability.
     Rule tiers were adjusted only where the demotion emptied a clause. The API
-    registry (`registries/api_registry_v2_4_smali.json` and its seed) is
+    registry is
     unchanged.
 
 63. **Indicators: exact provider URIs, shell commands and C2 dispatch (C/F).**
@@ -853,8 +842,7 @@ question was asked; each item below is implemented as described.
 94. Viewer pages are generated for displayed dynamic findings only; findings
     omitted from the HTML do not cause extra viewer files unless some other
     displayed evidence (for example a reach path) needs the page.
-95. Registry count validation uses 472 APIs (55 features, 162 techniques, 28
-    indicator sets, 5 primitives). A mismatch is still a warning; the count
+95. Registry count validation reads expected_counts from the registry when present. A mismatch is still a warning; the count
     check is never removed to silence it.
 96. Registry errors and warnings are shown as such in the HTML; informational
     validation messages (optional corroboration, inactive APIs, the

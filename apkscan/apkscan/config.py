@@ -6,8 +6,11 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-API_REGISTRY_NAME = "api_registry_v2_4_smali.json"
-FEATURE_REGISTRY_NAME = "feature_registry_F01_F55_v3_2.json"
+#: Registry file names.  The actual names are chosen later; these placeholders
+#: are deliberately obvious so a half-migrated tree fails loudly rather than
+#: silently picking a stale file.
+API_REGISTRY_NAME = "api_registry_PLACEHOLDER.json"
+FEATURE_REGISTRY_NAME = "feature_registry_PLACEHOLDER.json"
 MANIFEST_SIGNALS_NAME = "manifest_signals.json"
 LIBRARY_FINGERPRINTS_NAME = "library_fingerprints.json"
 PACKER_FINGERPRINTS_NAME = "packer_fingerprints.json"
@@ -198,24 +201,25 @@ def _candidates() -> list[Path]:
 
 
 def find_registry_dir(explicit: str | Path | None = None) -> Path:
-    """Locate the directory that holds the two registry JSON files."""
+    """Locate the directory that holds the registry files."""
+    api_name, feature_name = API_REGISTRY_NAME, FEATURE_REGISTRY_NAME
     if explicit:
         path = Path(explicit)
-        if (path / API_REGISTRY_NAME).is_file():
+        if (path / api_name).is_file() and (path / feature_name).is_file():
             return path
-        raise FileNotFoundError(f"registry directory has no {API_REGISTRY_NAME}: {path}")
+        raise FileNotFoundError(
+            f"registry files not found: expected {api_name} and {feature_name} in {path}"
+        )
     seen: set[Path] = set()
     for candidate in _candidates():
         if candidate in seen:
             continue
         seen.add(candidate)
-        if (candidate / API_REGISTRY_NAME).is_file() and (
-            candidate / FEATURE_REGISTRY_NAME
-        ).is_file():
+        if (candidate / api_name).is_file() and (candidate / feature_name).is_file():
             return candidate
     raise FileNotFoundError(
-        "could not locate the registry JSON files; pass --registry-dir or set "
-        "APKSCAN_REGISTRY_DIR"
+        f"registry files not found: expected {api_name} and {feature_name}; "
+        f"pass --registry-dir or set APKSCAN_REGISTRY_DIR"
     )
 
 

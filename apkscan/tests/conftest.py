@@ -9,12 +9,13 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 sys.path.insert(0, str(FIXTURES))
-os.environ.setdefault("APKSCAN_REGISTRY_DIR", str(ROOT / "registries"))
+MINIMAL_REGISTRY = FIXTURES / "minimal_registry"
+os.environ.setdefault("APKSCAN_REGISTRY_DIR", str(MINIMAL_REGISTRY))
 
 
 @pytest.fixture(scope="session")
 def registry_dir() -> Path:
-    return ROOT / "registries"
+    return MINIMAL_REGISTRY
 
 
 @pytest.fixture(scope="session")

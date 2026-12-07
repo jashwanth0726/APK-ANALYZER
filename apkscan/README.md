@@ -2,9 +2,8 @@
 
 `apkscan` is a **static** Android APK malware-capability analyzer written in
 Python. It disassembles DEX bytecode, matches the API signatures declared in
-`registries/api_registry_v2_4_smali.json`, evaluates the rules declared in
-`registries/feature_registry_F01_F55_v3_2.json`, and writes a JSON + HTML
-report for all **55 features / 162 techniques**.
+the API registry, evaluates the rules declared in the feature registry, and
+writes a JSON + HTML report.
 
 The sample is never executed, installed or emulated: the only inputs are the
 ZIP bytes, Androguard's parser and the two registry files. Detection behaviour
@@ -386,7 +385,7 @@ Unknown keys are reported as `unknown_manifest_signal_match_key` errors in
 <outdir>/<sha256>/
 ├── report.json               # validated pydantic Report (self-contained summary)
 ├── report.html               # single-file report, no CDN, offline smali links
-├── evaluation.json           # all 55 features + all 162 techniques
+├── evaluation.json           # all features + techniques
 ├── api_matches.jsonl         # one JSON object per API hit (streamed)
 ├── api_matches.json          # same as an array, unless it would exceed the size cap
 ├── disassembly_index.jsonl   # method headers + hit instructions (or every instruction with --index-mode full)
@@ -662,9 +661,5 @@ See `docs/ASSUMPTIONS.md` for every interpretation decision.
   available in report.json". Detection, the warning banner, completeness and
   `report.json` are untouched; the limit is a separate presentation view
   (`dynamic_presentation()`).
-* **Registry validation is clean.** The expected API count is 472, so the
-  bundled registries validate with zero errors and zero warnings. The HTML
-  registry section separates errors/warnings from informational messages and
-  shows a compact "Registry validation successful — 472 APIs, ..." summary,
-  with the informational messages kept inside a collapsed section and still
-  present in `report.json` / `registry_issues.json`.
+* **Registry validation is clean.** The HTML registry section separates
+  errors/warnings from informational messages.

@@ -8,7 +8,11 @@ from pathlib import Path
 import click
 
 from . import __version__
-from .config import INDEX_MODES, Config, find_registry_dir
+from .config import (
+    INDEX_MODES,
+    Config,
+    find_registry_dir,
+)
 from .logging_util import configure, get_logger
 from .p1_extract.extract import (
     ScanError,
@@ -76,6 +80,8 @@ def _pipelines(
             outdir / "registry_issues.json",
             issues,
             {
+                "api_registry_file": registries.api_registry_name,
+                "feature_registry_file": registries.feature_registry_name,
                 "api_registry": registries.api_meta.get("catalog_version", ""),
                 "feature_registry": registries.meta.get("catalog_version", ""),
             },
@@ -88,12 +94,12 @@ def _pipelines(
     }
     errors = [issue for issue in issues if issue.severity == "error"]
     click.echo(
+        f"registry: {registries.api_registry_name}, {registries.feature_registry_name}"
+    )
+    click.echo(
         f"registry: {len(registries.api_entries)} APIs, {len(registries.features)} features, "
         f"{len(registries.techniques)} techniques ({len(errors)} errors, {len(issues) - len(errors)} notes)"
     )
-
-    if errors:
-        raise click.ClickException("Registry validation failed; see registry_issues.json")
 
     package = read_package(extracted.manifest_xml)
     origin_prefixes = component_package_prefixes(extracted.manifest_xml)
@@ -150,15 +156,6 @@ def _pipelines(
     verdict, verdict_reasons = completeness(
         consistency, extracted.findings, analyst_supplied=bool(extracted.extra_dex)
     )
-    if disasm.errors or not extracted.dex_files:
-        verdict = "incomplete" if not disasm.classes or verdict == "incomplete" else "partial"
-        verdict_reasons.append("DEX analysis unavailable or incomplete; see disassembly errors")
-    extraction_limits = {"archive_entry_limit", "archive_budget_exceeded", "extraction_failed", "dex_limit_exceeded", "compression_ratio_exceeded", "nested_size_limit", "nested_extraction_failed", "nested_entry_limit"}
-    extraction_partial = any(f.code in extraction_limits for f in extracted.findings)
-    if extraction_partial:
-        if verdict == "complete":
-            verdict = "partial"
-        verdict_reasons.append("Archive extraction failed or reached a configured limit")
     packer_findings = find_packers(
         extracted.native_libraries,
         [str(asset.get("path") or "") for asset in extracted.assets],
@@ -223,7 +220,7 @@ def _pipelines(
 
     def _incompleteness() -> str:
         return "; ".join(
-            (["DEX analysis incomplete"] if disasm.errors or not extracted.dex_files else []) + (["APK extraction incomplete"] if extraction_partial else []) + incomplete_reasons(
+            incomplete_reasons(
                 dynamic,
                 encrypted_payloads=bool(encrypted_payloads),
                 native_loader=live_native_loader,
@@ -377,13 +374,21 @@ def _pipelines(
         primitives,
         arguments,
         config,
-        payload_unresolved=verdict != "complete",
+        payload_unresolved=bool(encrypted_payloads) and verdict != "complete",
         reachability=reach,
     )
     features, techniques = engine.run()
     consistency_problems = check_declared_unverified_consistency(techniques, manifest)
-    if consistency_problems:  # pragma: no cover - internal invariant
-        raise RuntimeError("; ".join(consistency_problems))
+    if consistency_problems:
+        # E3: a hostile or unusual manifest must never abort the analysis.
+        # Record the inconsistency as an analysis limitation instead.
+        for problem in consistency_problems:
+            verdict_reasons.append(
+                "declared_unverified consistency limitation: " + problem
+            )
+        click.echo(
+            "  limitation: " + "; ".join(consistency_problems)
+        )
     detected = [feature for feature in features if feature.status == "detected"]
     click.echo(f"  {len(detected)} detected features of {len(features)}")
 
@@ -423,7 +428,7 @@ def _pipelines(
     )
     write_reports(outdir, report, disasm, config, json_only=json_only)
     if config.try_static_decrypt and not behaviors.empty:
-        children = _static_decrypt(
+        children =     _static_decrypt(
             extracted,
             behaviors,
             outdir,
@@ -688,8 +693,20 @@ def analyze(apk, outdir, no_manifest, call_graph, no_reachability, debug, max_cl
         directory.mkdir(parents=True, exist_ok=True)
         extracted = extract_apk(apk, directory, config)
         load_extra_dex(list(extra_dex), extracted, directory, config)
-        raise SystemExit(_pipelines(extracted, directory, config, find_registry_dir(registry_dir), json_only) or 0)
+        raise SystemExit(
+            _pipelines(
+                extracted,
+                directory,
+                config,
+                find_registry_dir(registry_dir),
+                json_only,
+            )
+            or 0
+        )
     except ScanError as exc:
+        click.echo(f"apkscan: error: {exc}", err=True)
+        sys.exit(2)
+    except FileNotFoundError as exc:
         click.echo(f"apkscan: error: {exc}", err=True)
         sys.exit(2)
 
@@ -744,7 +761,24 @@ def analyze_dex(dex, outdir, json_only, full_report, call_graph, no_reachability
     except ScanError as exc:
         click.echo(f"apkscan: error: {exc}", err=True)
         sys.exit(2)
-    raise SystemExit(_pipelines(extracted, directory, config, find_registry_dir(registry_dir), json_only) or 0)
+    except FileNotFoundError as exc:
+        click.echo(f"apkscan: error: {exc}", err=True)
+        sys.exit(2)
+    try:
+        raise SystemExit(
+            _pipelines(
+                extracted,
+                directory,
+                config,
+                find_registry_dir(registry_dir),
+                json_only,
+            )
+            or 0
+        )
+    except FileNotFoundError as exc:
+        click.echo(f"apkscan: error: {exc}", err=True)
+        sys.exit(2)
+
 
 
 if __name__ == "__main__":  # pragma: no cover

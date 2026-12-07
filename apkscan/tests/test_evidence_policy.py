@@ -438,14 +438,12 @@ def test_packaged_template_and_registries_are_present():
     assert (package / "p10_report" / "templates" / "report.html.j2").is_file()
     bundled = package / "registries"
     for name in (
-        "api_registry_v2_4_smali.json",
-        "feature_registry_F01_F55_v3_2.json",
         "library_fingerprints.json",
         "manifest_signals.json",
         "packer_fingerprints.json",
     ):
         assert (bundled / name).is_file(), name
-    # The bundled copies must match the generated registries exactly.
+    # The bundled copies must match the root registries exactly.
     root = Path(__file__).resolve().parents[2] / "registries"
     for name in (path.name for path in bundled.glob("*.json")):
         assert (bundled / name).read_bytes() == (root / name).read_bytes(), name
