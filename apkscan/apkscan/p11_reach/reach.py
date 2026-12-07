@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
@@ -171,13 +172,23 @@ class EntryPoint:
     kind: str
     detail: str = ""
     origin: str = "app"
+    #: ``app``, ``manifest_library``, ``heuristic`` or ``unknown``: the root
+    #: category reachability is kept for (A3).  Classification is derived from
+    #: the full set of categories that reach a method, never from BFS order.
+    category: str = "app"
+    #: A confirmed root is one Android itself starts (manifest component,
+    #: Application).  Heuristic roots (an ordinary lifecycle method, a thread
+    #: or listener target) are possible roots only.
+    confirmed: bool = True
 
-    def to_json(self) -> dict[str, str]:
+    def to_json(self) -> dict[str, object]:
         return {
             "node": self.node,
             "kind": self.kind,
             "detail": self.detail,
             "origin": self.origin,
+            "category": self.category,
+            "confirmed": self.confirmed,
         }
 
 
@@ -197,7 +208,33 @@ class ReachResult:
     reach_classes: dict[str, str] = field(default_factory=dict)
     #: Node -> first app frame that calls into library/unknown code.
     intent_frames: dict[str, str] = field(default_factory=dict)
+    #: Node -> ``{"class", "method", "descriptor", "smali_file", "line"}`` so
+    #: report path frames can link to the exact smali line.
+    node_info: dict[str, dict[str, str]] = field(default_factory=dict)
+    #: Non-empty when the analysis is incomplete: an unreached method might be
+    #: reached by dynamically loaded code, so "unreachable" becomes "unknown".
+    incomplete_reason: str = ""
     max_path_hops: int = 8
+    #: Node -> every root category that reaches it (app, manifest_library,
+    #: heuristic, unknown).  Classification reads this set, not BFS order, so a
+    #: method reached from both an app entry and a library component keeps both.
+    root_categories: dict[str, set[str]] = field(default_factory=dict)
+    #: Node -> full shortest path length in hops, before display truncation.
+    total_hops: dict[str, int] = field(default_factory=dict)
+    #: Node -> the entry node of the highest-precedence root category.
+    entry_nodes: dict[str, str] = field(default_factory=dict)
+    #: Graph limits that were applied (A3): omitted edges and depth caps.
+    truncated_paths: int = 0
+    depth_capped: bool = False
+    omitted_edges: int = 0
+    unresolved_edges: int = 0
+
+    #: Root category precedence: an app path always wins over a library one.
+    CATEGORY_ORDER = ("app", "manifest_library", "heuristic", "unknown")
+
+    @property
+    def incomplete(self) -> bool:
+        return bool(self.incomplete_reason)
 
     # -- lookups -----------------------------------------------------------
     def state(self, node: str) -> bool | None:
@@ -206,6 +243,10 @@ class ReachResult:
         if node in self.reached:
             return True
         if not self.entries or node not in self.graph_nodes:
+            return None
+        if self.incomplete:
+            # There may be an entry point inside code this analysis cannot
+            # see; claiming dead code would be dishonest.
             return None
         return False
 
@@ -216,6 +257,8 @@ class ReachResult:
             return None
         if any(node in self.reached for node in nodes):
             return True
+        if self.incomplete:
+            return None
         return False
 
     def entry_for(self, node: str) -> str:
@@ -232,7 +275,37 @@ class ReachResult:
             return self.reach_classes.get(node, "unknown")
         if not self.entries or node not in self.graph_nodes:
             return "unknown"
+        if self.incomplete:
+            return "unknown"
         return "unreachable"
+
+    def state_name(self, node: str) -> str:
+        """A3 state: reachable / possibly_reachable / not_reached / unknown."""
+        if not self.enabled:
+            return "not_evaluated"
+        reach_class = self.reach_class(node)
+        if reach_class == "app_reachable":
+            return "reachable"
+        if reach_class == "library_driven":
+            return "reachable"
+        if reach_class == "possibly_reachable":
+            return "possibly_reachable"
+        if reach_class == "unreachable":
+            return "not_reached"
+        return "unknown"
+
+    def path_bundle(self, node: str) -> tuple[list[str], int, bool]:
+        """Display path, total hops, and whether the display path is truncated.
+
+        Truncation keeps the start and the destination, so a reader can always
+        see where the walk began and which method was reached.
+        """
+        path = self.paths.get(node) or []
+        total = self.total_hops.get(node, max(0, len(path) - 1))
+        if len(path) <= self.max_path_hops + 1:
+            return list(path), total, False
+        keep = max(2, self.max_path_hops)
+        return [*path[: keep - 1], path[-1]], total, True
 
     def intent_frame(self, node: str) -> str:
         return self.intent_frames.get(node, "")
@@ -244,11 +317,13 @@ class ReachResult:
             return "unknown"
         reached = [self.reach_class(node) for node in nodes if node in self.reached]
         if not reached:
-            return "unreachable"
+            return "unknown" if self.incomplete else "unreachable"
         if "app_reachable" in reached:
             return "app_reachable"
         if "library_driven" in reached:
             return "library_driven"
+        if "possibly_reachable" in reached:
+            return "possibly_reachable"
         return reached[0]
 
     # -- reporting ---------------------------------------------------------
@@ -259,14 +334,32 @@ class ReachResult:
         return {
             "enabled": self.enabled,
             "entry_points": len(self.entries),
+            "confirmed_entry_points": sum(1 for entry in self.entries if entry.confirmed),
+            "heuristic_entry_points": sum(
+                1 for entry in self.entries if not entry.confirmed
+            ),
             "entry_point_kinds": dict(sorted(kinds.items())),
             "entries": [entry.to_json() for entry in self.entries[:500]],
             "graph_nodes": len(self.graph_nodes),
             "reached_nodes": len(self.reached),
             "max_path_hops": self.max_path_hops,
+            "truncated_paths": self.truncated_paths,
+            "depth_capped": self.depth_capped,
+            "unresolved_edges": self.unresolved_edges,
             "reach_classes": {
                 name: sum(1 for value in self.reach_classes.values() if value == name)
-                for name in ("app_reachable", "library_driven", "unknown")
+                for name in (
+                    "app_reachable",
+                    "library_driven",
+                    "possibly_reachable",
+                    "unknown",
+                )
+            },
+            "root_categories": {
+                name: sum(
+                    1 for categories in self.root_categories.values() if name in categories
+                )
+                for name in self.CATEGORY_ORDER
             },
             "unreachable_nodes": sum(
                 1
@@ -274,6 +367,8 @@ class ReachResult:
                 if node not in self.reached and self.entries
             ),
             "intent_frames": len(self.intent_frames),
+            "incomplete": self.incomplete,
+            "incomplete_reason": self.incomplete_reason,
         }
 
 
@@ -284,14 +379,29 @@ def _descriptor_from_dotted(value: str) -> str | None:
 
 
 def _split_reference(reference: str) -> tuple[str, str, str] | None:
-    """``Lcls;->member(desc)`` -> ``(cls, member, desc)``."""
+    """``Lcls;->member(desc)`` -> ``(cls, member, desc)``.
+
+    A reference without a descriptor (``Lcls;->run``) means "any overload with
+    that name": callback and constructor edges are recorded before the target
+    descriptor is known.
+    """
     if "->" not in reference:
         return None
     owner, rest = reference.split("->", 1)
     if "(" not in rest:
-        return None
+        return owner, rest, ""
     member, descriptor = rest.split("(", 1)
     return owner, member, f"({descriptor}"
+
+
+def _category(origin: str, confirmed: bool) -> str:
+    if not confirmed:
+        return "heuristic"
+    if origin == "app":
+        return "app"
+    if origin == "library":
+        return "manifest_library"
+    return "unknown"
 
 
 def _collect_entries(
@@ -300,49 +410,98 @@ def _collect_entries(
     declared: set[str],
     hierarchy: Any,
     origins: Any,
+    application: str = "",
 ) -> dict[str, EntryPoint]:
+    """Confirmed roots and heuristic possible roots, kept apart (A3).
+
+    Confirmed: manifest-declared components (validated by the caller against
+    class ancestry and the exact lifecycle descriptors available in the DEX)
+    and the Application class.  Heuristic: an ordinary lifecycle method, a
+    static initializer, a thread or listener target.  Heuristic roots still
+    produce a path but only ``possibly_reachable``, never ``app_reachable``.
+    """
     entries: dict[str, EntryPoint] = {}
 
-    def add(node: str, kind: str, detail: str = "", origin: str = "app") -> None:
+    def add(
+        node: str,
+        kind: str,
+        detail: str = "",
+        origin: str = "app",
+        confirmed: bool = True,
+    ) -> None:
         current = entries.get(node)
         if current is None or _ENTRY_PRIORITY[kind] < _ENTRY_PRIORITY[current.kind]:
             entries[node] = EntryPoint(
-                node=node, kind=kind, detail=detail, origin=origin
+                node=node,
+                kind=kind,
+                detail=detail,
+                origin=origin,
+                category=_category(origin, confirmed),
+                confirmed=confirmed,
             )
 
     for class_name in sorted(by_class):
         methods = by_class[class_name]
+        entry_origin = origins.classify(class_name)
         if class_name in declared:
             # Android starts a declared component itself, whatever its origin:
             # an app's activity or a library service the manifest registers
-            # (WorkManager's SystemJobService).  Lifecycle methods are the
-            # entry points; constructors and static initializers are too.
-            entry_origin = origins.classify(class_name)
+            # (WorkManager's SystemJobService).  Only real lifecycle methods and
+            # the constructor are roots: a `<clinit>` is a heuristic one below.
             detail = (
                 "manifest-declared component"
                 if entry_origin == "app"
                 else f"manifest component class ({entry_origin})"
             )
             for (name, descriptor), node in methods.items():
-                if name in ("<init>", "<clinit>") or name in LIFECYCLE_METHODS:
+                if name in ("<init>",) or name in LIFECYCLE_METHODS:
                     add(node, "manifest_component", detail, entry_origin)
+        if class_name == application and application:
+            for (name, descriptor), node in methods.items():
+                if name in ("<init>", "onCreate", "attachBaseContext"):
+                    add(node, "application", "Application class", entry_origin)
         if class_name not in app_classes:
             continue
         for (name, descriptor), node in methods.items():
             if name == "<clinit>":
-                add(node, "static_initializer", "class initializer", "app")
+                # Not every static initializer is an entry point: possible.
+                add(
+                    node,
+                    "static_initializer",
+                    "class initializer (possible)",
+                    "app",
+                    confirmed=False,
+                )
             elif name in LIFECYCLE_METHODS:
-                add(node, "lifecycle_callback", name, "app")
+                add(
+                    node,
+                    "lifecycle_callback",
+                    f"{name} (possible)",
+                    "app",
+                    confirmed=False,
+                )
         ancestors = hierarchy.ancestors(class_name) if hierarchy is not None else [class_name]
         for ancestor in ancestors:
             for callback in CALLBACK_INTERFACES.get(ancestor, ()):
                 for (name, descriptor), node in methods.items():
                     if name == callback:
-                        add(node, "listener_callback", f"{ancestor}::{callback}", "app")
+                        add(
+                            node,
+                            "listener_callback",
+                            f"{ancestor}::{callback} (possible)",
+                            "app",
+                            confirmed=False,
+                        )
             for target in THREAD_BASES.get(ancestor, ()):
                 for (name, descriptor), node in methods.items():
                     if name == target:
-                        add(node, "thread_target", f"{ancestor}::{target}", "app")
+                        add(
+                            node,
+                            "thread_target",
+                            f"{ancestor}::{target} (possible)",
+                            "app",
+                            confirmed=False,
+                        )
     return entries
 
 
@@ -355,6 +514,13 @@ def _resolve_target(
     if split is None:
         return None
     owner, member, descriptor = split
+    if not descriptor:
+        # Name-only edge (callback/constructor): any overload with that name.
+        methods = by_class.get(owner, {})
+        candidates = sorted(
+            node for (name, _desc), node in methods.items() if name == member
+        )
+        return candidates[0] if candidates else None
     key = (member, descriptor)
     methods = by_class.get(owner)
     if methods and key in methods:
@@ -377,9 +543,14 @@ def analyze_reachability(
     manifest: ManifestInfo | None,
     declared_descriptors: Iterable[str],
     config: Config,
+    incomplete_reason: str = "",
 ) -> ReachResult:
     """BFS from every resolvable entry point over the invoke-* call graph."""
-    result = ReachResult(enabled=True, max_path_hops=config.reach_max_path_hops)
+    result = ReachResult(
+        enabled=True,
+        max_path_hops=config.reach_max_path_hops,
+        incomplete_reason=incomplete_reason,
+    )
     if config.no_reachability:
         return ReachResult(enabled=False, max_path_hops=config.reach_max_path_hops)
 
@@ -387,6 +558,7 @@ def analyze_reachability(
     for node, info in method_nodes.items():
         by_class.setdefault(info["class"], {})[(info["method"], info["descriptor"])] = node
     result.graph_nodes = set(method_nodes)
+    result.node_info = dict(method_nodes)
     result.class_nodes = {
         class_name: sorted(methods.values()) for class_name, methods in by_class.items()
     }
@@ -396,17 +568,23 @@ def analyze_reachability(
         for class_name in by_class
         if origins.classify(class_name) == "app"
     }
+    # Only declarations whose exact class exists in the analysed DEX become
+    # roots; a component that lives in an unseen payload is handled by the
+    # completeness reasons instead (A6).
     declared = {
         descriptor
         for descriptor in declared_descriptors
         if descriptor in by_class
     }
+    application = ""
     if manifest is not None and manifest.application_class:
         application = "L" + manifest.application_class.replace(".", "/") + ";"
         if application in by_class:
             declared.add(application)
 
-    entries = _collect_entries(by_class, app_classes, declared, hierarchy, origins)
+    entries = _collect_entries(
+        by_class, app_classes, declared, hierarchy, origins, application
+    )
 
     adjacency: dict[str, set[str]] = {}
     for caller, references in edges.items():
@@ -415,75 +593,99 @@ def analyze_reachability(
             if target:
                 adjacency.setdefault(caller, set()).add(target)
 
-    # Reflection: a constant string that names an analysed class makes that
-    # class's initializers/constructors reachable from the caller and is an
-    # entry point itself (the platform can load a class named at runtime).
+    # Reflection: a constant string that names an analysed class is a *call
+    # edge* from the caller to that class's initializers/constructors.  It is
+    # never an entry point by itself (A4): a class-name string in dead code
+    # cannot make that class run.
     for caller in sorted(reflection_strings):
         for value in sorted(reflection_strings[caller]):
             descriptor = _descriptor_from_dotted(value)
             if descriptor is None or descriptor not in by_class:
                 continue
             methods = by_class[descriptor]
-            targets = [
-                node
-                for (name, _descriptor), node in methods.items()
-                if name in ("<clinit>", "<init>")
-            ]
-            if not targets:
-                continue
-            for target in targets:
-                adjacency.setdefault(caller, set()).add(target)
-                entries.setdefault(
-                    target,
-                    EntryPoint(
-                        node=target,
-                        kind="reflection_target",
-                        detail=f"reflected class {value}",
-                        origin=origins.classify(descriptor),
-                    ),
-                )
+            for (name, _descriptor), node in methods.items():
+                if name in ("<clinit>", "<init>"):
+                    adjacency.setdefault(caller, set()).add(node)
 
     result.entries = sorted(
         entries.values(), key=lambda entry: (_ENTRY_PRIORITY[entry.kind], entry.node)
     )
+    # Graph limits are reported, not silently applied (A3).
+    for references in edges.values():
+        for reference in references:
+            if _resolve_target(reference, by_class, hierarchy) is None:
+                result.unresolved_edges += 1
+    result.omitted_edges = sum(
+        1
+        for caller in adjacency
+        for target in adjacency[caller]
+        if target not in method_nodes
+    )
 
-    # Multi-source BFS: the first entry to reach a node owns its path.
-    queue: list[tuple[str, str, list[str]]] = []
-    for entry in result.entries:
-        if entry.node in result.reached:
+    # One BFS per root category, so classification derives from the *set* of
+    # categories that reach a method (B1).  BFS discovery order can no longer
+    # label an app path "library_driven" just because a library component was
+    # two hops closer.
+    per_category: dict[str, dict[str, str]] = {}
+    for category in ReachResult.CATEGORY_ORDER[:-1]:
+        sources = sorted(
+            (entry for entry in result.entries if entry.category == category),
+            key=lambda entry: entry.node,
+        )
+        if not sources:
             continue
-        result.reached[entry.node] = entry.node
-        result.paths[entry.node] = [entry.node]
-        queue.append((entry.node, entry.node, [entry.node]))
-    depth: dict[str, int] = {entry.node: 0 for entry in result.entries}
-    while queue:
-        node, entry_node, path = queue.pop(0)
-        if depth.get(node, 0) >= config.reach_max_bfs_hops:
-            continue
-        for target in sorted(adjacency.get(node, ())):
-            if target in result.reached:
+        reached: dict[str, str] = {}
+        paths: dict[str, list[str]] = {}
+        hops: dict[str, int] = {}
+        queue: deque[tuple[str, str, list[str], int]] = deque()
+        for entry in sources:
+            if entry.node in reached:
                 continue
-            result.reached[target] = entry_node
-            next_path = path + [target]
-            result.paths[target] = next_path[: config.reach_max_path_hops]
-            depth[target] = depth.get(node, 0) + 1
-            queue.append((target, entry_node, next_path))
+            reached[entry.node] = entry.node
+            paths[entry.node] = [entry.node]
+            hops[entry.node] = 0
+            queue.append((entry.node, entry.node, [entry.node], 0))
+        while queue:
+            node, entry_node, path, depth_now = queue.popleft()
+            if depth_now >= config.reach_max_bfs_hops:
+                if adjacency.get(node):
+                    result.depth_capped = True
+                continue
+            for target in sorted(adjacency.get(node, ())):
+                if target in reached:
+                    continue
+                reached[target] = entry_node
+                paths[target] = path + [target]
+                hops[target] = depth_now + 1
+                queue.append((target, entry_node, path + [target], depth_now + 1))
+        per_category[category] = reached
+        for node, entry_node in reached.items():
+            result.root_categories.setdefault(node, set()).add(category)
+            result.entry_nodes.setdefault(node, entry_node)
+            result.paths.setdefault(node, paths[node])
+            result.total_hops.setdefault(node, hops[node])
+            if len(paths[node]) > config.reach_max_path_hops + 1:
+                result.truncated_paths += 1
 
-    # Classify every reached node by the ownership of the entry point that
-    # reached it, and record the first app frame that hands control to
-    # non-app code (the intent frame).
-    entry_origin = {entry.node: entry.origin for entry in result.entries}
+    # Merge in precedence order: app, manifest-library, heuristic, unknown.
+    for node, categories in result.root_categories.items():
+        for category in ReachResult.CATEGORY_ORDER:
+            if category in categories:
+                result.reached[node] = result.entry_nodes.get(node, "")
+                result.reach_classes[node] = {
+                    "app": "app_reachable",
+                    "manifest_library": "library_driven",
+                    "heuristic": "possibly_reachable",
+                    "unknown": "unknown",
+                }[category]
+                break
     result.entry_origins = {
-        node: entry_origin.get(entry_node, "unknown")
+        node: next(
+            (entry.origin for entry in result.entries if entry.node == entry_node),
+            "unknown",
+        )
         for node, entry_node in result.reached.items()
     }
-    for node, origin in result.entry_origins.items():
-        if origin == "app":
-            result.reach_classes[node] = "app_reachable"
-        elif origin == "library":
-            result.reach_classes[node] = "library_driven"
-        else:
-            result.reach_classes[node] = "unknown"
 
     class_origin_cache: dict[str, str] = {}
 
@@ -513,6 +715,7 @@ def annotate_hits(hits_path: Path, reach: ReachResult) -> dict[str, int]:
     """Rewrite ``api_matches.jsonl`` with the reachability of every hit."""
     counts = {
         "reachable": 0,
+        "possibly_reachable": 0,
         "library_driven": 0,
         "unreachable": 0,
         "unknown": 0,
@@ -543,13 +746,18 @@ def annotate_hits(hits_path: Path, reach: ReachResult) -> dict[str, int]:
             state = None
         hit.reachable_from_entry = state
         hit.reach_class = reach_class
+        hit.reach_state = reach.state_name(node)
         if state:
+            path, total_hops, _truncated = reach.path_bundle(node)
             hit.reach_entry = reach.entry_for(node)
-            hit.reach_path = reach.path_for(node)
+            hit.reach_path = path
+            hit.reach_total_hops = total_hops
             hit.reach_intent_frame = reach.intent_frame(node)
         if state is True:
             if reach_class == "library_driven":
                 counts["library_driven"] += 1
+            elif reach_class == "possibly_reachable":
+                counts["possibly_reachable"] += 1
             else:
                 counts["reachable"] += 1
         elif state is False:

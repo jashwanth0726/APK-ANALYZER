@@ -1,4 +1,4 @@
-"""Phase 9: generic rule evaluation for all 55 features / 162 techniques.
+"""Phase 9: generic rule evaluation over the loaded registry.
 
 Evidence strength: only app-origin API hits, strong indicators, satisfied
 manifest evidence and satisfied primitives can produce ``detected``.  Library
@@ -104,9 +104,12 @@ class Engine:
         ``library_driven``: app code exists, but no app entry point can drive
         it, so it is library evidence too.  None may reach ``detected`` alone.
         """
+        # With a call graph only a method an APP root reaches is capability
+        # evidence.  ``possibly_reachable`` (a heuristic root such as an
+        # ordinary ``onCreate``) and ``library_driven`` are not (A1/A3).
         return (
             hit.origin == "app"
-            and hit.reach_class != "library_driven"
+            and hit.reach_class in ("", "app_reachable")
             and tier not in ("generic", "dead_code")
         )
 
@@ -178,10 +181,12 @@ class Engine:
                 return ClauseOutcome(clause, src, False, "no API ids in clause")
             # The clause itself passes on app-origin hits in its own tier, as
             # before.  For ``apis.generic`` that count is generic evidence for
-            # status derivation, never ``non_generic`` (FIX 3).
-            satisfied = capability >= minimum
-            non_generic = 0 if tier == "generic" else capability
+            # status derivation, never ``non_generic`` (FIX 3): a generic clause
+            # can be a required precondition, but it can never be the evidence
+            # that makes a technique ``detected``.
             generic_total = generic + (capability if tier == "generic" else 0)
+            satisfied = (capability if tier != "generic" else generic_total) >= minimum
+            non_generic = 0 if tier == "generic" else capability
             return ClauseOutcome(
                 clause,
                 src,
@@ -346,7 +351,7 @@ class Engine:
             for hit in hits
             if hit.origin == "app"
             and hit.reachable_from_entry is not False
-            and hit.reach_class != "library_driven"
+            and hit.reach_class in ("", "app_reachable")
         ]
 
     def _referenced_sets(self, technique: TechniqueDef) -> set[str]:
@@ -551,6 +556,42 @@ class Engine:
         ]
         return not missing, missing
 
+    @staticmethod
+    def _rule_ok_ignoring(
+        outcomes: list[ClauseOutcome],
+        *,
+        permissions: bool = False,
+        manifest: bool = False,
+    ) -> bool:
+        """True when the rule holds with some clauses treated as satisfied.
+
+        E1 uses ``permissions=True``: a missing runtime permission must not
+        promote a technique that is still missing its API/indicator evidence.
+        E2 uses ``manifest=True``: manifest declarations are not behavioral
+        evidence, so ``partial_evidence`` needs the rest of the rule to hold.
+        """
+
+        def ignored(outcome: ClauseOutcome) -> bool:
+            if permissions and outcome.src == "manifest.permissions":
+                return True
+            if manifest and outcome.src.startswith("manifest."):
+                return True
+            return False
+
+        for outcome in outcomes:
+            if outcome.role == "required" and not ignored(outcome) and not outcome.satisfied:
+                return False
+            if outcome.role == "min_distinct_total" and not outcome.satisfied:
+                return False
+        alternatives = [
+            outcome
+            for outcome in outcomes
+            if outcome.role == "any_of" and not ignored(outcome)
+        ]
+        if alternatives and not any(outcome.satisfied for outcome in alternatives):
+            return False
+        return True
+
     def evaluate_technique(self, technique: TechniqueDef) -> TechniqueResult:
         result = TechniqueResult(
             technique_id=technique.technique_id,
@@ -574,15 +615,36 @@ class Engine:
         result.reasons.extend(outcome.describe() for outcome in outcomes)
         # ``apis_corroboration`` clauses and generic-tier hits are generic
         # evidence only; they can never make a technique ``detected`` (FIX 3).
+        # A satisfied ``technique`` clause is real evidence: the prerequisite
+        # was detected, so a chain rule (e.g. boot + foreground service) can
+        # reach ``detected``.
         non_generic = sum(
             outcome.non_generic
             for outcome in outcomes
             if outcome.role in ("required", "any_of")
             and outcome.src.startswith(
-                ("apis.", "indicators", "indicator_set", "primitive", "manifest.")
+                (
+                    "apis.",
+                    "indicators",
+                    "indicator_set",
+                    "primitive",
+                    "manifest.",
+                    "technique",
+                )
             )
         )
         generic = sum(outcome.generic for outcome in outcomes)
+        # E2: manifest declarations (a permission or a component) prove what
+        # the app *asks for*, not what it *does*.  They may still satisfy a
+        # rule and raise confidence, but they cannot make a technique partial
+        # on their own.  Only behavioral evidence (API, indicator, primitive,
+        # technique chain) can.
+        behavioral_non_generic = sum(
+            outcome.non_generic
+            for outcome in outcomes
+            if outcome.role in ("required", "any_of")
+            and not outcome.src.startswith("manifest.")
+        )
         required_ok, missing = self._required_manifest_ok(technique)
         if missing:
             result.reasons.append("[FAIL] required manifest evidence: " + "; ".join(missing))
@@ -625,7 +687,20 @@ class Engine:
                 result.reasons.append(
                     "[CAP] detection_layer supporting_only cannot reach detected"
                 )
-        elif non_generic > 0 or (rule_ok and layer == "supporting_only"):
+        elif behavioral_non_generic > 0 and (
+            not any(
+                outcome.src.startswith("apis.")
+                and outcome.role in ("required", "any_of")
+                for outcome in outcomes
+            )
+            or self._rule_ok_ignoring(outcomes, manifest=True)
+        ):
+            # Behavioral evidence is present.  When the rule has API clauses,
+            # those must otherwise hold and only manifest declarations may be
+            # missing (E2); an indicator-backed rule (no API clause) is partial
+            # as soon as one of its indicators is present.
+            status = "partial_evidence"
+        elif rule_ok and layer == "supporting_only":
             status = "partial_evidence"
         elif generic > 0 or result.corroborated:
             status = "context_required"
@@ -687,6 +762,33 @@ class Engine:
                 "no entry point could be resolved to it"
             )
 
+        # A3/B1: name the reason when a partial technique's app evidence is not
+        # app-reachable.  ``possibly_reachable`` is a heuristic root, and
+        # ``None`` means the graph could not decide -- neither is dead code.
+        if (
+            self.reachability is not None
+            and self.reachability.enabled
+            and status in ("detected", "partial_evidence")
+            and app_capability_hits
+            and not any(
+                hit.reachable_from_entry is True
+                and hit.reach_class == "app_reachable"
+                for hit in app_capability_hits
+            )
+        ):
+            if any(
+                hit.reach_class == "possibly_reachable" for hit in app_capability_hits
+            ):
+                result.cap_reason = result.cap_reason or "reachability_possibly_reachable"
+            elif any(
+                hit.reachable_from_entry is None for hit in app_capability_hits
+            ):
+                result.cap_reason = result.cap_reason or "reachability_unknown"
+            elif all(
+                hit.reachable_from_entry is False for hit in app_capability_hits
+            ):
+                result.cap_reason = result.cap_reason or "dead_code_only"
+
         # C: a missing runtime permission must not keep a feature partial when
         # app-origin API and indicator evidence both exist.  Report detected
         # with permission_missing=true instead.
@@ -701,6 +803,7 @@ class Engine:
             and all(item.kind == "permission" for item in missing_evidence)
             and non_generic > 0
             and self._app_strong_indicators(technique)
+            and self._rule_ok_ignoring(outcomes, permissions=True)
         ):
             status = "detected"
             result.permission_missing = True
@@ -976,6 +1079,7 @@ class Engine:
             rows.append(
                 {
                     "kind": "api.dead_code",
+                    "technique_id": technique.technique_id,
                     "api_id": hit.api_id,
                     "origin": hit.origin,
                     "origin_reason": hit.origin_reason,
@@ -998,11 +1102,15 @@ class Engine:
         bucket = self._technique_hits(technique.technique_id)
         for tier, hits in bucket.tiers.items():
             for hit in hits:
-                if hit.origin == "app" and hit.reach_class != "library_driven":
+                if hit.origin == "app" and hit.reach_class in (
+                    "",
+                    "app_reachable",
+                ):
                     continue
                 rows.append(
                     {
                         "kind": f"api.{tier}",
+                        "technique_id": technique.technique_id,
                         "api_id": hit.api_id,
                         "origin": hit.origin,
                         "origin_reason": hit.origin_reason,

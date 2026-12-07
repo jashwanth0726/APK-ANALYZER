@@ -5,18 +5,7 @@ question was asked; each item below is implemented as described.
 
 ## Registry provenance
 
-1. **The two attached JSON documents were not mounted in the sandbox
-   filesystem.** They were transcribed into reviewable seeds
-   (`registries/seeds/api_registry.psv`, `registries/seeds/feature_registry.tsv`,
-   `registries/seeds/feature_registry_meta.json`) and expanded by
-   `tools/build_registries.py` into the canonical
-   `registries/api_registry_v2_4_smali.json` and
-   `registries/feature_registry_F01_F55_v3_2.json`.
-   The builder asserts the contract counts (464 APIs, 55 features, 162
-   techniques, 22 indicator sets, 5 primitives) and that no technique
-   references an unknown API id, so structural drift is caught immediately.
-   Seed transcription is compact by design (tier letters + id ranges); a future
-   hand-off should diff the generated JSON against the original attachment.
+*(to be rewritten: registry data removed; this section described deleted registries)*
 
 2. **API000344** is declared as method `Builder` on
    `Landroid/accessibilityservice/GestureDescription;`. It is normalized at
@@ -150,7 +139,7 @@ question was asked; each item below is implemented as described.
     the stats and `disasm_errors.json` lists every failure.
 
 23. **Report scope** defaults to `matched_technique_only` from the registry;
-    `--full` lists all 162 techniques. `evaluation.json` always contains all of
+    `--full` lists all techniques. `evaluation.json` always contains all of
     them.
 
 24. **HTML viewer.** Hit links point at `viewer/<smali path>.html#L<line>`
@@ -593,7 +582,7 @@ question was asked; each item below is implemented as described.
     argument-gated. `JobScheduler.schedule` moved the other way, from contextual
     to supporting for F37_T03, because it is a direct scheduling capability.
     Rule tiers were adjusted only where the demotion emptied a clause. The API
-    registry (`registries/api_registry_v2_4_smali.json` and its seed) is
+    registry is
     unchanged.
 
 63. **Indicators: exact provider URIs, shell commands and C2 dispatch (C/F).**
@@ -760,3 +749,234 @@ question was asked; each item below is implemented as described.
     asserts a library component's hits are `library_evidence`, not dead code.
     `test_matching.py` adds characteristic-string and declared-component
     fingerprint cases. Suite: 167 passed.
+
+78. **Reachability is opt-in (round 9).** Phase 3.5 only runs with
+    `--call-graph`; without it `Disassembly` records neither method nodes nor
+    edges, `analyze_reachability` is never called, hits keep their origin only,
+    and `report.json`/`api_matches.json` omit every `reach_*` key (a recursive
+    prune is applied at write time). `--no-reachability` is a deprecated alias
+    that does nothing in normal mode and falls back to the graph-free engine.
+    `reachability.json` is written only with `--call-graph --debug`.
+
+79. **Graph edges beyond invoke-*.** With `--call-graph` the same pass also
+    records `new-instance` constructor edges and callback edges: listener
+    registration (`setOnClickListener`, `setOnCheckedChangeListener`, …),
+    `Handler.post`/`postDelayed`, `Thread.start`, `Executor.execute`/`submit`/
+    `executeOnExecutor`. A name-only edge (`Lcls;->run`) resolves to the first
+    overload with that name, so the target need not have been seen yet.
+    Thread/Runnable targets are also direct entry points, which over-approximates
+    reachability but never hides an app entry point.
+
+80. **Incomplete reachability, not dead code.** Unreached methods are reported
+    `unreachable` only when the analysis can prove absence. App-origin loader
+    or native-load sites, unresolved reflective calls, an unpacked
+    encrypted/unknown payload, a native loader with JNI exports, or a
+    manifest component missing from the analysed DEX make the result
+    `unknown` (`reachability incomplete: <reason>`), so those techniques cap at
+    `partial_evidence` instead of being called dead. This is deliberately
+    conservative: with `DexClassLoader` in app code, almost nothing is provably
+    unreachable.
+
+81. **Dynamic loading needs no graph.** All loader/reflection call sites are
+    recorded during disassembly in both modes; only their origin (and, in
+    call-graph mode, reach class) is decided afterwards. The constant loaded
+    path/class name comes from a per-method register map of `const-string`
+    values that is cleared on any other write to the register; anything else is
+    `unresolved`. The banner requires an app (or unknown) origin and, for
+    reflective/class-loading APIs, an unresolved target, so an ordinary
+    `Class.forName("com.example.Foo")` does not raise it. Library call sites
+    stay in `library_dynamic_loading` unless `--call-graph` proves app code
+    drives them.
+
+82. **Two report layouts and verified links.** `report.html` is a single
+    template with clearly separated sections selected by `mode`; normal mode
+    contains no reachability columns, paths, dead-code or "why not detected"
+    table. Viewer pages are written only for files the report references
+    (at most 300). Links are relative, percent-encoded and point at
+    `#L<line>` anchors whose ids are emitted from the same line counter as the
+    smali files. A missing target or a path escape renders as plain text;
+    nothing is ever emitted as a link to a file that was not written. Manifest
+    components link to a rendered `viewer/manifest.xml.html` line when the
+    decoded manifest is textual, otherwise to `manifest.xml`.
+
+83. **Tests (round 9).** `build_callgraph.py` adds the four-case fixture (same
+    SMS API reachable, dead, library-driven, and via `Thread.start`), loader
+    fixtures with a missing declared component and an optional encrypted blob,
+    a library-only loader APK and an inner class (`Foo$1`). Normal-mode
+    `test_reachability.py` now passes `--call-graph`; the old
+    `--no-reachability` test became a normal-mode test. Suite: 178 passed.
+
+84. Reachability is computed once per root category (app, manifest-library,
+    heuristic) and classification reads the whole set of categories that reach
+    a method. BFS discovery order is never used to decide app versus library
+    (Round 9 labelled an app path library_driven when a library component was
+    closer).
+85. A heuristic root (ordinary lifecycle method, static initializer, thread or
+    listener target) yields `possibly_reachable`, not `app_reachable`, and never
+    raises a technique to detected on its own.
+86. Constant class-name strings are call edges from the caller, never entry
+    points: a reflected class name in dead code cannot make that class run.
+87. The dynamic-loading banner needs proven app origin. Unknown origin is not
+    app evidence; library and constant-target reflection is informational.
+88. Only a real loader reachable from app code, an undecrypted payload, a
+    native loader or a missing declared component may make reachability
+    incomplete. Reflection never does.
+89. Debug artefacts are opt-in. The default report keeps the extracted `dex/`
+    directory (the analysed input) but no per-phase JSON/JSONL files.
+90. An installed wheel resolves registries from its own packaged copies; the
+    repository copies under `registries/` stay the source of truth and a test
+    asserts the two are byte-identical.
+91. Class, method and location columns of every evidence table link to the same
+    recorded `smali_file` + evidence line. The link target is the location the
+    disassembler recorded, never a path rebuilt from a class descriptor, so
+    multidex, inner classes, overloaded methods and unusual filenames resolve
+    correctly.
+92. `ReportLinks.prepare()` still stops pre-generating viewer pages at 300, but
+    a page a displayed finding needs is written on demand up to 1500 pages. A
+    missing source file or an out-of-range line renders as plain text rather
+    than a dead anchor.
+93. The HTML dynamic-loading section shows at most 20 findings across all five
+    collections combined, deduplicated and prioritised for the analyst. The
+    detection result, the banner, completeness and `report.json` are unchanged;
+    the limit is presentation only.
+94. Viewer pages are generated for displayed dynamic findings only; findings
+    omitted from the HTML do not cause extra viewer files unless some other
+    displayed evidence (for example a reach path) needs the page.
+95. Registry count validation reads expected_counts from the registry when present. A mismatch is still a warning; the count
+    check is never removed to silence it.
+96. Registry errors and warnings are shown as such in the HTML; informational
+    validation messages (optional corroboration, inactive APIs, the
+    registry-wide API000201 reference in F10_T01, composite technique
+    requirements, the acyclic dependency graph and the registry counts) stay in
+    a collapsed section and in `report.json`.
+
+## Twelfth review round (core profile)
+
+*(to be rewritten: registry profiles removed)*
+100. APIs that exist in the full registry keep their `api_id` in the core one,
+    so a core verdict and a full verdict name the same signatures. New
+    signatures are minted from `API000473` upwards (19 of them: `hasIccCard`,
+    `ServiceState` operator getters, `SubscriptionInfo` MCC/MNC/name/number,
+    `SubscriptionManager.getPhoneNumber`, `TelecomManager.getLine1Number`,
+    `getSimCarrierIdName`, `sendTextMessageWithoutPersisting`,
+    `SmsMessage.createFromPdu`, `getDisplayOriginatingAddress`,
+    `Notification.extras`, `Call.answer/disconnect/reject`,
+    `Context.startForegroundService`). `InCallService.onCallAdded`/`onCallRemoved`
+    already existed (API000376/API000377) and are reused.
+101. **Interpretation: F59 "Intent Access to Sensitive System Actions".** An
+    implicit intent whose action opens a sensitive settings or grant screen
+    (accessibility settings, notification-listener settings, overlay
+    permission, device admin, battery-optimisation exemption, all-files access,
+    install/uninstall app, app details, usage access) is reported as one
+    technique, F59_T01, decided by the new `IND_SENSITIVE_INTENT_ACTIONS` set
+    (`intent_action`, whole-string match). `Intent.<init>`/`setAction`/`setData`
+    and `Context.startActivity` are corroboration, not requirements, because a
+    single action literal is the only reliable evidence that the app targets
+    that screen. A second technique (call/SMS intents) was not added because
+    F33/F20 already cover those actions.
+102. Ambiguous APIs (`ContentResolver.query/insert/update/delete`, `Intent.*`,
+    `Bundle` getters) stay in the `generic` tier. They are allowed to be a
+    *required precondition* of a rule, but they contribute zero non-generic
+    evidence, so a rule they gate still cannot reach `detected` from them. This
+    is why a `content://` literal without a provider call is `partial`, not
+    detected.
+103. Provider-content techniques require the provider call
+    (`ContentResolver.query` or `acquireContentProviderClient` for reads,
+    `insert`/`update`/`delete` for writes) *and* either the specific
+    `CONTENT_URI` field read or the URI literal in app code *and* the
+    permission. A URI literal alone is never a detection.
+104. `F33_T02` treats `ACTION_DIAL` and the `tel:` scheme as **weak** indicators
+    and only `ACTION_CALL` as strong, because `DIAL` only opens the dialer.
+    `F33_T04` (call forwarding) requires `IND_USSD_FORWARDING` plus
+    `CALL_PHONE` and deliberately does not require `sendUssdRequest`, because
+    forwarding is normally configured with an `ACTION_CALL` intent against a
+    `tel:**21*` URI.
+105. `F37_T04` is a chain technique: its only clause requires both `F37_T01`
+    and `F37_T02` to be detected. It is a display/analyst convenience for "boot
+    persistence *and* a foreground service", not a new capability detector.
+106. The core profile references no shared primitive. Every core technique
+    states its own manifest precondition directly, so `shared_primitives` is
+    empty and the count is 0 rather than an unused copy of the full set.
+107. `manifest_signals.json`, `library_fingerprints.json` and
+    `packer_fingerprints.json` are shared by both profiles. A core run can
+    therefore report a manifest signal whose capability is not in the core
+    catalog; signals are informational and never change a technique status.
+    There is no per-signal feature binding to filter on, so no profile filter was
+    added.
+108. **Engine contract fix (both profiles).** A `src: apis.generic` clause is
+    now satisfied by generic evidence (previously it could never be satisfied,
+    because generic hits were excluded from the clause's own count). It still
+    adds nothing to `non_generic`, so generic-only rules remain capped at
+    `context_required`. This makes the documented "generic APIs are
+    corroboration/preconditions" grammar work instead of silently disabling the
+    rules that used it.
+109. **Engine contract fix (both profiles).** A satisfied `src: technique`
+    clause now counts as non-generic evidence, so a chain rule can reach
+    `detected`. It previously could not, which silently disabled every
+    technique-chain rule (22 in the full registry). No full-registry JSON was
+    changed; the existing suite still passes unchanged.
+110. The embedded `android:permission` on a declared listener service is what
+    makes a `NotificationListenerService` count. `F13_T01` now accepts an app
+    override of `onNotificationPosted`/`onNotificationRemoved` as well as
+    `getActiveNotifications`, because real malware usually overrides the
+    callback; a declared service with no code that reads notifications stays
+    `partial_evidence`, never `detected`.
+111. **Provider reads no longer need a resolver call (probe 3).** R1 defines a
+    read as the required READ permission plus the provider-specific signal:
+    the URI string (indicator set) or the `CONTENT_URI` field read. A bare
+    `ContentResolver.query` was generic and is removed from the rules. The
+    consequence is explicit: `READ_CONTACTS` and the literal
+    `content://com.android.contacts` detect F06_T01 even with no provider call
+    in the visible code. If a call must also be present, the rule needs a
+    different provider-specific API; the generic query cannot be used without
+    reintroducing the `context_required` ×3 noise.
+112. `ContentProviderClient.query` was not added. A probe with a temporary
+    registry using it as optional corroboration made one lone call
+    `context_required` on F05_T01, F06_T01 and F07_T01. It is therefore absent
+    from the shipped catalog, and a lone `ContentProviderClient.query` call is
+    not evidence today.
+113. Provider writes (F05_T05, F06_T02) require **all three** of: the WRITE
+    permission, `ContentResolver.insert/update/delete` in the supporting tier,
+    and the provider URI indicator. The read `CONTENT_URI` fields were removed
+    from these tiers, so a pure reader cannot satisfy them. A reader's URI
+    string alone stays `not_detected` (not partial) because the missing write
+    API is a non-manifest gap; see 115.
+114. **E1.** The permission gate (`permission_missing=true`) now re-checks the
+    evidence rule with `manifest.permissions` clauses treated as satisfied and
+    requires every other required/any_of clause to hold. A missing permission
+    therefore promotes `partial_evidence` to `detected` only when the API /
+    indicator / component evidence is already complete. This blocks the
+    `READ_CONTACTS` → F06_T02 and `READ_SMS` → F05_T05 false positives without
+    disabling the legitimate "strong code evidence, permission not declared"
+    verdict.
+115. **E2.** Satisfied `manifest.permissions` / `manifest.components` clauses
+    no longer count as behavioral evidence for `partial_evidence`. When the
+    rule contains API clauses, partial evidence now requires the rule to hold
+    with manifest clauses ignored (only declarations may be missing); an
+    indicator-only rule (no API clause) is partial as soon as one of its
+    indicators is present. Manifest evidence still satisfies rules and can
+    raise confidence; a manifest-only rule (F37_T01 in the core catalog) can
+    still reach `detected`.
+116. **E3.** `declared_unverified` now lists a technique only when its required
+    manifest evidence is satisfied **and** every `manifest.*` clause in its
+    rule holds. A boot permission without a boot receiver is therefore not a
+    declared capability, which removes the engine/consistency disagreement at
+    its source. If an inconsistency ever remains, `cli._pipelines` records it
+    in `analysis_completeness_reasons` (`declared_unverified consistency
+    limitation: ...`) and echoes it; it never raises. A hostile manifest can no
+    longer abort an analysis.
+117. F37_T01 is now a manifest-only detection: `RECEIVE_BOOT_COMPLETED` plus a
+    declared receiver with a `BOOT_COMPLETED` intent filter. The boot action
+    strings remain on the technique for report context but satisfy no clause,
+    because R5 makes "the string alone" insufficient. A declared receiver with
+    no `onReceive` body still detects; the declaration is the evidence.
+118. `startForeground` without any declared service is `partial_evidence`
+    (probe 8): the app-origin API call is real behavioral evidence, only the
+    manifest declaration is missing. It is never `detected`.
+119. Two existing expectations were updated for the intended new behaviour,
+    not to make a check pass: `test_call_graph_mode` now expects F20_T01
+    `context_required` for its unknown-reachability call (E2 forbids the
+    manifest permission from making it partial), and the shared
+    `home-launcher.apk` fixture declares `RECEIVE_BOOT_COMPLETED` for the boot
+    receiver it already had, so the unchanged HTML evidence-basis assertion
+    still exercises a manifest-only detection.

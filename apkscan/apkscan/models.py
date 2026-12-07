@@ -71,6 +71,17 @@ class ApiHit(BaseModel):
     #: First app-origin frame whose callee is library/unknown code: the frame
     #: where app code hands control to a bundled library on the way to the hit.
     reach_intent_frame: str = ""
+    #: Total hop count of the shortest entry -> hit path, even when the
+    #: reported path is truncated to ``reach_max_path_hops``.
+    reach_total_hops: int = 0
+    #: ``reachable``, ``possibly_reachable``, ``not_reached``, ``unknown`` or
+    #: ``not_evaluated`` -- the uncertainty-aware state of A1/A3.
+    reach_state: str = ""
+    #: Registry tier of the API entry this hit matched (never changed by
+    #: origin: a library call to a primary API stays primary).
+    registry_tier: str = ""
+    #: The shared per-hit evidence contract (see ``apkscan.evidence``).
+    contract: dict[str, Any] = Field(default_factory=dict)
 
 
 class IndicatorHit(BaseModel):
@@ -242,6 +253,8 @@ class AnalysisStats(BaseModel):
 class Report(BaseModel):
     model_config = ConfigDict(extra="allow")
 
+    #: ``normal`` (reachability not analysed) or ``call_graph`` (opt-in).
+    mode: Literal["normal", "call_graph"] = "normal"
     tool: str = "apkscan"
     tool_version: str = ""
     generated_at: str = ""
@@ -281,7 +294,19 @@ class Report(BaseModel):
     status_legend: dict[str, str] = Field(default_factory=dict)
     status_legend_note: str = ""
     #: Phase 3.5 result: entry points, reachable/unreachable/unknown counts and
-    #: the call-graph limits that were applied.
+    #: the call-graph limits that were applied.  Only present in call-graph mode.
     reachability: dict[str, Any] = Field(default_factory=dict)
+    #: Dynamic code loading (always evaluated, with or without --call-graph).
+    dynamic_code_loading: dict[str, Any] = Field(default_factory=dict)
+    #: Runtime execution is never evaluated by a static analyzer.  Kept as its
+    #: own concept so it cannot be confused with API presence or reachability.
+    runtime_execution: dict[str, Any] = Field(default_factory=dict)
+    #: Per-layer coverage (extraction, manifest, dex/classes/methods, native,
+    #: payloads, graph), separate from reachability.
+    coverage: dict[str, Any] = Field(default_factory=dict)
+    #: Short summaries so registry_issues.json / disasm_errors.json are only
+    #: written when non-empty without losing the information.
+    registry_issue_summary: dict[str, Any] = Field(default_factory=dict)
+    disasm_error_summary: dict[str, Any] = Field(default_factory=dict)
     stats: AnalysisStats = Field(default_factory=AnalysisStats)
     scope: Literal["matched_technique_only", "full"] = "matched_technique_only"

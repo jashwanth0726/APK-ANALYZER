@@ -1,0 +1,22 @@
+{
+  "catalog_version": "0.0.1",
+  "api_signatures": [
+    {
+      "api_id": "API000001",
+      "class_descriptor": "Landroid/telephony/SmsManager;",
+      "method_name": "sendTextMessage",
+      "member_type": "method",
+      "match_type": "method_invocation",
+      "match_mode": "all_overloads",
+      "descriptors": [],
+      "api_source": "android_sdk"
+    }
+  ],
+  "expected_counts": {
+    "apis": 1,
+    "features": 1,
+    "techniques": 1,
+    "indicator_sets": 0,
+    "primitives": 0
+  }
+}

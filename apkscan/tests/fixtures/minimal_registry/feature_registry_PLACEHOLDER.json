@@ -1,0 +1,39 @@
+{
+  "catalog_version": "0.0.1",
+  "features": [
+    {
+      "feature_id": "F01",
+      "feature_name": "SMS sending",
+      "category": "sms",
+      "severity": "medium",
+      "techniques": [
+        {
+          "technique_id": "F01_T01",
+          "technique_name": "Send SMS",
+          "severity": "medium",
+          "apis": {
+            "primary": ["API000001"],
+            "supporting": [],
+            "contextual": [],
+            "generic": []
+          },
+          "evidence_rule": {
+            "all_of": [
+              { "src": "apis.primary", "min": 1 }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "indicator_sets": {},
+  "shared_primitives": {},
+  "defaults": {},
+  "expected_counts": {
+    "apis": 1,
+    "features": 1,
+    "techniques": 1,
+    "indicator_sets": 0,
+    "primitives": 0
+  }
+}

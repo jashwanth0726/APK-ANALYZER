@@ -100,7 +100,13 @@ def completeness(
 def declared_unverified(
     techniques: list[TechniqueResult], manifest: ManifestInfo
 ) -> list[dict[str, Any]]:
-    """Techniques whose required manifest evidence is present but whose code is not."""
+    """Techniques whose required manifest evidence is present but whose code is not.
+
+    A technique whose rule references a manifest clause the manifest does not
+    satisfy is not "declared": the declaration itself is incomplete (E3).  For
+    example, a boot permission without a boot receiver is not a declared boot
+    capability, so it must not appear here.
+    """
     rows: list[dict[str, Any]] = []
     for technique in techniques:
         evidence = manifest.evidence.get(technique.technique_id, [])
@@ -108,6 +114,13 @@ def declared_unverified(
         if not required:
             continue
         if not all(item.satisfied for item in required):
+            continue
+        if any(
+            clause.src.startswith("manifest.")
+            and clause.role in ("required", "any_of")
+            and not clause.satisfied
+            for clause in technique.clause_results
+        ):
             continue
         if technique.status not in ("not_detected", "partial_evidence"):
             continue

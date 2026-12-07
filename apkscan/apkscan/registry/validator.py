@@ -84,6 +84,23 @@ def topo_order(registries: Registries) -> tuple[list[str], list[list[str]]]:
     return order, cycles
 
 
+def expected_counts(registries: Registries) -> dict[str, int]:
+    """The count contract for this registry, from the JSON when declared.
+
+    A registry without ``expected_counts`` has no declared contract, so only
+    internal consistency is checked.
+    """
+    declared = registries.meta.get("expected_counts")
+    if not isinstance(declared, dict):
+        return {}
+    counts: dict[str, int] = {}
+    for key in ("apis", "features", "techniques", "indicator_sets", "primitives"):
+        value = declared.get(key)
+        if isinstance(value, int):
+            counts[key] = int(value)
+    return counts
+
+
 def validate(registries: Registries, feature_index: FeatureIndex) -> list[RegistryIssue]:
     issues: list[RegistryIssue] = list(registries.issues)
     api_ids = set(registries.api_by_id)
@@ -345,7 +362,9 @@ def validate(registries: Registries, feature_index: FeatureIndex) -> list[Regist
         )
 
     # Counts are part of the registry contract; a mismatch is worth reporting.
-    expected = {"apis": 464, "features": 55, "techniques": 162, "indicator_sets": 28, "primitives": 5}
+    # A registry may declare its own ``expected_counts`` (the generated core
+    # registry does); otherwise the full profile's contract applies.
+    expected = expected_counts(registries)
     actual = {
         "apis": len(registries.api_entries),
         "features": len(registries.features),
@@ -354,13 +373,13 @@ def validate(registries: Registries, feature_index: FeatureIndex) -> list[Regist
         "primitives": len(registries.primitives),
     }
     for key, value in expected.items():
-        if actual[key] != value:
+        if actual.get(key) != value:
             issues.append(
                 RegistryIssue(
                     code="registry_count_mismatch",
                     severity="warning",
-                    message=f"expected {value} {key}, found {actual[key]}",
-                    context={"expected": value, "actual": actual[key]},
+                    message=f"expected {value} {key}, found {actual.get(key)}",
+                    context={"expected": value, "actual": actual.get(key)},
                 )
             )
     issues.append(

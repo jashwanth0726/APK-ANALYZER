@@ -29,13 +29,17 @@ def test_line_buffer_keeps_line_count_after_sanitising():
 
 def test_surrogate_string_does_not_lose_the_class(tmp_path, tmp_apks):
     result = run_cli(
-        "analyze", str(tmp_apks["surrogate"]), "-o", str(tmp_path), "--json-only"
+        "analyze", str(tmp_apks["surrogate"]), "-o", str(tmp_path), "--json-only",
+        "--debug",
     )
     assert result.exit_code == 0, result.output
     sample = sample_dir(tmp_path)
 
-    errors = json.loads((sample / "disasm_errors.json").read_text(encoding="utf-8"))
-    assert errors == []
+    # B4: disasm_errors.json is only written when there is an error; the
+    # summary in report.json carries the count either way.
+    report = json.loads((sample / "report.json").read_text(encoding="utf-8"))
+    assert report["disasm_error_summary"]["count"] == 0
+    assert not (sample / "disasm_errors.json").exists()
 
     smali = (sample / "disasm" / "z/a.smali").read_text(encoding="utf-8")
     assert "\\ud800payload" in smali

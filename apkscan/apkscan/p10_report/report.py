@@ -3,11 +3,14 @@ from __future__ import annotations
 
 import html
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
+from urllib.parse import quote
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
+from markupsafe import Markup
 
 from .. import __version__
 from ..config import Config
@@ -22,6 +25,7 @@ from ..models import (
     TechniqueResult,
 )
 from ..p1_extract.extract import Extracted
+from .. import evidence as evidence_policy
 from ..p2_disasm.disasm import DisasmResult
 from ..p4_mapping.mapping import PreliminaryMapping
 from ..p5_manifest.consistency import ConsistencyResult
@@ -31,6 +35,7 @@ from ..p6_indicators.indicators import IndicatorResult
 from ..p7_args.args import ArgAnalysis
 from ..p8_primitives.primitives import PrimitiveResult
 from ..p11_reach.reach import ReachResult
+from ..p12_dynamic.dynamic import DynamicLoadingResult
 from ..registry.loader import Registries
 from ..textutil import safe_text
 
@@ -39,8 +44,16 @@ log = get_logger(__name__)
 SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 TEMPLATE_DIR = Path(__file__).parent / "templates"
 _VIEWER_FILE_LIMIT = 300
+#: Hard ceiling for lazily written viewer pages.  The initial pre-generation
+#: stops at ``_VIEWER_FILE_LIMIT``; a page an actually displayed finding still
+#: needs is written on demand until this ceiling, so a link shown in the report
+#: is not dead just because it arrived after the pre-generation budget.
+_VIEWER_ON_DEMAND_LIMIT = 1500
 #: Per-group API table cap in the HTML; report.json always keeps every hit.
 _HIT_GROUP_CAP = 25
+#: Maximum dynamic-loading findings shown in the HTML, across all five
+#: collections combined.  Presentation only: report.json keeps everything.
+_DYNAMIC_FINDING_CAP = 20
 STATUS_LEGEND = {
     "detected": "detected (capability present)",
     "partial_evidence": "partial evidence",
@@ -219,6 +232,18 @@ def _limitations(
                     count=len(dead),
                 )
             )
+        if reachability.incomplete:
+            limitations.append(
+                Limitation(
+                    kind="reachability_incomplete",
+                    message=(
+                        "reachability incomplete: "
+                        + reachability.incomplete_reason
+                        + ". Methods no entry point reaches are reported as "
+                        "unknown, never as dead code."
+                    ),
+                )
+            )
         unknown = [
             hit
             for hit in hits
@@ -279,6 +304,108 @@ def _hit_sort_key(hit: ApiHit) -> tuple[Any, ...]:
     )
 
 
+#: HTML section order and headings for the five dynamic-loading collections.
+_DYNAMIC_COLLECTIONS: tuple[tuple[str, str], ...] = (
+    ("loader_call_sites", "Real loaders driven by app code (these raise the banner)"),
+    ("call_sites", "Other app-origin dynamic calls (informational)"),
+    ("reflection_sites", (
+        "Informational reflection / class-loading sites (constant target or "
+        "library/unknown origin; never raise the banner)"
+    )),
+    ("library_dynamic_loading", (
+        "Library dynamic loading (reported separately, does not raise the banner)"
+    )),
+    ("ordinary_native_loading", (
+        "Ordinary native library loads (packaged .so; a coverage note, not a "
+        "dynamic-loading verdict)"
+    )),
+)
+
+
+def _dynamic_priority(collection: str, row: dict[str, Any]) -> int:
+    """Analyst usefulness rank; lower is shown first.
+
+    1. App-origin DEX / executable payload loaders.
+    2. Other app-reachable dynamic loading.
+    3. App-origin class loading and reflection.
+    4. Library-origin dynamic loading.
+    5. Routine reflection and ordinary native library loading.
+    """
+    app = row.get("origin") == "app"
+    reach = str(row.get("reach_class") or "")
+    if collection == "loader_call_sites":
+        return 1 if app else 4
+    if collection == "call_sites":
+        if app and (not reach or reach == "app_reachable"):
+            return 2
+        return 3 if app else 4
+    if collection == "reflection_sites":
+        return 3 if app else 5
+    if collection == "library_dynamic_loading":
+        return 4
+    return 5
+
+
+def dynamic_presentation(
+    dynamic: dict[str, Any] | None, limit: int = _DYNAMIC_FINDING_CAP
+) -> dict[str, Any]:
+    """Select and order the dynamic findings the HTML shows.
+
+    Presentation only: ``report.dynamic_code_loading`` and ``report.json`` keep
+    every finding.  At most ``limit`` findings are selected across all five
+    collections, deduplicated by call site and ordered by analyst usefulness,
+    then grouped back into the existing sections for display.
+    """
+    loading = dynamic or {}
+    rows: list[dict[str, Any]] = []
+    seen: set[tuple[Any, ...]] = set()
+    collection_index = {name: index for index, (name, _) in enumerate(_DYNAMIC_COLLECTIONS)}
+    for name, _title in _DYNAMIC_COLLECTIONS:
+        for raw in loading.get(name) or []:
+            key = (
+                raw.get("smali_file") or "",
+                raw.get("line") or 0,
+                raw.get("api") or raw.get("api_id") or "",
+                raw.get("kind") or "",
+                raw.get("class") or "",
+                raw.get("method") or "",
+            )
+            if key in seen:
+                continue
+            seen.add(key)
+            row = dict(raw)
+            row["_collection"] = name
+            row["_priority"] = _dynamic_priority(name, raw)
+            rows.append(row)
+    total = len(rows)
+    rows.sort(
+        key=lambda row: (
+            row["_priority"],
+            collection_index.get(row["_collection"], 9),
+            str(row.get("kind") or ""),
+            str(row.get("class") or ""),
+            str(row.get("method") or ""),
+            str(row.get("smali_file") or ""),
+            int(row.get("line") or 0),
+            str(row.get("api") or ""),
+        )
+    )
+    shown = rows[:limit]
+    grouped: list[dict[str, Any]] = []
+    for name, title in _DYNAMIC_COLLECTIONS:
+        selected = [row for row in shown if row["_collection"] == name]
+        if selected:
+            grouped.append({"name": name, "title": title, "rows": selected})
+    return {
+        "rows": shown,
+        "groups": grouped,
+        "total": total,
+        "shown": len(shown),
+        "omitted": total - len(shown),
+        "limit": limit,
+    }
+
+
 def technique_hit_groups(techniques: list[TechniqueResult]) -> dict[str, dict[str, list[ApiHit]]]:
     """Split each technique's hits into confirming and other, in display order."""
     groups: dict[str, dict[str, list[ApiHit]]] = {}
@@ -320,6 +447,10 @@ def build_report(
     dropper_verdict: str = "none",
     parent_sha256: str = "",
     reachability: ReachResult | None = None,
+    dynamic_loading: DynamicLoadingResult | None = None,
+    coverage: dict[str, Any] | None = None,
+    registry_issue_summary: dict[str, Any] | None = None,
+    disasm_error_summary: dict[str, Any] | None = None,
 ) -> Report:
     hits: list[ApiHit] = []
     for api_hits in mapping.by_api.values():
@@ -334,6 +465,22 @@ def build_report(
     hits.sort(key=lambda hit: (hit.location.smali_file, hit.location.line, hit.api_id))
     app_hits = [hit for hit in hits if hit.origin == "app"]
     reach_enabled = bool(reachability is not None and reachability.enabled)
+    coverage_payload = dict(coverage or {})
+    # A1: one contract per hit, with the registry tier unchanged by origin.
+    tier_rank = {"primary": 0, "supporting": 1, "contextual": 2, "generic": 3, "dead_code": 4}
+    tier_by_hit: dict[int, str] = {}
+    for technique_hits in mapping.techniques.values():
+        for tier, tier_hits in technique_hits.tiers.items():
+            for hit in tier_hits:
+                current = tier_by_hit.get(id(hit))
+                if current is None or tier_rank.get(tier, 9) < tier_rank.get(current, 9):
+                    tier_by_hit[id(hit)] = tier
+    for hit in hits:
+        tier = tier_by_hit.get(id(hit), "")
+        if tier == "dead_code":
+            tier = ""
+        hit.registry_tier = tier
+        evidence_policy.annotate(hit, coverage_payload, tier=tier)
 
     stats = AnalysisStats(
         dex_files=len(extracted.dex_files),
@@ -408,10 +555,19 @@ def build_report(
             }
         )
 
+    call_graph = bool(reachability is not None and reachability.enabled)
+    completeness_reasons = list(completeness_reasons or [])
+    if reachability is not None and reachability.incomplete:
+        completeness_reasons.append(
+            "reachability incomplete: " + reachability.incomplete_reason
+        )
     report = Report(
+        mode="call_graph" if call_graph else "normal",
         tool_version=__version__,
         generated_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         registry={
+            "api_registry_file": registries.api_registry_name,
+            "feature_registry_file": registries.feature_registry_name,
             "api_catalog": registries.api_meta.get("catalog_version", ""),
             "feature_catalog": registries.meta.get("catalog_version", ""),
             "api_entries": len(registries.api_entries),
@@ -423,7 +579,7 @@ def build_report(
         },
         sample=sample,
         analysis_completeness=analysis_completeness,  # type: ignore[arg-type]
-        analysis_completeness_reasons=completeness_reasons or [],
+        analysis_completeness_reasons=completeness_reasons,
         consistency=consistency.to_json() if consistency is not None else {},
         declared_unverified=declared_unverified or [],
         manifest_signals=manifest_signals or [],
@@ -478,8 +634,21 @@ def build_report(
         status_legend=dict(STATUS_LEGEND),
         status_legend_note=STATUS_LEGEND_NOTE,
         reachability=(
-            reachability.to_json() if reachability is not None else {"enabled": False}
+            reachability.to_json() if call_graph and reachability is not None else {}
         ),
+        dynamic_code_loading=(
+            dynamic_loading.to_json() if dynamic_loading is not None else {}
+        ),
+        runtime_execution={
+            "status": "not_evaluated",
+            "note": (
+                "Static analysis never executes, installs or emulates the sample. "
+                "API presence and modelled reachability are not observed behaviour."
+            ),
+        },
+        coverage=coverage_payload,
+        registry_issue_summary=registry_issue_summary or {},
+        disasm_error_summary=disasm_error_summary or {},
         stats=stats,
         scope="full" if config.full_report else "matched_technique_only",
     )
@@ -490,22 +659,83 @@ def _escape(value: Any) -> str:
     return html.escape(safe_text(value), quote=True)
 
 
-def write_smali_viewer(outdir: Path, disasm_dir: Path, hits: Iterable[ApiHit]) -> str:
-    """Render HTML copies of the smali files that have hits, with line anchors."""
-    files = sorted({hit.location.smali_file for hit in hits if hit.location.smali_file})
-    viewer_dir = outdir / "viewer"
-    for rel in files[:_VIEWER_FILE_LIMIT]:
-        source = disasm_dir / rel
+class ReportLinks:
+    """Resolve report locations to per-class viewer pages, never a dead link.
+
+    Only files the report actually references get a viewer page, so the default
+    output stays small.  When a target cannot be written (missing smali file,
+    path escape) the caller renders plain text instead of a broken anchor.
+    """
+
+    def __init__(self, outdir: Path, disasm_dir: Path) -> None:
+        self.outdir = Path(outdir)
+        self.disasm_dir = Path(disasm_dir)
+        self.viewer_dir = self.outdir / "viewer"
+        self.node_info: dict[str, dict[str, str]] = {}
+        self._available: set[str] = set()
+        #: Paths whose page could not be written; never retried.
+        self._unavailable: set[str] = set()
+        #: Line count of every written page, so an out-of-range anchor is
+        #: rendered as plain text instead of a link to a non-existent line.
+        self._line_counts: dict[str, int] = {}
+        self._manifest = (self.outdir / "manifest.xml").is_file()
+        self._manifest_text = ""
+        self._manifest_view: Path | None = None
+        #: ``android:name`` value -> manifest line, for component links.
+        self._component_lines: dict[str, int] = {}
+        if self._manifest:
+            try:
+                self._manifest_text = (self.outdir / "manifest.xml").read_text(
+                    encoding="utf-8", errors="replace"
+                )
+            except OSError:
+                self._manifest_text = ""
+            for number, line in enumerate(self._manifest_text.splitlines(), start=1):
+                for match in re.finditer(r'android:name="([^"]+)"', line):
+                    self._component_lines.setdefault(match.group(1), number)
+
+    @staticmethod
+    def normalize(rel: Any) -> str:
+        value = str(rel or "").replace("\\", "/").strip()
+        if not value or value.startswith("/") or ".." in value.split("/"):
+            return ""
+        return value
+
+    def prepare(
+        self,
+        targets: Iterable[str],
+        node_info: dict[str, dict[str, str]] | None = None,
+    ) -> None:
+        self.node_info = dict(node_info or {})
+        for rel in sorted(targets):
+            if len(self._available) >= _VIEWER_FILE_LIMIT:
+                break
+            normalized = self.normalize(rel)
+            if normalized and normalized not in self._available:
+                self._write(normalized)
+        self._write_manifest_view()
+
+    def _write(self, rel: str) -> None:
+        if rel in self._unavailable:
+            return
+        try:
+            source = (self.disasm_dir / rel).resolve()
+            source.relative_to(self.disasm_dir.resolve())
+        except (OSError, ValueError):
+            self._unavailable.add(rel)
+            return
         if not source.is_file():
-            continue
+            self._unavailable.add(rel)
+            return
         try:
             lines = source.read_text(encoding="utf-8", errors="replace").splitlines()
         except OSError:
-            continue
-        target = viewer_dir / (rel + ".html")
+            self._unavailable.add(rel)
+            return
+        target = self.viewer_dir / (rel + ".html")
         target.parent.mkdir(parents=True, exist_ok=True)
         body = [
-            "<!doctype html><meta charset='utf-8'>",
+            "<!doctype html><meta charset=\"utf-8\">",
             f"<title>{_escape(rel)}</title>",
             "<style>body{font:13px/1.45 ui-monospace,Consolas,monospace;background:#101418;color:#d7e0e8;margin:0;padding:16px}"
             "a{color:#7cc4ff;text-decoration:none}span.ln{display:inline-block;width:4.5em;color:#5d7184;text-align:right;margin-right:1em}"
@@ -514,11 +744,209 @@ def write_smali_viewer(outdir: Path, disasm_dir: Path, hits: Iterable[ApiHit]) -
         ]
         for number, line in enumerate(lines, start=1):
             body.append(
-                f"<span id='L{number}'><span class='ln'>{number}</span>{_escape(line)}</span>"
+                f'<span id="L{number}"><span class="ln">{number}</span>{_escape(line)}</span>'
             )
         body.append("</pre>")
         target.write_text("\n".join(body) + "\n", encoding="utf-8")
+        self._available.add(rel)
+        self._line_counts[rel] = len(lines)
+
+    def href(self, rel: Any, line: Any = 0) -> str:
+        normalized = self.normalize(rel)
+        if not normalized:
+            return ""
+        if normalized not in self._available:
+            # The page was not pre-generated (the initial limit stopped first),
+            # but a displayed finding needs it now.  Write it on demand.
+            if len(self._available) >= _VIEWER_ON_DEMAND_LIMIT:
+                return ""
+            self._write(normalized)
+            if normalized not in self._available:
+                return ""
+        # Forward slashes and percent-encoding work when the folder is opened
+        # from disk on Windows and Linux (``$`` in ``Foo$1`` becomes ``%24``).
+        url = "viewer/" + quote(normalized, safe="/") + ".html"
+        try:
+            number = int(line or 0)
+        except (TypeError, ValueError):
+            number = 0
+        if number > self._line_counts.get(normalized, 0):
+            # The page exists but has no such line: never emit a broken anchor.
+            return ""
+        return f"{url}#L{number}" if number > 0 else url
+
+    def link(self, rel: Any, line: Any = 0, label: str = "") -> Markup:
+        text = label or (f"{rel}:{line}" if line else str(rel or ""))
+        url = self.href(rel, line)
+        if not url:
+            return Markup(f'<span class="loc muted">{_escape(text)}</span>')
+        return Markup(f'<a class="loc" href="{_escape(url)}">{_escape(text)}</a>')
+
+    def frame(self, node: str) -> Markup:
+        info = self.node_info.get(node) or {}
+        return self.link(info.get("smali_file", ""), info.get("line", 0), node)
+
+    def _write_manifest_view(self) -> None:
+        if "<manifest" not in self._manifest_text:
+            # Binary AXML or an unreadable manifest: link the file itself.
+            return
+        target = self.viewer_dir / "manifest.xml.html"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        body = [
+            "<!doctype html><meta charset=\"utf-8\">",
+            "<title>manifest.xml</title>",
+            "<style>body{font:13px/1.45 ui-monospace,Consolas,monospace;background:#101418;color:#d7e0e8;margin:0;padding:16px}"
+            "span.ln{display:inline-block;width:4.5em;color:#5d7184;text-align:right;margin-right:1em}"
+            ":target{background:#2b3a48}</style><pre>",
+        ]
+        for number, line in enumerate(self._manifest_text.splitlines(), start=1):
+            body.append(
+                f'<span id="L{number}"><span class="ln">{number}</span>{_escape(line)}</span>'
+            )
+        body.append("</pre>")
+        target.write_text("\n".join(body) + "\n", encoding="utf-8")
+        self._manifest_view = target
+
+    def _manifest_component_line(self, label: str) -> int:
+        if not label:
+            return 0
+        for name, line in self._component_lines.items():
+            if name == label or label.endswith(name) or name.endswith(label):
+                return line
+        return 0
+
+    def manifest_link(self, label: str = "manifest.xml") -> Markup:
+        url = ""
+        if self._manifest_view is not None:
+            line = self._manifest_component_line(label)
+            if line:
+                url = f"viewer/manifest.xml.html#L{line}"
+        if not url and self._manifest:
+            url = "manifest.xml"
+        if url:
+            return Markup(f'<a class="loc" href="{_escape(url)}">{_escape(label)}</a>')
+        return Markup(f'<span class="loc muted">{_escape(label)}</span>')
+
+
+def _reach_paths(
+    report: Report, dynamic_rows: Iterable[dict[str, Any]] | None = None
+) -> list[list[str]]:
+    paths: list[list[str]] = []
+    for hit in report.api_matches:
+        if hit.reach_path:
+            paths.append(hit.reach_path)
+    for technique in report.techniques:
+        for hit in technique.hits:
+            if hit.reach_path:
+                paths.append(hit.reach_path)
+        for item in technique.evidence:
+            if item.reach_path:
+                paths.append(item.reach_path)
+        for row in [*technique.library_evidence, *technique.dead_code_evidence]:
+            path = row.get("reach_path")
+            if path:
+                paths.append(list(path))
+    if dynamic_rows is None:
+        loading = report.dynamic_code_loading or {}
+        dynamic_rows = [
+            row
+            for name, _title in _DYNAMIC_COLLECTIONS
+            for row in (loading.get(name) or [])
+        ]
+    for row in dynamic_rows:
+        if row.get("reach_path"):
+            paths.append(list(row["reach_path"]))
+    return paths
+
+
+def _report_targets(
+    report: Report,
+    node_info: dict[str, dict[str, str]],
+    dynamic_rows: Iterable[dict[str, Any]] | None = None,
+) -> set[str]:
+    """Every smali file the report links to (viewer pages are only these)."""
+    targets: set[str] = set()
+
+    def add(rel: Any) -> None:
+        value = ReportLinks.normalize(rel)
+        if value:
+            targets.add(value)
+
+    def add_location(location: Any) -> None:
+        if location is not None and getattr(location, "dex", "") != "resources":
+            add(location.smali_file)
+
+    for hit in report.api_matches:
+        add_location(hit.location)
+    for hit in report.indicator_hits:
+        add_location(hit.location)
+    for technique in report.techniques:
+        for hit in technique.hits:
+            add_location(hit.location)
+        for hit in technique.indicator_hits:
+            add_location(hit.location)
+        for item in technique.evidence:
+            add_location(item.location)
+        for row in [*technique.library_evidence, *technique.dead_code_evidence]:
+            add(row.get("smali_file"))
+    if dynamic_rows is None:
+        loading = report.dynamic_code_loading or {}
+        dynamic_rows = [
+            row
+            for name, _title in _DYNAMIC_COLLECTIONS
+            for row in (loading.get(name) or [])
+        ]
+    for row in dynamic_rows:
+        add(row.get("smali_file"))
+    behaviors = report.behavior_findings or {}
+    for key in ("payload_decryption", "installer_session", "component_toggle"):
+        for row in behaviors.get(key) or []:
+            add(row.get("smali_file"))
+    for path in _reach_paths(report, dynamic_rows):
+        for node in path:
+            info = node_info.get(node) or {}
+            add(info.get("smali_file"))
+    return targets
+
+
+def write_smali_viewer(outdir: Path, disasm_dir: Path, hits: Iterable[ApiHit]) -> str:
+    """Backwards-compatible helper: render viewer pages for API hit files."""
+    links = ReportLinks(outdir, disasm_dir)
+    links.prepare({hit.location.smali_file for hit in hits if hit.location.smali_file})
     return "viewer/<smali path>.html#L<line>"
+
+
+#: Fields that only exist in call-graph mode.  Normal-mode report.json omits
+#: them entirely, so a consumer can tell the two layouts apart structurally.
+_REACH_KEYS = frozenset(
+    {
+        "reachability",
+        "reachable_from_entry",
+        "reach_entry",
+        "reach_path",
+        "reach_class",
+        "reach_intent_frame",
+        "reachable",
+        "dead_code_evidence",
+        "entry_points",
+        "reachable_hits",
+        "library_driven_hits",
+        "unreachable_hits",
+        "unknown_reach_hits",
+    }
+)
+
+
+def _prune_reach(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            key: _prune_reach(item)
+            for key, item in value.items()
+            if key not in _REACH_KEYS
+        }
+    if isinstance(value, list):
+        return [_prune_reach(item) for item in value]
+    return value
 
 
 def write_reports(
@@ -528,6 +956,7 @@ def write_reports(
     config: Config,
     json_only: bool = False,
 ) -> None:
+    call_graph = report.mode == "call_graph"
     (outdir / "evaluation.json").write_text(
         json.dumps(
             {
@@ -541,27 +970,29 @@ def write_reports(
         encoding="utf-8",
     )
 
-    hits_path = outdir / "api_matches.jsonl"
-    if hits_path.is_file() and hits_path.stat().st_size <= config.json_array_max_bytes:
-        entries = []
-        with hits_path.open("r", encoding="utf-8") as handle:
-            for line in handle:
-                line = line.strip()
-                if line:
-                    entries.append(json.loads(line))
-        (outdir / "api_matches.json").write_text(
-            json.dumps(entries, indent=1, sort_keys=True) + "\n", encoding="utf-8"
-        )
-        report.api_matches_truncated = False
-    else:
-        report.api_matches_truncated = True
+    # B4: there is exactly one hit file (api_matches.jsonl, --debug only); the
+    # duplicate api_matches.json is never written.
+    report.api_matches_truncated = False
 
+    payload = report.model_dump()
+    if not call_graph:
+        payload = _prune_reach(payload)
     (outdir / "report.json").write_text(
-        json.dumps(report.model_dump(), indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
     if json_only:
         return
-    viewer_note = write_smali_viewer(outdir, disasm.disasm_dir, report.api_matches)
+    # Only the files this report links to get a viewer page; a location whose
+    # page cannot be written renders as plain text instead of a dead link.
+    node_info = disasm.method_nodes if call_graph else {}
+    links = ReportLinks(outdir, disasm.disasm_dir)
+    # The HTML shows a bounded, prioritised view of the dynamic findings; only
+    # those displayed rows need viewer pages.  report.json keeps them all.
+    dynamic_view = dynamic_presentation(report.dynamic_code_loading)
+    links.prepare(
+        _report_targets(report, node_info, dynamic_view["rows"]), node_info
+    )
+    viewer_note = "viewer/<smali path>.html#L<line>"
     if config.full_report:
         features = report.features
     else:
@@ -589,9 +1020,11 @@ def write_reports(
             key=lambda item: (SEVERITY_ORDER.get(item.severity, 9), item.technique_id)
         )
 
+    # A8: the template is HTML, and ``report.html.j2`` does not match
+    # ``select_autoescape(["html"])``.  Autoescape explicitly, unconditionally.
     environment = Environment(
         loader=FileSystemLoader(str(TEMPLATE_DIR)),
-        autoescape=select_autoescape(["html"]),
+        autoescape=True,
     )
     template = environment.get_template("report.html.j2")
     rendered = template.render(
@@ -603,6 +1036,12 @@ def write_reports(
         hit_group_cap=_HIT_GROUP_CAP,
         role_hint_note=ROLE_HINT_NOTE,
         viewer_note=viewer_note,
+        call_graph=call_graph,
+        dynamic=report.dynamic_code_loading,
+        dynamic_view=dynamic_view,
+        loc=links.link,
+        frame=links.frame,
+        manifest_link=links.manifest_link,
         status_order=["detected", "partial_evidence", "context_required"],
     )
     (outdir / "report.html").write_text(rendered, encoding="utf-8")
