@@ -38,6 +38,14 @@ class Location(BaseModel):
     line: int = 0
     source: str = "dex"
 
+    @property
+    def class_label(self) -> str:
+        """The class name as other locations display it: dotted, no ``L...;``."""
+        name = self.class_name or ""
+        if name.startswith("L") and name.endswith(";"):
+            name = name[1:-1]
+        return name.replace("/", ".")
+
 
 class ArgResolution(BaseModel):
     index: int
@@ -83,6 +91,50 @@ class ApiHit(BaseModel):
     registry_tier: str = ""
     #: The shared per-hit evidence contract (see ``apkscan.evidence``).
     contract: dict[str, Any] = Field(default_factory=dict)
+    #: Provenance of the DEX this hit came from ("base" or a layer path).
+    dex_source: str = ""
+
+
+class ProviderAccessHit(BaseModel):
+    """One content-provider sink call and the data its Uri argument names.
+
+    ``resolution`` describes how well the argument could be resolved:
+    ``resolved`` (every candidate is known), ``partial`` (at least one
+    candidate is known, others are not) or ``unresolved``.  ``resources`` holds
+    only resources at least one candidate really maps to, so a ``partial`` hit
+    never invents a resource.
+    """
+
+    sink_id: str
+    operation: str
+    authorities: list[str] = Field(default_factory=list)
+    resources: list[str] = Field(default_factory=list)
+    resolution: Literal["resolved", "partial", "unresolved"] = "unresolved"
+    candidates: list[str] = Field(default_factory=list)
+    caller_class: str = ""
+    caller_method: str = ""
+    descriptor: str = ""
+    smali_file: str = ""
+    line: int = 0
+    offset: int = 0
+    origin: Origin = "unknown"
+    origin_reason: str = ""
+    reachable: bool | None = None
+    reach_class: str = ""
+    reach_entry: str = ""
+    detail: str = ""
+    #: Where the Uri's decisive authority/path literal is defined.  This can be
+    #: a different method -- or a different class -- than the sink call.
+    feature_location: Location | None = None
+    #: The sink call itself (the ``ContentResolver``/provider invoke).
+    sink_location: Location | None = None
+    #: ``literal`` (a const-string), ``field`` (an sget of a Uri field) or
+    #: ``unresolved`` (no origin was found: ``feature_location`` is the sink).
+    origin_state: str = "unresolved"
+    #: A short rendering of what the feature line shows, e.g. ``"content://sms"``.
+    feature_shows: str = ""
+    #: The other literals that compose the Uri (appended path, builder, concat).
+    origin_parts: list[Location] = Field(default_factory=list)
 
 
 class IndicatorHit(BaseModel):
@@ -116,12 +168,25 @@ class EvidenceItem(BaseModel):
     api_id: str = ""
     class_name: str = ""
     method: str = ""
+    #: Method that contains the call site (an alias of ``method`` kept for
+    #: tooling that names the caller explicitly, e.g. provider-access hits).
+    caller_method: str = ""
     line: int = 0
     reachable: bool | None = None
     reach_entry: str = ""
     reach_path: list[str] = Field(default_factory=list)
     reach_class: str = ""
     reach_intent_frame: str = ""
+    #: Provider evidence (``provider_access``) only: the line that shows the
+    #: feature (where the authority literal is defined) and the sink call line.
+    #: ``location``/``line`` keep pointing at the sink for compatibility.
+    feature_location: Location | None = None
+    sink_location: Location | None = None
+    feature_shows: str = ""
+    feature_parts: list[Location] = Field(default_factory=list)
+    feature_origin: str = ""
+    #: Provenance of the DEX this evidence came from ("base" or layer path).
+    dex_source: str = ""
 
 
 class ClauseResult(BaseModel):
@@ -162,6 +227,9 @@ class TechniqueResult(BaseModel):
     confirming_apis: list[str] = Field(default_factory=list)
     corroborating_apis: list[str] = Field(default_factory=list)
     clause_results: list[ClauseResult] = Field(default_factory=list)
+    #: What a paired content-read technique actually reads ("sender",
+    #: "body", "timestamp"), in call order.  Report summary only.
+    fields_read: list[str] = Field(default_factory=list)
     #: API+indicator evidence in app code, but a required runtime permission
     #: is missing from the manifest (C): reported as detected with this flag.
     permission_missing: bool = False
@@ -172,6 +240,9 @@ class TechniqueResult(BaseModel):
     #: App-origin hits in methods no entry point reaches (dead code).  They are
     #: evidence that the capability exists, never evidence that it runs.
     dead_code_evidence: list[dict[str, Any]] = Field(default_factory=list)
+    #: Provider sink calls whose Uri argument resolves to this technique's
+    #: resource (``provider_access`` evidence).
+    provider_access: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class FeatureResult(BaseModel):

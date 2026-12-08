@@ -7,9 +7,13 @@ high-entropy blob.  All limits come from :class:`~apkscan.config.Config`.
 """
 from __future__ import annotations
 
+import bz2
+import gzip
 import hashlib
 import io
+import lzma
 import re
+import tarfile
 import zipfile
 import zlib
 from dataclasses import dataclass, field
@@ -25,6 +29,12 @@ log = get_logger(__name__)
 _DEX_NAME = re.compile(r"^classes(\d*)\.dex$", re.IGNORECASE)
 _ZIP_MAGIC = (b"PK\x03\x04", b"PK\x05\x06")
 _ZLIB_HEADERS = (b"\x78\x01", b"\x78\x5e", b"\x78\x9c", b"\x78\xda")
+_GZIP_MAGIC = b"\x1f\x8b"
+_BZIP2_MAGIC = b"BZh"
+_XZ_MAGIC = b"\xfd7zXZ\x00"
+_SEVEN_ZIP_MAGIC = b"\x37\x7a\xbc\xaf\x27\x1c"
+_ODEX_MAGIC = b"dey\n"
+_VDEX_MAGIC = b"vdex"
 _ENCRYPTED_ENTROPY = 7.9
 
 
@@ -93,25 +103,76 @@ def is_zlib(data: bytes) -> bool:
     return len(data) >= 2 and data[:2] in _ZLIB_HEADERS
 
 
+def is_gzip(data: bytes) -> bool:
+    return data.startswith(_GZIP_MAGIC)
+
+def is_bzip2(data: bytes) -> bool:
+    return data.startswith(_BZIP2_MAGIC)
+
+def is_xz(data: bytes) -> bool:
+    return data.startswith(_XZ_MAGIC)
+
+def is_seven_zip(data: bytes) -> bool:
+    return data.startswith(_SEVEN_ZIP_MAGIC)
+
+def is_tar(data: bytes) -> bool:
+    if len(data) < 512:
+        return False
+    if data[257:262] == b"ustar":
+        return True
+    try:
+        tf = tarfile.open(fileobj=io.BytesIO(data), mode="r:")
+        tf.close()
+        return True
+    except (tarfile.TarError, OSError, EOFError):
+        return False
+
+def is_odex(data: bytes) -> bool:
+    return data.startswith(_ODEX_MAGIC)
+
+def is_vdex(data: bytes) -> bool:
+    return data.startswith(_VDEX_MAGIC)
+
 def looks_packed(data: bytes) -> bool:
     """True when a payload is worth inspecting recursively."""
     return (
         is_zip(data)
         or is_zlib(data)
+        or is_gzip(data)
+        or is_bzip2(data)
+        or is_xz(data)
+        or is_tar(data)
+        or is_seven_zip(data)
         or data[:4] == b"dex\n"
         or data.startswith(b"\x7fELF")
+        or is_odex(data)
+        or is_vdex(data)
     )
 
 
 def _kind(data: bytes) -> str:
     if is_zip(data):
         return "zip"
+    if is_gzip(data):
+        return "gzip"
+    if is_bzip2(data):
+        return "bzip2"
+    if is_xz(data):
+        return "xz"
+    if is_tar(data):
+        return "tar"
     if is_zlib(data):
         return "zlib"
     if data[:4] == b"dex\n":
         return "dex"
     if data.startswith(b"\x7fELF"):
         return "elf"
+    if is_seven_zip(data):
+        return "7z"
+    if is_odex(data):
+        return "odex"
+    if is_vdex(data):
+        return "vdex"
     return "unknown"
 
 
@@ -167,10 +228,27 @@ def inspect_payload(
     kind = _kind(data)
     if kind == "zip":
         _inspect_zip(path, data, config, depth, budget, report)
+    elif kind in ("gzip", "bzip2", "xz"):
+        _inspect_single_stream(path, data, config, depth, budget, report, kind)
     elif kind == "zlib":
         _inspect_zlib(path, data, config, depth, budget, report)
+    elif kind == "tar":
+        _inspect_tar(path, data, config, depth, budget, report)
     elif kind == "dex":
         _inspect_dex_candidate(path, path, data, report)
+    elif kind == "7z":
+        score = entropy(data[:65536])
+        report.finding(
+            "container_not_unpacked",
+            f"{path}: 7z container not unpacked",
+            path=path,
+            severity="medium",
+        )
+        report.payload(path, "7z", len(data), score, "not_unpacked")
+    elif kind in ("odex", "vdex"):
+        score = entropy(data[:65536])
+        report.entries.append({"path": path, "kind": kind, "size": len(data), "entropy": round(score, 2)})
+        report.payload(path, kind, len(data), score, "recorded")
     elif kind == "elf":
         # A top-level ELF gets its inventory row from the extractor, which also
         # hands the bytes to the native scanner; avoid a duplicate row.
@@ -274,6 +352,121 @@ def _inspect_zip(
             _inspect_inner(inner_path, name, inner, config, depth, budget, report)
 
 
+def _inspect_single_stream(
+    path: str,
+    data: bytes,
+    config: Config,
+    depth: int,
+    budget: NestedBudget,
+    report: NestedReport,
+    kind: str,
+) -> None:
+    try:
+        if kind == "gzip":
+            payload = gzip.decompress(data)
+        elif kind == "bzip2":
+            payload = bz2.decompress(data)
+        elif kind == "xz":
+            payload = lzma.decompress(data)
+        else:
+            payload = b""
+    except (OSError, EOFError, lzma.LZMAError) as exc:
+        report.finding(
+            "nested_decompress_failed",
+            f"{path}: {kind} stream could not be decompressed: {exc}",
+            path=path,
+            severity="low",
+        )
+        score = entropy(data[:65536])
+        report.payload(path, kind, len(data), score, "failed")
+        return
+    if not payload:
+        score = entropy(data[:65536])
+        report.payload(path, kind, len(data), score, "failed")
+        return
+    score = entropy(data[:65536])
+    report.payload(path, kind, len(data), score, "unpacked_other")
+    if len(payload) > budget.remaining_bytes:
+        report.finding(
+            "nested_size_limit",
+            f"{path}: nested payload exceeds the remaining unpacked-byte budget",
+            path=path,
+            severity="medium",
+        )
+        return
+    budget.remaining_bytes -= len(payload)
+    _inspect_inner(f"{path}#inflated", path.rsplit("!", 1)[-1], payload, config, depth, budget, report)
+
+
+def _inspect_tar(
+    path: str,
+    data: bytes,
+    config: Config,
+    depth: int,
+    budget: NestedBudget,
+    report: NestedReport,
+) -> None:
+    try:
+        archive = tarfile.open(fileobj=io.BytesIO(data), mode="r:")
+    except (tarfile.TarError, OSError, EOFError) as exc:
+        report.finding(
+            "nested_extraction_failed",
+            f"{path}: tar could not be opened: {exc}",
+            path=path,
+            severity="medium",
+        )
+        score = entropy(data[:65536])
+        report.payload(path, "tar", len(data), score, "failed")
+        return
+    score = entropy(data[:65536])
+    report.payload(path, "tar", len(data), score, "unpacked_other")
+    with archive:
+        try:
+            members = archive.getmembers()
+        except (tarfile.TarError, OSError) as exc:
+            report.finding(
+                "nested_extraction_failed",
+                f"{path}: tar directory failed: {exc}",
+                path=path,
+                severity="medium",
+            )
+            return
+        for member in members:
+            if not member.isfile():
+                continue
+            if budget.remaining_entries <= 0:
+                report.finding(
+                    "nested_entry_limit",
+                    f"{path}: nested entry limit ({config.nested_max_entries}) reached",
+                    path=path,
+                    severity="medium",
+                )
+                return
+            budget.remaining_entries -= 1
+            inner_path = f"{path}!{member.name}"
+            if member.size > budget.remaining_bytes:
+                report.finding(
+                    "nested_size_limit",
+                    f"{inner_path}: nested payload exceeds the remaining unpacked-byte budget",
+                    path=inner_path,
+                    severity="medium",
+                )
+                continue
+            try:
+                extracted_file = archive.extractfile(member)
+                inner = extracted_file.read(min(budget.remaining_bytes, config.max_uncompressed_bytes)) if extracted_file else b""
+            except (OSError, tarfile.TarError) as exc:
+                report.finding(
+                    "nested_extraction_failed",
+                    f"{inner_path}: could not read nested entry: {exc}",
+                    path=inner_path,
+                    severity="medium",
+                )
+                continue
+            budget.remaining_bytes -= len(inner)
+            _inspect_inner(inner_path, member.name, inner, config, depth, budget, report)
+
+
 def _inspect_zlib(
     path: str,
     data: bytes,
@@ -342,9 +535,10 @@ def _inspect_inner(
         report.natives.append(NestedNative(name=name, path=inner_path, data=data))
         report.payload(inner_path, kind, len(data), score, "native_elf")
         return
-    if kind in ("zip", "zlib"):
+    if kind in ("zip", "gzip", "bzip2", "xz", "zlib", "tar"):
         if depth < config.nested_max_depth:
             inspect_payload(inner_path, data, config, depth + 1, budget, report)
+            return
         else:
             report.finding(
                 "nested_depth_exceeded",
@@ -354,7 +548,7 @@ def _inspect_inner(
                 depth=depth + 1,
             )
             report.payload(inner_path, kind, len(data), score, "failed")
-        return
+            return
     outcome = "encrypted_or_unknown" if score >= _ENCRYPTED_ENTROPY else "unpacked_other"
     report.payload(inner_path, kind, len(data), score, outcome)
 
@@ -398,7 +592,7 @@ def _inspect_dex_candidate(name: str, path: str, data: bytes, report: NestedRepo
         NestedDex(
             name=name,
             data=data,
-            source=f"nested:{path}",
+            source=path,
         )
     )
 

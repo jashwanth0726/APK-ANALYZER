@@ -12,7 +12,12 @@ from ..p5_manifest.manifest import MANIFEST_EVIDENCE_KINDS
 from ..p5_manifest.signals import match_key_problems
 from ..p8_primitives.primitives import manifest_condition_problems
 from .feature_index import FeatureIndex
-from .loader import TIERS, Registries
+from .loader import (
+    PROVIDER_OPERATIONS,
+    TIERS,
+    URI_RESOLUTIONS,
+    Registries,
+)
 
 log = get_logger(__name__)
 
@@ -36,6 +41,8 @@ VALID_SRC = {
     "manifest.components",
     "manifest.accessibility_config",
     "technique",
+    "provider_access",
+    "api_pair_same_method",
 }
 
 
@@ -203,6 +210,82 @@ def validate(registries: Registries, feature_index: FeatureIndex) -> list[Regist
                             context={"technique_id": tid, "set_id": set_id},
                         )
                     )
+            if src == "api_pair_same_method":
+                # Paired capability: the technique must declare both sides.
+                for side in ("obtain", "read"):
+                    tier = str(clause.get(side) or "")
+                    if tier not in ("primary", "supporting", "contextual", "generic"):
+                        issues.append(
+                            RegistryIssue(
+                                code="api_pair_unknown_tier",
+                                severity="error",
+                                message=f"{tid} api_pair column {side} names unknown tier {tier!r}",
+                                context={"technique_id": tid, "side": side, "tier": tier},
+                            )
+                        )
+                    elif not technique.apis.get(tier):
+                        issues.append(
+                            RegistryIssue(
+                                code="api_pair_empty_tier",
+                                severity="error",
+                                message=(
+                                    f"{tid} api_pair column {side} needs APIs in tier {tier}"
+                                ),
+                                context={"technique_id": tid, "side": side, "tier": tier},
+                            )
+                        )
+            if src == "provider_access":
+                resource = str(clause.get("resource") or "")
+                known = set(registries.uri_resource_names) | {
+                    str(value) for value in registries.uri_authorities.values()
+                }
+                if resource not in known:
+                    issues.append(
+                        RegistryIssue(
+                            code="unknown_uri_resource",
+                            severity="error",
+                            message=(
+                                f"{tid} provider clause names unknown resource {resource!r}"
+                            ),
+                            context={"technique_id": tid, "resource": resource},
+                        )
+                    )
+                operations = [str(value) for value in clause.get("operations") or []]
+                if not operations:
+                    issues.append(
+                        RegistryIssue(
+                            code="provider_clause_without_operation",
+                            severity="error",
+                            message=f"{tid} provider clause has no operations",
+                            context={"technique_id": tid},
+                        )
+                    )
+                for operation in operations:
+                    if operation not in PROVIDER_OPERATIONS:
+                        issues.append(
+                            RegistryIssue(
+                                code="unknown_provider_operation",
+                                severity="error",
+                                message=(
+                                    f"{tid} provider clause names unknown operation "
+                                    f"{operation!r}"
+                                ),
+                                context={"technique_id": tid, "operation": operation},
+                            )
+                        )
+                for value in clause.get("resolution") or []:
+                    if str(value) not in URI_RESOLUTIONS:
+                        issues.append(
+                            RegistryIssue(
+                                code="unknown_uri_resolution",
+                                severity="error",
+                                message=(
+                                    f"{tid} provider clause accepts unknown resolution "
+                                    f"{value!r}"
+                                ),
+                                context={"technique_id": tid, "resolution": str(value)},
+                            )
+                        )
 
         corroboration = technique.evidence_rule.get("apis_corroboration")
         if corroboration and tid not in KNOWN_CORROBORATION:
@@ -303,6 +386,30 @@ def validate(registries: Registries, feature_index: FeatureIndex) -> list[Regist
                         f"evaluator cannot satisfy: {problem}"
                     ),
                     context={"primitive_id": primitive_id, "problem": problem},
+                )
+            )
+
+    # Provider sinks: an operation no rule consumes means the sink can never
+    # contribute to a status, which is a registry bug rather than analysis
+    # output, so it is reported loudly.
+    consumed = {
+        str(operation)
+        for technique in registries.techniques.values()
+        for clause in _clauses(technique.evidence_rule)
+        if clause.get("src") == "provider_access"
+        for operation in clause.get("operations") or []
+    }
+    for sink in registries.provider_sinks:
+        if sink.operation not in consumed:
+            issues.append(
+                RegistryIssue(
+                    code="provider_sink_unused",
+                    severity="warning",
+                    message=(
+                        f"provider sink {sink.sink_id} performs {sink.operation!r}, which "
+                        "no provider_access clause consumes"
+                    ),
+                    context={"sink_id": sink.sink_id, "operation": sink.operation},
                 )
             )
 

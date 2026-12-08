@@ -112,8 +112,59 @@ class DexBuilder:
         return spec
 
     # -- instruction encoding ---------------------------------------------
-    def _encode(self, insn: tuple, method: MethodSpec) -> list[int]:
+    @staticmethod
+    def _insn_words(insn: tuple) -> int:
+        """Code units the encoded instruction occupies (needed for branches)."""
         op = insn[0]
+        if op in ("const/4", "move-object", "move-result-object", "return-void",
+                  "return-object", "move-result", "goto"):
+            return 1
+        if op in ("if-eqz", "if-nez"):
+            return 2
+        if op == "const":
+            return 3
+        return 2
+
+    def _encode(
+        self,
+        insn: tuple,
+        method: MethodSpec,
+        index: int = 0,
+        word_offsets: dict[int, int] | None = None,
+    ) -> list[int]:
+        op = insn[0]
+        if op == "sput-object":
+            _, register, ref = insn
+            return [0x69 | (register << 8), self._field_index(ref)]
+        if op == "iget-object":
+            _, dest, source, ref = insn
+            return [0x54 | (dest << 8), self._field_index(ref) | (source << 12)]
+        if op == "iput-object":
+            _, value, target, ref = insn
+            return [0x5B | (value << 8), self._field_index(ref) | (target << 12)]
+        if op == "move-result-object":
+            _, register = insn
+            return [0x0C | (register << 8)]
+        if op == "move-result":
+            _, register = insn
+            return [0x0A | (register << 8)]
+        if op == "check-cast":
+            _, register, descriptor = insn
+            return [0x1F | (register << 8), self._type_index(descriptor)]
+        if op == "return-object":
+            _, register = insn
+            return [0x11 | (register << 8)]
+        if op in ("if-eqz", "if-nez"):
+            _, register, target = insn
+            opcode = 0x38 if op == "if-eqz" else 0x39
+            offsets = word_offsets or {}
+            delta = offsets.get(int(target), 0) - offsets.get(index, 0)
+            return [opcode | (register << 8), delta & 0xFFFF]
+        if op == "goto":
+            _, target = insn
+            offsets = word_offsets or {}
+            delta = offsets.get(int(target), 0) - offsets.get(index, 0)
+            return [0x28 | ((delta & 0xFF) << 8)]
         if op == "const/4":
             _, register, value = insn
             return [0x12 | (register << 8) | ((value & 0xF) << 12)]
@@ -236,8 +287,14 @@ class DexBuilder:
                         )
                         protos.add((ret2, tuple(params2)))
                         methods.add(ref)
-                    elif insn[0] == "sget-object":
+                    elif insn[0] in ("sget-object", "sput-object"):
                         ref = parse_member(insn[2])
+                        add_type(ref[0])
+                        add_type(ref[2])
+                        self.strings.add(ref[1])
+                        fields.add(ref)
+                    elif insn[0] in ("iget-object", "iput-object"):
+                        ref = parse_member(insn[3])
                         add_type(ref[0])
                         add_type(ref[2])
                         self.strings.add(ref[1])
@@ -247,6 +304,8 @@ class DexBuilder:
                     elif insn[0] == "const-class":
                         add_type(insn[2])
                     elif insn[0] == "new-instance":
+                        add_type(insn[2])
+                    elif insn[0] == "check-cast":
                         add_type(insn[2])
 
         self._types_set = types
@@ -347,8 +406,13 @@ class DexBuilder:
                 words: list[int] = []
                 max_reg = 0
                 outs = 0
-                for insn in method.code:
-                    words.extend(self._encode(insn, method))
+                word_offsets: dict[int, int] = {}
+                cursor = 0
+                for index, insn in enumerate(method.code):
+                    word_offsets[index] = cursor
+                    cursor += self._insn_words(insn)
+                for index, insn in enumerate(method.code):
+                    words.extend(self._encode(insn, method, index, word_offsets))
                     regs = [value for value in insn[1:] if isinstance(value, int)]
                     if insn[0].startswith("invoke-"):
                         regs = list(insn[1])

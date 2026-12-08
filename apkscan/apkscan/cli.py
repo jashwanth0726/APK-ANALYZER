@@ -42,6 +42,7 @@ from .p5_manifest.signals import evaluate_signals
 from .p6_indicators.indicators import evaluate_indicators
 from .p7_args.args import analyze_arguments
 from .p7_args.droppers import analyze_behaviors, dropper_verdict
+from .p7_uri.uri import analyze_provider_access
 from .p8_primitives.primitives import evaluate_primitives
 from .p11_reach.reach import analyze_reachability, annotate_hits
 from .p12_dynamic.dynamic import (
@@ -70,7 +71,9 @@ def _pipelines(
     depth: int = 0,
 ) -> int:
     registries = load_registries(registries_dir)
-    api_index = ApiIndex(registries.api_entries)
+    # Provider sinks are matched like API signatures (same origin, contract and
+    # reachability annotation); phase 7b adds the Uri argument resolution.
+    api_index = ApiIndex([*registries.api_entries, *registries.sink_entries])
     feature_index = FeatureIndex(registries)
     issues = validate(registries, feature_index)
     # B4: only write the issues file when there is something to say; the
@@ -97,7 +100,9 @@ def _pipelines(
         f"registry: {registries.api_registry_name}, {registries.feature_registry_name}"
     )
     click.echo(
-        f"registry: {len(registries.api_entries)} APIs, {len(registries.features)} features, "
+        f"registry: {len(registries.api_entries)} APIs, "
+        f"{len(registries.provider_sinks)} provider sinks, "
+        f"{len(registries.features)} features, "
         f"{len(registries.techniques)} techniques ({len(errors)} errors, {len(issues) - len(errors)} notes)"
     )
 
@@ -124,6 +129,17 @@ def _pipelines(
             json.dumps(disasm.errors, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
+    for dup in getattr(disasm, "duplicate_classes", []) or []:
+        extracted.finding(
+            "duplicate_class_across_dex",
+            f"{dup['class']}: defined in {dup['first_source']} and {dup['duplicate_source']}",
+            path=dup.get("duplicate_dex", ""),
+            severity="medium",
+            first_source=dup.get("first_source", ""),
+            duplicate_source=dup.get("duplicate_source", ""),
+        )
+    if getattr(disasm, "duplicate_classes", None):
+        write_extraction_report(extracted, outdir)
     disasm_error_summary = {
         "count": len(disasm.errors),
         "error_limit_reached": disasm.error_limit_reached,
@@ -339,6 +355,13 @@ def _pipelines(
         f"{arguments.unresolved} unresolved"
     )
 
+    click.echo("phase 7b: content-provider URI resolution")
+    provider_access = analyze_provider_access(
+        disasm.hits_path, extracted, registries, config
+    )
+    provider_access.write(outdir / "provider_access.json")
+    click.echo("  " + provider_access.summary())
+
     click.echo("phase 8: shared primitives")
     primitives = evaluate_primitives(disasm.hits_path, registries, manifest)
     primitives.write(outdir / "primitives.json")
@@ -376,6 +399,7 @@ def _pipelines(
         config,
         payload_unresolved=bool(encrypted_payloads) and verdict != "complete",
         reachability=reach,
+        provider_access=provider_access,
     )
     features, techniques = engine.run()
     consistency_problems = check_declared_unverified_consistency(techniques, manifest)
@@ -502,6 +526,7 @@ def _coverage(extracted, manifest, disasm, reach, verdict: str) -> dict:
 _DEBUG_ONLY = (
     "evaluation.json",
     "preliminary_features.json",
+    "provider_access.json",
     "api_matches.jsonl",
     "api_matches.json",
     "arg_results.json",
@@ -614,6 +639,23 @@ def _static_decrypt(
     return children
 
 
+def _sample_outdir(outdir: Path, sha256: str) -> Path:
+    """Pick a sample output directory, honoring the Windows path budget."""
+    outdir = Path(outdir)
+    try:
+        resolved = outdir.resolve()
+    except OSError:
+        resolved = outdir
+    if sys.platform.startswith("win") and len(str(resolved)) + 150 >= 255:
+        click.echo(
+            f"apkscan: warning: output directory is too deep for Windows "
+            f"({len(str(resolved))} chars); using a shorter work dir name.",
+            err=True,
+        )
+        return outdir / sha256[:12]
+    return outdir / sha256
+
+
 @click.group(context_settings={"help_option_names": ["-h", "--help"]})
 @click.version_option(__version__, prog_name="apkscan")
 @click.option("--verbose", is_flag=True, help="Debug logging.")
@@ -689,7 +731,7 @@ def analyze(apk, outdir, no_manifest, call_graph, no_reachability, debug, max_cl
 
     try:
         sha256, _, _ = hashes(apk.read_bytes())
-        directory = outdir / sha256
+        directory = _sample_outdir(outdir, sha256)
         directory.mkdir(parents=True, exist_ok=True)
         extracted = extract_apk(apk, directory, config)
         load_extra_dex(list(extra_dex), extracted, directory, config)
@@ -755,7 +797,7 @@ def analyze_dex(dex, outdir, json_only, full_report, call_graph, no_reachability
 
     try:
         sha256, _, _ = hashes(dex.read_bytes())
-        directory = outdir / sha256
+        directory = _sample_outdir(outdir, sha256)
         directory.mkdir(parents=True, exist_ok=True)
         extracted = load_dex_only(dex, directory, config)
     except ScanError as exc:

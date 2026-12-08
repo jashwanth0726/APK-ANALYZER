@@ -18,6 +18,7 @@ from ..models import (
     EvidenceItem,
     FeatureResult,
     IndicatorHit,
+    Location,
     ManifestEvidence,
     TechniqueResult,
 )
@@ -25,6 +26,7 @@ from ..p4_mapping.mapping import PreliminaryMapping, TechniqueHits
 from ..p5_manifest.manifest import ManifestInfo
 from ..p6_indicators.indicators import IndicatorResult
 from ..p7_args.args import ArgAnalysis
+from ..p7_uri.uri import ProviderAccessResult
 from ..p8_primitives.primitives import PrimitiveResult
 from ..p11_reach.reach import ReachResult
 from ..registry.feature_index import FeatureIndex
@@ -73,6 +75,7 @@ class Engine:
         config: Config,
         payload_unresolved: bool = False,
         reachability: ReachResult | None = None,
+        provider_access: ProviderAccessResult | None = None,
     ) -> None:
         self.registries = registries
         self.feature_index = feature_index
@@ -88,6 +91,10 @@ class Engine:
         #: Phase 3.5 result.  ``None`` means the phase was disabled or never
         #: ran, in which case reachability never caps or demotes anything.
         self.reachability = reachability
+        #: Phase 7b: resolved content-provider sink calls.  ``None`` means the
+        #: phase did not run, in which case provider_access clauses simply have
+        #: no evidence (never a false negative invented as a status).
+        self.provider_access = provider_access
         self.results: dict[str, TechniqueResult] = {}
 
     # -- evidence access ---------------------------------------------------
@@ -160,6 +167,17 @@ class Engine:
 
     def _clause_ids(self, technique: TechniqueDef, clause: dict[str, Any]) -> list[str]:
         return self.feature_index.clause_ids(technique.technique_id, clause)
+
+    def _pair_hits(self, technique_id: str, ids: list[str]) -> list[ApiHit]:
+        """Every app-origin call site of ``ids`` (not one hit per API id)."""
+        wanted = set(ids)
+        bucket = self._technique_hits(technique_id)
+        hits: list[ApiHit] = []
+        for tier, tier_hits in bucket.tiers.items():
+            for hit in tier_hits:
+                if hit.api_id in wanted and self._is_non_generic(hit, tier):
+                    hits.append(hit)
+        return sorted(hits, key=lambda hit: (hit.location.smali_file, hit.location.line))
 
     # -- clause evaluation -------------------------------------------------
     def _eval_clause(self, technique: TechniqueDef, clause: dict[str, Any]) -> ClauseOutcome:
@@ -240,6 +258,105 @@ class Engine:
                 len(strong),
                 len(weak),
                 sorted(strong),
+            )
+        if src == "provider_access":
+            # Provider evidence is typed: the sink method decides the
+            # operation, the resolved Uri decides the data.  A call with an
+            # unresolved or non-app (library/unknown) Uri is context only.
+            resource = str(clause.get("resource") or "")
+            operations = [str(value) for value in clause.get("operations") or []]
+            accepted = {
+                str(value) for value in clause.get("resolution") or ["resolved", "partial"]
+            }
+            hits = (
+                self.provider_access.for_resource(resource, operations)
+                if self.provider_access is not None
+                else []
+            )
+            qualifying = [
+                hit
+                for hit in hits
+                if hit.resolution in accepted and self._provider_hit_is_evidence(hit)
+            ]
+            contextual = [hit for hit in hits if hit not in qualifying]
+            return ClauseOutcome(
+                clause,
+                src,
+                len(qualifying) >= minimum,
+                (
+                    f"{len(qualifying)} app-origin {resource} access(es) with a "
+                    f"{'/'.join(accepted)} Uri, min {minimum} "
+                    f"(contextual {len(contextual)})"
+                ),
+                len(qualifying),
+                len(contextual),
+                sorted(
+                    {
+                        f"{hit.sink_id}:{','.join(hit.authorities) or 'unresolved'}"
+                        f":{hit.operation}:{hit.resolution}"
+                        for hit in qualifying
+                    }
+                ),
+            )
+        if src == "api_pair_same_method":
+            # A paired capability: one API obtains an object and another reads
+            # its content in the *same method* (the actual content access, not
+            # just the creation call).  An unpaired content getter is generic
+            # evidence: the object can come from any path.
+            obtain_tier = str(clause.get("obtain") or "primary")
+            read_tier = str(clause.get("read") or "supporting")
+            obtain_hits = self._pair_hits(
+                technique.technique_id,
+                self.feature_index.ids_for(technique.technique_id, obtain_tier),
+            )
+            read_hits = self._pair_hits(
+                technique.technique_id,
+                self.feature_index.ids_for(technique.technique_id, read_tier),
+            )
+            getters_by_method: dict[tuple[str, str], list[Any]] = {}
+            for getter in read_hits:
+                key = (
+                    getter.location.smali_file or getter.calling_class,
+                    getter.location.method,
+                )
+                getters_by_method.setdefault(key, []).append(getter)
+            matched: list[tuple[Any, Any]] = []
+            obtaining_methods: set[tuple[str, str]] = set()
+            for obtain in obtain_hits:
+                key = (
+                    obtain.location.smali_file or obtain.calling_class,
+                    obtain.location.method,
+                )
+                obtaining_methods.add(key)
+                getters = getters_by_method.get(key) or []
+                if getters:
+                    matched.append((obtain, getters[0]))
+            # A getter in a method that obtains the message is part of the pair;
+            # only getters whose method never obtained anything are generic.
+            unpaired = sum(
+                1
+                for getter in read_hits
+                if (
+                    getter.location.smali_file or getter.calling_class,
+                    getter.location.method,
+                )
+                not in obtaining_methods
+            )
+            return ClauseOutcome(
+                clause,
+                src,
+                len(matched) >= minimum,
+                (
+                    f"{len(matched)} method(s) both obtain and read the content, "
+                    f"min {minimum} (unpaired content getters {unpaired})"
+                ),
+                len(matched),
+                unpaired,
+                [
+                    f"{obtain.api_id}->{getter.api_id}@{obtain.location.method or '?'}"
+                    for obtain, getter in matched
+                ],
+                label="api_pair_same_method",
             )
         if src == "primitive":
             primitive_id = str(clause.get("id") or "")
@@ -336,6 +453,46 @@ class Engine:
 
     def _indicator_hits(self, technique_id: str) -> list[IndicatorHit]:
         return self.indicators.by_technique.get(technique_id, [])
+
+    @staticmethod
+    def _provider_hit_is_evidence(hit: Any) -> bool:
+        """App-origin, not dead code, and reachable as far as the graph knows.
+
+        The same rule ``_is_non_generic`` applies to API hits: library and
+        unknown origins never carry capability, and ``possibly_reachable`` is a
+        heuristic root rather than proof.
+        """
+        return (
+            hit.origin == "app"
+            and hit.reachable is not False
+            and hit.reach_class in ("", "app_reachable")
+        )
+
+    def _provider_clauses(self, technique: TechniqueDef) -> list[dict[str, Any]]:
+        rule = technique.evidence_rule
+        return [
+            clause
+            for key in ("all_of", "any_of")
+            for clause in rule.get(key) or []
+            if clause.get("src") == "provider_access"
+        ]
+
+    def _provider_hits(self, technique: TechniqueDef) -> list[Any]:
+        """Every provider sink call relevant to this technique's clauses."""
+        if self.provider_access is None:
+            return []
+        rows: list[Any] = []
+        seen: set[int] = set()
+        for clause in self._provider_clauses(technique):
+            for hit in self.provider_access.for_resource(
+                str(clause.get("resource") or ""),
+                [str(value) for value in clause.get("operations") or []],
+            ):
+                if id(hit) in seen:
+                    continue
+                seen.add(id(hit))
+                rows.append(hit)
+        return rows
 
     # -- A3/C/E gates ------------------------------------------------------
     ACCESSIBILITY_PRIMITIVES = frozenset(
@@ -504,6 +661,10 @@ class Engine:
                 components.add("indicator")
             elif outcome.src.startswith("manifest."):
                 components.add("manifest")
+            elif outcome.src == "provider_access":
+                components.add("provider_access")
+            elif outcome.src == "api_pair_same_method":
+                components.add("primary")
             elif outcome.src == "primitive":
                 components.add("primitive")
             elif outcome.src == "technique":
@@ -524,6 +685,8 @@ class Engine:
             basis = "primitive"
         elif others == {"technique"} and not api_tiers:
             basis = "technique_chain"
+        elif others == {"provider_access"} and not api_tiers:
+            basis = "provider_access"
         elif others == {"indicator"} and api_tiers:
             basis = "indicator_plus_api"
         elif components:
@@ -630,6 +793,8 @@ class Engine:
                     "primitive",
                     "manifest.",
                     "technique",
+                    "provider_access",
+                    "api_pair_same_method",
                 )
             )
         )
@@ -789,30 +954,52 @@ class Engine:
             ):
                 result.cap_reason = result.cap_reason or "dead_code_only"
 
-        # C: a missing runtime permission must not keep a feature partial when
-        # app-origin API and indicator evidence both exist.  Report detected
-        # with permission_missing=true instead.
         missing_evidence = [
             item
             for item in self.manifest.evidence.get(technique.technique_id, [])
             if item.strength == "required" and not item.satisfied
         ]
-        if (
-            status == "partial_evidence"
-            and missing_evidence
-            and all(item.kind == "permission" for item in missing_evidence)
-            and non_generic > 0
-            and self._app_strong_indicators(technique)
-            and self._rule_ok_ignoring(outcomes, permissions=True)
-        ):
-            status = "detected"
+        # E1: a missing required runtime permission is reported, never used to
+        # change a status.  The old gate promoted partial_evidence to detected
+        # whenever a strong indicator existed, which could promote a technique
+        # whose API/indicator rule was still unsatisfied.  Behavioural evidence
+        # alone decides detected vs partial; the analyst sees the declaration
+        # gap through permission_missing.
+        missing_permissions = [
+            item for item in missing_evidence if item.kind == "permission"
+        ]
+        if missing_permissions and status in ("detected", "partial_evidence"):
             result.permission_missing = True
             result.reasons.append(
-                "[GATE] required runtime permission(s) not declared ("
-                + "; ".join(item.detail for item in missing_evidence)
-                + "); app-origin API+indicator evidence is sufficient, "
-                "permission_missing=true"
+                "[INFO] required runtime permission(s) not declared ("
+                + "; ".join(item.detail for item in missing_permissions)
+                + "); permission_missing=true, status unchanged"
             )
+
+        # Provider access: an app-origin ContentResolver call whose Uri could
+        # not be resolved is context for the provider techniques it could
+        # belong to -- never a detection.
+        if status == "not_detected" and self.provider_access is not None:
+            for clause in self._provider_clauses(technique):
+                operations = [str(value) for value in clause.get("operations") or []]
+                unresolved = [
+                    hit
+                    for hit in self.provider_access.unresolved_for(operations)
+                    if hit.origin == "app" and hit.reachable is not False
+                ]
+                if not unresolved:
+                    continue
+                locations = ", ".join(
+                    sorted({f"{hit.caller_class}->{hit.caller_method}" for hit in unresolved})[:3]
+                )
+                status = "context_required"
+                result.cap_reason = "provider_uri_unresolved"
+                result.reasons.append(
+                    "[GATE] ContentResolver call with unresolved URI ("
+                    f"{', '.join(sorted({hit.sink_id for hit in unresolved}))} in "
+                    f"{locations}): the data touched cannot be decided, context_required"
+                )
+                break
 
         # FIX 4: only *required* manifest evidence may lift the loader cap.
         # Corroborating permissions (e.g. storage access) never do, and library
@@ -986,8 +1173,12 @@ class Engine:
         result.confirming_apis = confirming
         result.corroborating_apis = corroborating
         result.evidence_origin_summary = self._evidence_origin_summary(technique)
+        result.fields_read = self._fields_read(technique)
         result.status = status  # type: ignore[assignment]
         result.evidence = self._collect_evidence(technique, outcomes)
+        result.provider_access = [
+            hit.model_dump() for hit in self._provider_hits(technique)[:20]
+        ]
         result.library_evidence = self._library_evidence(technique)
         result.dead_code_evidence = self._dead_code_evidence(technique)
         return result
@@ -1009,12 +1200,37 @@ class Engine:
                 origins.add(hit.origin)
         for hit in self._indicator_hits(technique.technique_id):
             origins.add(hit.origin)
+        for hit in self._provider_hits(technique):
+            origins.add(hit.origin)
         non_app = origins - {"app"}
         if not origins or not non_app:
             return "app"
         if "app" in origins:
             return "mixed"
         return "library_only"
+
+    @staticmethod
+    def _is_paired_technique(technique: TechniqueDef) -> bool:
+        return any(
+            str(clause.get("src")) == "api_pair_same_method"
+            for key in ("all_of", "any_of")
+            for clause in technique.evidence_rule.get(key) or []
+        )
+
+    def _fields_read(self, technique: TechniqueDef) -> list[str]:
+        """"Fields read": sender / body / timestamp, in call order."""
+        roles = {
+            str(key): str(value)
+            for key, value in (technique.data.get("field_roles") or {}).items()
+        }
+        if not roles:
+            return []
+        order: list[str] = []
+        for hit in self._pair_hits(technique.technique_id, list(roles)):
+            role = roles.get(hit.api_id)
+            if role and role not in order:
+                order.append(role)
+        return order
 
     def _collect_evidence(
         self, technique: TechniqueDef, outcomes: list[ClauseOutcome]
@@ -1023,7 +1239,46 @@ class Engine:
         method and line for the evidence behind its status."""
         items: list[EvidenceItem] = []
         bucket = self._technique_hits(technique.technique_id)
-        for tier, hits in bucket.tiers.items():
+        if self._is_paired_technique(technique):
+            # A paired technique's evidence is every call site in call order:
+            # the app obtains the message and then reads its content.
+            ordered = sorted(
+                (
+                    (tier, hit)
+                    for tier, hits in bucket.tiers.items()
+                    if tier != "dead_code"
+                    for hit in hits
+                    if hit.origin == "app"
+                ),
+                key=lambda pair: (pair[1].location.smali_file, pair[1].location.line),
+            )
+            seen: set[tuple[str, str, int]] = set()
+            for tier, hit in ordered:
+                key = (hit.api_id, hit.location.smali_file, hit.location.line)
+                if key in seen:
+                    continue
+                seen.add(key)
+                items.append(
+                    EvidenceItem(
+                        kind=f"api.{tier}",
+                        detail=f"{hit.api_id} {hit.match_type}",
+                        location=hit.location,
+                        origin=hit.origin,
+                        api_id=hit.api_id,
+                        class_name=hit.calling_class,
+                        method=hit.location.method,
+                        caller_method=hit.location.method,
+                        line=hit.location.line,
+                        reachable=hit.reachable_from_entry,
+                        reach_entry=hit.reach_entry,
+                        reach_path=hit.reach_path,
+                        reach_class=hit.reach_class,
+                        reach_intent_frame=hit.reach_intent_frame,
+                        dex_source=(hit.location.source if hit.location.source not in ("", "dex") else "base"),
+                    )
+                )
+            bucket = self._technique_hits(technique.technique_id)
+        for tier, hits in ({} if self._is_paired_technique(technique) else bucket.tiers).items():
             if tier == "dead_code":
                 continue
             for hit in hits[:10]:
@@ -1038,12 +1293,14 @@ class Engine:
                         api_id=hit.api_id,
                         class_name=hit.calling_class,
                         method=hit.location.method,
+                        caller_method=hit.location.method,
                         line=hit.location.line,
                         reachable=hit.reachable_from_entry,
                         reach_entry=hit.reach_entry,
                         reach_path=hit.reach_path,
                         reach_class=hit.reach_class,
                         reach_intent_frame=hit.reach_intent_frame,
+                        dex_source=(hit.location.source if hit.location.source not in ("", "dex") else "base"),
                     )
                 )
                 break
@@ -1056,7 +1313,44 @@ class Engine:
                     origin=hit.origin,
                     class_name=hit.location.class_name,
                     method=hit.location.method,
+                    caller_method=hit.location.method,
                     line=hit.location.line,
+                )
+            )
+        for hit in self._provider_hits(technique)[:6]:
+            # ``location``/``line`` stay the sink call (report.json
+            # compatibility); the HTML links the feature line first and shows
+            # the sink call as the second, smaller link.
+            items.append(
+                EvidenceItem(
+                    kind="provider_access",
+                    detail=(
+                        f"{hit.sink_id} {hit.operation} "
+                        f"{','.join(hit.authorities) or '<unresolved>'} "
+                        f"({','.join(hit.resources) or 'none'}, {hit.resolution})"
+                    ),
+                    location=Location(
+                        dex="",
+                        class_name=hit.caller_class,
+                        method=hit.caller_method,
+                        descriptor=hit.descriptor,
+                        offset=hit.offset,
+                        smali_file=hit.smali_file,
+                        line=hit.line,
+                    ),
+                    origin=hit.origin,
+                    class_name=hit.caller_class,
+                    method=hit.caller_method,
+                    caller_method=hit.caller_method,
+                    line=hit.line,
+                    reachable=hit.reachable,
+                    reach_entry=hit.reach_entry,
+                    reach_class=hit.reach_class,
+                    feature_location=hit.feature_location,
+                    sink_location=hit.sink_location,
+                    feature_shows=hit.feature_shows,
+                    feature_parts=list(hit.origin_parts),
+                    feature_origin=hit.origin_state,
                 )
             )
         for item in self.manifest.evidence.get(technique.technique_id, []):

@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import re
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
@@ -13,6 +15,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
 
 from .. import __version__
+from ..common.lines import split_lines
 from ..config import Config
 from ..evidence import eligible_api
 from ..logging_util import get_logger
@@ -717,7 +720,7 @@ class ReportLinks:
                 )
             except OSError:
                 self._manifest_text = ""
-            for number, line in enumerate(self._manifest_text.splitlines(), start=1):
+            for number, line in enumerate(split_lines(self._manifest_text), start=1):
                 for match in re.finditer(r'android:name="([^"]+)"', line):
                     self._component_lines.setdefault(match.group(1), number)
 
@@ -755,7 +758,9 @@ class ReportLinks:
             self._unavailable.add(rel)
             return
         try:
-            lines = source.read_text(encoding="utf-8", errors="replace").splitlines()
+            lines = split_lines(
+                source.read_text(encoding="utf-8", errors="replace")
+            )
         except OSError:
             self._unavailable.add(rel)
             return
@@ -774,7 +779,11 @@ class ReportLinks:
                 f'<span id="L{number}"><span class="ln">{number}</span>{_escape(line)}</span>'
             )
         body.append("</pre>")
-        target.write_text("\n".join(body) + "\n", encoding="utf-8")
+        _text = "\n".join(body) + "\n"
+        if sys.platform.startswith("win"):
+            Path("\\\\?\\" + str(target.resolve())).write_text(_text, encoding="utf-8")
+        else:
+            target.write_text(_text, encoding="utf-8")
         self._available.add(rel)
         self._line_counts[rel] = len(lines)
 
@@ -826,12 +835,16 @@ class ReportLinks:
             "span.ln{display:inline-block;width:4.5em;color:#5d7184;text-align:right;margin-right:1em}"
             ":target{background:#2b3a48}</style><pre>",
         ]
-        for number, line in enumerate(self._manifest_text.splitlines(), start=1):
+        for number, line in enumerate(split_lines(self._manifest_text), start=1):
             body.append(
                 f'<span id="L{number}"><span class="ln">{number}</span>{_escape(line)}</span>'
             )
         body.append("</pre>")
-        target.write_text("\n".join(body) + "\n", encoding="utf-8")
+        _text = "\n".join(body) + "\n"
+        if sys.platform.startswith("win"):
+            Path("\\\\?\\" + str(target.resolve())).write_text(_text, encoding="utf-8")
+        else:
+            target.write_text(_text, encoding="utf-8")
         self._manifest_view = target
 
     def _manifest_component_line(self, label: str) -> int:
@@ -1002,14 +1015,8 @@ def write_reports(
     # duplicate api_matches.json is never written.
     report.api_matches_truncated = False
 
-    payload = report.model_dump()
-    if not call_graph:
-        payload = _prune_reach(payload)
-    (outdir / "report.json").write_text(
-        json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
     if json_only:
-        return
+        pass
     # Only the files this report links to get a viewer page; a location whose
     # page cannot be written renders as plain text instead of a dead link.
     node_info = disasm.method_nodes if call_graph else {}
@@ -1020,6 +1027,26 @@ def write_reports(
     links.prepare(
         _report_targets(report, node_info, dynamic_view["rows"]), node_info
     )
+    # Record unwritten viewer files in Limitations.
+    if getattr(links, "_unavailable", None):
+        report.limitations.append(
+            Limitation(
+                kind="unwritten_viewer_files",
+                message=(
+                    "Viewer pages that could not be written are shown as plain "
+                    "text instead of links."
+                ),
+                count=len(links._unavailable),
+            )
+        )
+    payload = report.model_dump()
+    if not call_graph:
+        payload = _prune_reach(payload)
+    (outdir / "report.json").write_text(
+        json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    if json_only:
+        return
     viewer_note = "viewer/<smali path>.html#L<line>"
     if config.full_report:
         features = report.features
@@ -1054,6 +1081,14 @@ def write_reports(
         loader=FileSystemLoader(str(TEMPLATE_DIR)),
         autoescape=True,
     )
+    # The HTML shows a short signal summary: name, status and at most three
+    # matching items.  ``exclusions`` (framework/library items that were not
+    # treated as evidence) stays in report.json for tooling and is never
+    # rendered.
+    manifest_signals_html = [
+        {key: value for key, value in signal.items() if key != "exclusions"}
+        for signal in report.manifest_signals
+    ]
     template = environment.get_template("report.html.j2")
     rendered = template.render(
         report=report,
@@ -1070,6 +1105,7 @@ def write_reports(
         loc=links.link,
         frame=links.frame,
         manifest_link=links.manifest_link,
+        manifest_signals=manifest_signals_html,
         status_order=list(_REPORT_STATUS_ORDER),
         inactive_features=sorted([f for f in report.features if f.status in ("not_detected", "not_evaluated")], key=finding_sort_key) if not config.full_report else [],
     )

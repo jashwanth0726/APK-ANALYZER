@@ -86,8 +86,21 @@ def read_asset(apk_path: Path, name: str, config: Config) -> bytes:
             raise ValueError(f"payload exceeds the size limit ({info.file_size} bytes)")
         if info.flag_bits & 0x1:
             info.flag_bits &= ~0x1
-        with archive.open(info) as handle:
-            data = handle.read(MAX_DECRYPT_BYTES + 1)
+        try:
+            with archive.open(info) as handle:
+                data = handle.read(MAX_DECRYPT_BYTES + 1)
+        except NotImplementedError:
+            # A non-standard compression method is an anti-analysis trick.
+            # Use the same lenient recovery phase 1 applies, never crash the
+            # whole run on an asset read.
+            from .extract import _read_entry_lenient
+
+            data, _method = _read_entry_lenient(apk_path, info, config)
+            if data is None:
+                raise ValueError(
+                    f"asset {name}: compression method {info.compress_type} is "
+                    "not standard and could not be recovered"
+                ) from None
     if len(data) > MAX_DECRYPT_BYTES:
         raise ValueError("payload exceeds the size limit")
     return data

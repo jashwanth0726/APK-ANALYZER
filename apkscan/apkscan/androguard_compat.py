@@ -310,6 +310,17 @@ class MethodInfo:
     def is_static(self) -> bool:
         return "static" in self.access_flags.split()
 
+    @property
+    def registers_size(self) -> int | None:
+        """Total register count of the method's code (parameters included)."""
+        try:
+            code = self._method.get_code()
+            if code is None:
+                return None
+            return int(code.get_registers_size())
+        except Exception:  # pragma: no cover - depends on the DEX
+            return None
+
     def instructions(self) -> Iterator[ResolvedInstruction]:
         try:
             pairs = self._method.get_instructions_idx()

@@ -19,6 +19,12 @@ from ..models import RegistryIssue
 log = get_logger(__name__)
 
 TIERS = ("primary", "supporting", "contextual", "generic")
+#: Operations a provider sink can perform on the data behind a content Uri.
+PROVIDER_OPERATIONS = ("read", "write", "delete", "open", "observe")
+#: How the sink's Uri argument is expressed.
+URI_ARG_KINDS = ("uri", "authority")
+#: URI resolution levels a provider_access clause may accept.
+URI_RESOLUTIONS = ("resolved", "partial")
 _GESTURE_CLASS = "Landroid/accessibilityservice/GestureDescription;"
 _GESTURE_BUILDER = "Landroid/accessibilityservice/GestureDescription$Builder;"
 
@@ -38,6 +44,39 @@ class ApiEntry:
     @property
     def is_class_reference(self) -> bool:
         return self.member_type == "class"
+
+
+@dataclass(slots=True)
+class ProviderSinkDef:
+    """One content-provider entry point and the argument that carries its Uri."""
+
+    sink_id: str
+    class_descriptor: str
+    method_name: str
+    match_type: str
+    match_mode: str
+    uri_index: int
+    uri_kind: str
+    operation: str
+    descriptors: tuple[str, ...] = ()
+
+    def as_api_entry(self) -> ApiEntry:
+        """Present the sink to the matcher as an ordinary API signature.
+
+        Matching, origin classification, the evidence contract and
+        reachability annotation are shared with API hits; the URI phase only
+        adds the argument resolution on top of the resulting hit.
+        """
+        return ApiEntry(
+            api_id=self.sink_id,
+            class_descriptor=self.class_descriptor,
+            member_name=self.method_name,
+            member_type="method",
+            match_type=self.match_type,
+            match_mode=self.match_mode,
+            descriptors=self.descriptors,
+            api_source="android_sdk",
+        )
 
 
 @dataclass
@@ -138,6 +177,19 @@ class Registries:
     library_fingerprints_meta: dict[str, Any] = field(default_factory=dict)
     api_registry_name: str = ""
     feature_registry_name: str = ""
+    #: ``provider_sinks`` from the API registry, plus matcher-facing entries.
+    provider_sinks: list[ProviderSinkDef] = field(default_factory=list)
+    provider_sink_by_id: dict[str, ProviderSinkDef] = field(default_factory=dict)
+    sink_entries: list[ApiEntry] = field(default_factory=list)
+    #: Provider authority -> resource id (``other`` for providers the registry
+    #: deliberately does not model).
+    uri_authorities: dict[str, str] = field(default_factory=dict)
+    #: ``(class descriptor, static field name)`` -> provider authority.
+    uri_fields: dict[tuple[str, str], str] = field(default_factory=dict)
+    #: Resource id -> human description, from ``uri_resources.resources``.
+    uri_resource_names: dict[str, str] = field(default_factory=dict)
+    #: Authority used for any authority the table does not name.
+    uri_default_resource: str = "other"
 
     @property
     def library_prefixes(self) -> tuple[str, ...]:
@@ -161,6 +213,12 @@ class Registries:
 
     def technique(self, technique_id: str) -> TechniqueDef | None:
         return self.techniques.get(technique_id)
+
+    def resource_for_authority(self, authority: str) -> str:
+        """Map a provider authority to a resource id (``other`` when unknown)."""
+        return self.uri_authorities.get(
+            authority.strip().lower(), self.uri_default_resource
+        )
 
 
 def _normalize_api_entry(raw: dict[str, Any], issues: list[RegistryIssue]) -> ApiEntry:
@@ -401,6 +459,134 @@ def _load_packer_fingerprints(
     return entries
 
 
+def _load_provider_sinks(
+    payload: dict[str, Any], issues: list[RegistryIssue]
+) -> tuple[list[ProviderSinkDef], dict[str, ProviderSinkDef]]:
+    """Parse ``provider_sinks``; a malformed sink is reported, never fatal."""
+    sinks: list[ProviderSinkDef] = []
+    by_id: dict[str, ProviderSinkDef] = {}
+    for index, raw in enumerate(payload.get("provider_sinks") or []):
+        if not isinstance(raw, dict):
+            issues.append(
+                RegistryIssue(
+                    code="provider_sink_invalid",
+                    severity="error",
+                    message=f"provider sink entry {index} is not an object",
+                )
+            )
+            continue
+        sink_id = str(raw.get("sink_id") or "")
+        descriptor = str(raw.get("class_descriptor") or "")
+        method_name = str(raw.get("method_name") or "")
+        operation = str(raw.get("operation") or "")
+        uri_arg = raw.get("uri_arg") if isinstance(raw.get("uri_arg"), dict) else {}
+        kind = str(uri_arg.get("kind") or "uri")
+        try:
+            uri_index = int(uri_arg.get("index") or 0)
+        except (TypeError, ValueError):
+            uri_index = -1
+        problems: list[str] = []
+        if not sink_id:
+            problems.append("missing sink_id")
+        if not (descriptor.startswith("L") and descriptor.endswith(";")):
+            problems.append(f"bad class_descriptor {descriptor!r}")
+        if not method_name:
+            problems.append("missing method_name")
+        if operation not in PROVIDER_OPERATIONS:
+            problems.append(f"unknown operation {operation!r}")
+        if kind not in URI_ARG_KINDS:
+            problems.append(f"unknown uri_arg kind {kind!r}")
+        if uri_index < 0:
+            problems.append("uri_arg index must be a non-negative integer")
+        if problems:
+            issues.append(
+                RegistryIssue(
+                    code="provider_sink_invalid",
+                    severity="error",
+                    message=f"provider sink {sink_id or index}: " + "; ".join(problems),
+                    context={"sink_id": sink_id, "index": index},
+                )
+            )
+            continue
+        sink_def = ProviderSinkDef(
+            sink_id=sink_id,
+            class_descriptor=descriptor,
+            method_name=method_name,
+            match_type=str(raw.get("match_type") or "method_invocation"),
+            match_mode=str(raw.get("match_mode") or "all_overloads"),
+            uri_index=uri_index,
+            uri_kind=kind,
+            operation=operation,
+            descriptors=tuple(raw.get("descriptors") or ()),
+        )
+        if sink_id in by_id:
+            issues.append(
+                RegistryIssue(
+                    code="duplicate_provider_sink_id",
+                    severity="error",
+                    message=f"duplicate provider sink id {sink_id}",
+                    context={"sink_id": sink_id},
+                )
+            )
+            continue
+        sinks.append(sink_def)
+        by_id[sink_id] = sink_def
+    return sinks, by_id
+
+
+def _load_uri_resources(
+    payload: dict[str, Any], issues: list[RegistryIssue]
+) -> tuple[dict[str, str], dict[tuple[str, str], str], dict[str, str], str]:
+    """Parse the ``uri_resources`` tables (authorities, fields, resources)."""
+    section = payload.get("uri_resources")
+    if not isinstance(section, dict):
+        return {}, {}, {}, "other"
+    authorities: dict[str, str] = {}
+    for authority, resource in (section.get("authorities") or {}).items():
+        if not isinstance(authority, str) or not isinstance(resource, str) or not resource:
+            issues.append(
+                RegistryIssue(
+                    code="uri_resource_invalid",
+                    severity="error",
+                    message=f"authority entry {authority!r} must map to a resource string",
+                )
+            )
+            continue
+        authorities[authority.strip().lower()] = resource
+    fields: dict[tuple[str, str], str] = {}
+    for index, raw in enumerate(section.get("fields") or []):
+        if not isinstance(raw, dict):
+            issues.append(
+                RegistryIssue(
+                    code="uri_resource_invalid",
+                    severity="error",
+                    message=f"uri field entry {index} is not an object",
+                )
+            )
+            continue
+        descriptor = str(raw.get("class_descriptor") or "")
+        name = str(raw.get("field_name") or "")
+        authority = str(raw.get("authority") or "").lower()
+        if not (descriptor.startswith("L") and descriptor.endswith(";")) or not name or not authority:
+            issues.append(
+                RegistryIssue(
+                    code="uri_resource_invalid",
+                    severity="error",
+                    message=f"uri field entry {index} needs class_descriptor, field_name and authority",
+                    context={"index": index},
+                )
+            )
+            continue
+        fields[(descriptor, name)] = authority
+    names = {
+        str(key): str(value)
+        for key, value in (section.get("resources") or {}).items()
+        if isinstance(key, str)
+    }
+    default = str(section.get("default_resource") or "other")
+    return authorities, fields, names, default
+
+
 def load_registries(registry_dir: Path | str) -> Registries:
     """Load the API and feature registries from ``registry_dir``."""
     root = Path(registry_dir)
@@ -499,6 +685,24 @@ def load_registries(registry_dir: Path | str) -> Registries:
             feature.techniques.append(technique)
         features.append(feature)
 
+    provider_sinks, provider_sink_by_id = _load_provider_sinks(api_meta, issues)
+    uri_authorities, uri_fields, uri_resource_names, uri_default_resource = (
+        _load_uri_resources(api_meta, issues)
+    )
+    for sink_def in provider_sinks:
+        if sink_def.uri_kind == "authority" and sink_def.uri_index != 0:
+            issues.append(
+                RegistryIssue(
+                    code="provider_sink_invalid",
+                    severity="error",
+                    message=(
+                        f"{sink_def.sink_id} takes an authority string; its uri_arg index "
+                        "must be 0 (an authority is a String, not a Uri object)"
+                    ),
+                    context={"sink_id": sink_def.sink_id},
+                )
+            )
+
     registries = Registries(
         api_entries=entries,
         api_by_id=api_by_id,
@@ -523,11 +727,20 @@ def load_registries(registry_dir: Path | str) -> Registries:
         library_fingerprints_meta=library_meta,
         api_registry_name=api_name,
         feature_registry_name=feature_name,
+        provider_sinks=provider_sinks,
+        provider_sink_by_id=provider_sink_by_id,
+        sink_entries=[sink.as_api_entry() for sink in provider_sinks],
+        uri_authorities=uri_authorities,
+        uri_fields=uri_fields,
+        uri_resource_names=uri_resource_names,
+        uri_default_resource=uri_default_resource,
     )
     _seed_framework_ancestors(registries)
     log.debug(
-        "loaded registries: %d APIs, %d features, %d techniques, %d indicator sets",
+        "loaded registries: %d APIs, %d provider sinks, %d features, %d techniques, "
+        "%d indicator sets",
         len(entries),
+        len(provider_sinks),
         len(features),
         len(techniques),
         len(registries.indicator_sets),

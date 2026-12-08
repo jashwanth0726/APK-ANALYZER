@@ -29,7 +29,10 @@
   details > summary::-webkit-details-marker { display:none; }
   details[open] > summary { border-bottom:1px solid var(--line); background:#1a232d; }
   .body { padding:12px 16px 16px; }
-  table { border-collapse:collapse; width:100%; margin:8px 0 14px; font-size:12.5px; }
+  html, body { overflow-x: hidden; }
+  table { table-layout: fixed; border-collapse:collapse; width:100%; margin:8px 0 14px; font-size:12.5px; overflow: hidden; }
+  th, td { word-break: break-word; overflow-wrap: anywhere; }
+  .mono { word-break: break-all; overflow-wrap: anywhere; }
   th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
   th { color:var(--muted); font-weight:500; text-transform:uppercase; font-size:10.5px; letter-spacing:.06em; }
   a { color:#7cc4ff; text-decoration:none; }
@@ -59,7 +62,14 @@
 </head>
 <body>
 {% macro code_link(rel, line, label) %}{% if label %}{{ loc(rel, line, label) }}{% else %}<span class="muted">&mdash;</span>{% endif %}{% endmacro %}
-{% macro class_method(rel, line, class_name, method) %}<span class="mono">{{ code_link(rel, line, class_name) }}</span><br><span class="muted mono">{{ code_link(rel, line, method) }}</span>{% endmacro %}
+{% macro class_method(rel, line, class_name, method) %}{% set cn = class_name|string %}{% if cn|length > 70 %}<span class="mono" title="{{ cn }}">{{ loc(rel, line, cn[:30] ~ '...' ~ cn[-40:]) }} <button type="button" class="copy-btn" onclick="navigator.clipboard.writeText('{{ cn }}')">copy</button></span>{% else %}<span class="mono" title="{{ cn }}">{{ loc(rel, line, cn) }}</span>{% endif %}<br><span class="muted mono">{{ loc(rel, line, method) }}</span>{% endmacro %}
+{#- Evidence always shows class AND method next to the link, so identical
+    method names in different (obfuscated) classes stay unambiguous. -#}
+{#- Provider evidence links the feature line first (the instruction that
+    supplies the authority literal, possibly in another method or class) and
+    the sink call as a second, smaller link. -#}
+{% macro evidence_method(item) %}{% if item.feature_location and item.feature_location.smali_file %}{{ class_method(item.feature_location.smali_file, item.feature_location.line, item.feature_location.class_label or item.class_name or "—", item.feature_location.method or "—") }}{% if item.sink_location and item.sink_location.smali_file and (item.sink_location.method != item.feature_location.method or item.sink_location.class_name != item.feature_location.class_name) %}<br><span class="muted">sink in {{ item.sink_location.class_label }} &rarr; {{ item.sink_location.method }}</span>{% endif %}{% elif item.location and item.location.smali_file %}{{ class_method(item.location.smali_file, item.line, item.class_name or "—", item.method or item.caller_method or "—") }}{% else %}<span class="mono">{{ item.class_name or "—" }} &rarr; {{ item.method or item.caller_method or "—" }}</span>{% endif %}{% endmacro %}
+{% macro evidence_line(item) %}{% if item.feature_location and item.feature_location.smali_file %}{% set label = "line " ~ item.feature_location.line %}{% if item.feature_shows %}{% set label = label ~ " · " ~ item.feature_shows %}{% endif %}{{ loc(item.feature_location.smali_file, item.feature_location.line, label) }}{% if item.sink_location and item.sink_location.smali_file and (item.sink_location.line != item.feature_location.line or item.sink_location.smali_file != item.feature_location.smali_file) %}<br><span class="muted">call: {{ loc(item.sink_location.smali_file, item.sink_location.line, "line " ~ item.sink_location.line) }}</span>{% endif %}{% elif item.location and item.location.smali_file %}{{ loc(item.location.smali_file, item.line, "line " ~ item.line) }}{% else %}{{ item.line or "—" }}{% endif %}{% endmacro %}
 {% macro api_table(title, hits, cap) %}
 <div class="subhead">{{ title }}{% if hits %} ({{ hits|length }}){% endif %}</div>
 {% if hits %}
@@ -107,30 +117,15 @@
 </header>
 <div class="wrap">
 
-{% if not call_graph %}
-<div class="banner info">
-  <h3>Reachability not analysed (run with --call-graph)</h3>
-  <p>Every class, method and <code>invoke-*</code> instruction was scanned and matched. Technique statuses rest on origin evidence only: app-origin evidence counts, library and unknown-origin evidence stays weak. No call graph, entry points or dead-code analysis was computed.</p>
-</div>
-{% endif %}
-
 <h2>What this report separates</h2>
 <table>
   <tr><th>Concept</th><th>This sample</th><th>Meaning</th></tr>
   <tr><td>API presence</td><td>{{ report.stats.api_hits }} hit(s), {{ report.stats.distinct_api_ids }} distinct API id(s)</td><td>An instruction or declaration matches a registry API. Never proof of malware or of execution.</td></tr>
   <tr><td>Code origin</td><td>{{ report.stats.app_origin_hits }} app / {{ report.stats.library_origin_hits }} library / {{ report.stats.unknown_origin_hits }} unknown</td><td>Who wrote the calling class, with confidence and reasons. A package name is a hint, never proof.</td></tr>
-  <tr><td>Modelled reachability</td><td>{% if call_graph %}{{ report.stats.reachable_hits }} reachable / {{ report.stats.unreachable_hits }} not reached / {{ report.stats.unknown_reach_hits }} unknown{% else %}not analysed{% endif %}</td><td>A static call graph from entry points. Not evidence that the code ran.</td></tr>
+  {% if call_graph %}<tr><td>Modelled reachability</td><td>{{ report.stats.reachable_hits }} reachable / {{ report.stats.unreachable_hits }} not reached / {{ report.stats.unknown_reach_hits }} unknown</td><td>A static call graph from entry points. Not evidence that the code ran.</td></tr>{% endif %}
   <tr><td>Runtime execution</td><td>{{ report.runtime_execution.status or "not_evaluated" }}</td><td>The sample is never executed, installed or emulated.</td></tr>
   <tr><td>Coverage</td><td>{{ report.coverage.analysis or "complete" }}</td><td>Which layers were analysed: extraction, manifest, DEX, native, payloads, graph.</td></tr>
 </table>
-
-{% if dynamic and dynamic.present %}
-<div class="banner dynamic">
-  <h3>Dynamic code loading is present in this app</h3>
-  <p>{{ dynamic.summary }}</p>
-  {% if dynamic.reachability_used %}<p class="muted">Selected call-site reachability is shown below; all call sites are in report.json.</p>{% endif %}
-</div>
-{% endif %}
 
 {% if report.analysis_completeness != "complete" %}
 <div class="banner {{ report.analysis_completeness }}">
@@ -182,20 +177,26 @@
 {% endif %}
 {% endif %}
 
-{% if report.manifest.components %}
-<h2>Manifest components ({{ report.manifest.components|length }})</h2>
-<p class="section-note">Every declared component, linked to its line in {{ manifest_link() }}.</p>
+{% if report.manifest.available %}
+{% set exported_components = report.manifest.components|selectattr("exported")|list %}
+{% set guarded_components = exported_components|selectattr("permission")|list %}
+<h2>Exported components with a permission guard ({{ guarded_components|length }} of {{ exported_components|length }} exported, {{ report.manifest.components|length }} total)</h2>
+<p class="section-note">Only components another app can start <em>and</em> that require a permission to do so: exported (<code>android:exported="true"</code>, or an intent filter on a targetSdk below 31) with a non-empty <code>android:permission</code>. Exported components without a guard are counted above; the full declared list is in report.json.</p>
+{% if guarded_components %}
 <table>
-  <tr><th>Name</th><th>Type</th><th>Exported</th><th>Source</th></tr>
-  {% for component in report.manifest.components[:60] %}
+  <tr><th>Name</th><th>Type</th><th>Permission guard</th><th>Source</th></tr>
+  {% for component in guarded_components %}
   <tr>
     <td>{{ manifest_link(component.name) }}</td>
-    <td>{{ component.type }}</td>
-    <td>{{ "yes" if component.exported else "no" }}</td>
+    <td>{{ component.type }}{% if component.exported_implicit %}<br><span class="muted">implicit export</span>{% endif %}</td>
+    <td class="mono">{{ component.permission }}</td>
     <td>{{ manifest_link() }}</td>
   </tr>
   {% endfor %}
 </table>
+{% else %}
+<p class="muted">No exported component with a permission guard.</p>
+{% endif %}
 {% endif %}
 
 {% if report.renamed_libraries %}
@@ -273,7 +274,7 @@
   <tr><th>Class &rarr; method</th><th>Algorithm</th><th>Key source</th><th>Key length</th><th>Asset</th><th>Location</th></tr>
   {% for item in behaviours.get("payload_decryption") %}
   <tr>
-    <td class="mono">{{ class_method(item.smali_file, item.line, item.class, item.method) }}</td>
+    <td class="mono">{{ class_method(item.smali_file, item.line, item.class, item.method) }}{% if item.dex_source and item.dex_source != 'base' %}<br><span class="muted">from payload: {{ item.dex_source }}</span>{% endif %}</td>
     <td class="mono">{{ item.algorithm or "unknown" }}</td>
     <td>{{ item.key_source }}</td>
     <td>{{ item.key_length }}</td>
@@ -289,7 +290,7 @@
   <tr><th>Class &rarr; method</th><th>Steps</th><th>REQUEST_INSTALL_PACKAGES</th><th>Location</th></tr>
   {% for item in behaviours.get("installer_session") %}
   <tr>
-    <td class="mono">{{ class_method(item.smali_file, item.line, item.class, item.method) }}</td>
+    <td class="mono">{{ class_method(item.smali_file, item.line, item.class, item.method) }}{% if item.dex_source and item.dex_source != 'base' %}<br><span class="muted">from payload: {{ item.dex_source }}</span>{% endif %}</td>
     <td class="mono muted">{{ item.steps|join(" &rarr; ") }}</td>
     <td>{{ "declared" if item.permission_declared else "not declared" }}</td>
     <td>{{ loc(item.smali_file, item.line, item.smali_file ~ ":" ~ item.line) }}</td>
@@ -303,7 +304,7 @@
   <tr><th>Class &rarr; method</th><th>State</th><th>Target</th><th>Launcher activity</th><th>Location</th></tr>
   {% for item in behaviours.get("component_toggle") %}
   <tr>
-    <td class="mono">{{ class_method(item.smali_file, item.line, item.class, item.method) }}</td>
+    <td class="mono">{{ class_method(item.smali_file, item.line, item.class, item.method) }}{% if item.dex_source and item.dex_source != 'base' %}<br><span class="muted">from payload: {{ item.dex_source }}</span>{% endif %}</td>
     <td>{{ item.state_name }}{% if item.state is not none %} ({{ item.state }}){% endif %}</td>
     <td class="mono muted">{{ item.target or "unresolved" }}</td>
     <td>{{ "yes" if item.target_launcher else "no" }}</td>
@@ -313,6 +314,61 @@
 </table>
 {% endif %}
 {% endif %}
+
+{#- Dynamic code loading sits directly after the behaviour findings section:
+    the summary banner first, then the findings table. -#}
+{% if dynamic and dynamic.present %}
+<div class="banner dynamic">
+  <h3>Dynamic code loading is present in this app</h3>
+  <p>{{ dynamic.summary }}</p>
+  {% if dynamic.reachability_used %}<p class="muted">Selected call-site reachability is shown below; all call sites are in report.json.</p>{% endif %}
+</div>
+{% endif %}
+{% if dynamic and dynamic_view.total %}
+<h2>Dynamic code loading</h2>
+<p class="section-note">Class loaders, native loaders, reflective lookups and package installers found while disassembling. Detection always runs, with or without <code>--call-graph</code>. A constant loaded target is shown with its value; anything computed at runtime stays unresolved.</p>
+{% if dynamic_view.omitted %}
+<p class="notice">Showing {{ dynamic_view.shown }} of {{ dynamic_view.total }} dynamic loading and reflection findings. The remaining {{ dynamic_view.omitted }} findings are available in report.json.</p>
+{% elif dynamic_view.total %}
+<p class="muted">Showing all {{ dynamic_view.total }} dynamic loading and reflection findings. Full details are in report.json.</p>
+{% endif %}
+<details><summary>Selected dynamic loading and reflection findings ({{ dynamic_view.shown }})</summary><div class="body">
+<table id="dynamic-findings">
+  <tr><th>Kind</th><th>API</th><th>Class &rarr; method</th><th>Target / state</th><th>Origin</th>{% if call_graph %}<th>Reachability</th>{% endif %}<th>Location</th></tr>
+  {% for site in dynamic_view.rows %}
+  <tr>
+    <td>{{ site.kind_label }}</td>
+    <td class="mono">{{ site.api }}</td>
+    <td class="mono">{{ class_method(site.smali_file, site.line, site.class, site.method) }}</td>
+    <td class="mono">{% if site.constant %}{{ site.constant }}{% elif site.constant_state %}<span class="muted">{{ site.constant_state }}</span>{% else %}&mdash;{% endif %}</td>
+    <td>{{ site.origin }}{% if site.dex_source and site.dex_source != "base" %}<br><span class="muted">from payload: {{ site.dex_source }}</span>{% endif %}</td>
+    {% if call_graph %}<td class="muted">{{ site.reach_class or "unknown" }}</td>{% endif %}
+    <td>{{ loc(site.smali_file, site.line, site.smali_file ~ ":" ~ site.line) }}</td>
+  </tr>
+  {% endfor %}
+</table>
+</div></details>
+{% endif %}
+
+{% if report.payload_inventory %}
+<h2>Payload analysis</h2>
+<p class="section-note">One row per payload entry followed into the sample. DEX count, classes and features are reported in report.json.</p>
+<table>
+  <tr><th>Path</th><th>Layers</th><th>Outcome</th><th>DEX count</th><th>Classes</th><th>Features found</th></tr>
+  {% for item in report.payload_inventory[:50] %}
+  <tr>
+    <td class="mono" title="{{ item.path }}">{{ (item.path or '')|replace('!', ' -> ') }}</td>
+    <td class="mono">{{ item.layers or item.path }}</td>
+    <td>{% if item.outcome == 'encrypted_or_unknown' %}encrypted - not analysed (use --try-static-decrypt for literal-key cases){% elif item.outcome == 'unpacked_valid_dex' %}analysed{% elif item.outcome == 'unpacked_other' %}analysed{% elif item.outcome == 'failed' %}invalid{% elif item.outcome == 'not_unpacked' %}not unpacked{% else %}{{ item.outcome }}{% endif %}</td>
+    <td>{{ item.dex_count if item.dex_count is not none else '—' }}</td>
+    <td>{{ item.classes if item.classes is not none else '—' }}</td>
+    <td>{{ item.features if item.features is not none else '—' }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% if report.payload_inventory|length > 50 %}<p class="muted">showing 50 of {{ report.payload_inventory|length }}; full list in report.json</p>{% endif %}
+{% endif %}
+
 {% if behaviours.get("static_decrypt") %}
 <h2>Static decryption (opt-in)</h2>
 <table>
@@ -361,17 +417,16 @@
 {% endfor %}
 {% endif %}
 
-{% if report.manifest_signals %}
+{% if manifest_signals %}
 <h2>Manifest signals</h2>
 <p class="section-note">Manifest-only overlay. These signals annotate the sample and never change a technique status.</p>
 <table>
-  <tr><th>Signal</th><th>Severity</th><th>Description</th><th>Matching manifest items</th></tr>
-  {% for signal in report.manifest_signals %}
+  <tr><th>Signal</th><th>Status</th><th>Matched manifest items</th></tr>
+  {% for signal in manifest_signals %}
   <tr>
     <td><strong>{{ signal.name }}</strong><br><span class="mono muted">{{ signal.signal_id }}</span>{% if signal.mitre %}<br><span class="muted">MITRE {{ signal.mitre|join(", ") }}</span>{% endif %}</td>
     <td>{{ signal.severity }}</td>
-    <td class="muted">{{ signal.description }}</td>
-    <td class="mono muted">{{ signal.matched|join("; ") }}{% if signal.exclusions %}<br><span class="muted">excluded: {{ signal.exclusions|join("; ") }}</span>{% endif %}</td>
+    <td class="mono muted">{{ signal.matched[:3]|join("; ") }}{% if signal.matched|length > 3 %}<br><span class="muted">+{{ signal.matched|length - 3 }} more</span>{% endif %}</td>
   </tr>
   {% endfor %}
 </table>
@@ -433,11 +488,14 @@
           {% endfor %}
         </table>
         {% endif %}
+        {% if technique.fields_read %}
+        <p class="section-note">Fields read: <strong>{{ technique.fields_read|join(", ") }}</strong></p>
+        {% endif %}
         {% if technique.evidence %}
         {% if call_graph %}
         <div class="subhead">Evidence (origin / reachability / API / class &rarr; method / line)</div>
         <table>
-          <tr><th>Kind</th><th>Detail</th><th>Origin</th><th>Reachability</th><th>Entry path / intent frame</th><th>API</th><th>Class</th><th>Method</th><th>Location</th></tr>
+          <tr><th>Kind</th><th>Detail</th><th>Origin</th><th>Reachability</th><th>Entry path / intent frame</th><th>API</th><th>Class &rarr; method</th><th>Line</th></tr>
           {% for item in technique.evidence[:30] %}
           <tr>
             <td class="mono">{{ item.kind }}</td>
@@ -446,25 +504,23 @@
             <td>{% if item.reachable is true %}<span class="pass">{{ item.reach_class or "reachable" }}</span>{% elif item.reachable is false %}<span class="fail">not reached</span>{% else %}<span class="muted">{{ item.reach_class or "unknown" }}</span>{% endif %}{% if item.reach_intent_frame %}<br><span class="mono muted" style="font-size:10px">intent: {{ item.reach_intent_frame }}</span>{% endif %}</td>
             <td class="mono muted" style="font-size:10px">{% for node in item.reach_path %}{{ frame(node) }}{% if not loop.last %} &rarr; {% endif %}{% else %}&mdash;{% endfor %}</td>
             <td class="mono">{{ item.api_id or "—" }}</td>
-            <td class="mono">{% if item.location and item.location.smali_file %}{{ loc(item.location.smali_file, item.line, item.class_name or "—") }}{% else %}{{ item.class_name or "—" }}{% endif %}</td>
-            <td class="mono">{% if item.location and item.location.smali_file %}{{ loc(item.location.smali_file, item.line, item.method or "—") }}{% else %}{{ item.method or "—" }}{% endif %}</td>
-            <td>{% if item.location and item.location.smali_file %}{{ loc(item.location.smali_file, item.line, item.line) }}{% else %}{{ item.line or "—" }}{% endif %}</td>
+            <td class="mono">{{ evidence_method(item) }}</td>
+            <td>{{ evidence_line(item) }}</td>
           </tr>
           {% endfor %}
         </table>
         {% else %}
         <div class="subhead">Evidence (origin / API / class &rarr; method / line)</div>
         <table>
-          <tr><th>Kind</th><th>Detail</th><th>Origin</th><th>API</th><th>Class</th><th>Method</th><th>Location</th></tr>
+          <tr><th>Kind</th><th>Detail</th><th>Origin</th><th>API</th><th>Class &rarr; method</th><th>Line</th></tr>
           {% for item in technique.evidence[:30] %}
           <tr>
             <td class="mono">{{ item.kind }}</td>
             <td class="muted">{{ item.detail }}</td>
-            <td>{{ item.origin or "—" }}</td>
+            <td>{{ item.origin or "—" }}{% if item.dex_source and item.dex_source != "base" %}<br><span class="muted">from payload: {{ item.dex_source }}</span>{% endif %}</td>
             <td class="mono">{{ item.api_id or "—" }}</td>
-            <td class="mono">{% if item.location and item.location.smali_file %}{{ loc(item.location.smali_file, item.line, item.class_name or "—") }}{% else %}{{ item.class_name or "—" }}{% endif %}</td>
-            <td class="mono">{% if item.location and item.location.smali_file %}{{ loc(item.location.smali_file, item.line, item.method or "—") }}{% else %}{{ item.method or "—" }}{% endif %}</td>
-            <td>{% if item.location and item.location.smali_file %}{{ loc(item.location.smali_file, item.line, item.line) }}{% else %}{{ item.line or "—" }}{% endif %}</td>
+            <td class="mono">{{ evidence_method(item) }}</td>
+            <td>{{ evidence_line(item) }}</td>
           </tr>
           {% endfor %}
         </table>
@@ -549,33 +605,6 @@
 {% if inactive_features %}
 <details><summary><strong>Not detected / not evaluated ({{ inactive_features|length }})</strong></summary><div class="body"><p class="muted">Absence of evidence is not proof of absence. Full technique evidence is in report.json.</p><table><tr><th>Feature</th><th>Status</th><th>Severity</th></tr>{% for feature in inactive_features %}<tr><td>{{ feature.feature_id }} {{ feature.feature_name }}</td><td>{{ feature.status }}</td><td>{{ feature.severity }}</td></tr>{% endfor %}</table></div></details>
 {% endif %}
-
-{% if dynamic %}
-<h2>Dynamic code loading</h2>
-<p class="section-note">Class loaders, native loaders, reflective lookups and package installers found while disassembling. Detection always runs, with or without <code>--call-graph</code>. A constant loaded target is shown with its value; anything computed at runtime stays unresolved.</p>
-{% if dynamic_view.omitted %}
-<p class="notice">Showing {{ dynamic_view.shown }} of {{ dynamic_view.total }} dynamic loading and reflection findings. The remaining {{ dynamic_view.omitted }} findings are available in report.json.</p>
-{% elif dynamic_view.total %}
-<p class="muted">Showing all {{ dynamic_view.total }} dynamic loading and reflection findings. Full details are in report.json.</p>
-{% endif %}
-<details><summary>Selected dynamic loading and reflection findings ({{ dynamic_view.shown }})</summary><div class="body">
-<table id="dynamic-findings">
-  <tr><th>Kind</th><th>API</th><th>Class &rarr; method</th><th>Target / state</th><th>Origin</th>{% if call_graph %}<th>Reachability</th>{% endif %}<th>Location</th></tr>
-  {% for site in dynamic_view.rows %}
-  <tr>
-    <td>{{ site.kind_label }}</td>
-    <td class="mono">{{ site.api }}</td>
-    <td class="mono">{{ class_method(site.smali_file, site.line, site.class, site.method) }}</td>
-    <td class="mono">{% if site.constant %}{{ site.constant }}{% elif site.constant_state %}<span class="muted">{{ site.constant_state }}</span>{% else %}&mdash;{% endif %}</td>
-    <td>{{ site.origin }}</td>
-    {% if call_graph %}<td class="muted">{{ site.reach_class or "unknown" }}</td>{% endif %}
-    <td>{{ loc(site.smali_file, site.line, site.smali_file ~ ":" ~ site.line) }}</td>
-  </tr>
-  {% endfor %}
-</table>
-</div></details>
-{% endif %}
-
 
 {% if call_graph and report.why_not_detected %}
 <details><summary><strong>Why not detected ({{ report.why_not_detected|length }})</strong></summary><div class="body">
@@ -683,13 +712,47 @@
 {% endif %}
 
 <h2>Extraction findings</h2>
-<ul class="issues">
-  {% for finding in report.extraction.findings %}
-  <li><code>{{ finding.code }}</code> <span class="muted">{{ finding.message }}</span></li>
-  {% else %}
-  <li class="muted">No extraction findings.</li>
+{% set _findings = report.extraction.findings or [] %}
+{% if _findings %}
+  {% for kind, rows in _findings|groupby('code') %}
+    <div class="subhead">{{ kind }} ({{ rows|length }})</div>
+    {% set _sorted = rows|sort(attribute='detail.entropy', reverse=True)|sort(attribute='severity') %}
+    {% set _shown = _sorted[:10] %}
+    {% set _rest = _sorted[10:] %}
+    <table>
+      <tr><th>Severity</th><th>Kind</th><th>Path</th><th>Detail</th><th>Size</th><th>Entropy</th></tr>
+      {% for finding in _shown %}
+      <tr>
+        <td>{{ finding.severity }}</td>
+        <td class="mono">{{ finding.code }}</td>
+        <td class="mono" title="{{ finding.path }}">{{ (finding.path or '')|replace('!', ' -> ') }}</td>
+        <td class="muted">{{ finding.message }}</td>
+        <td>{{ finding.detail.size if finding.detail and finding.detail.size is not none else '—' }}</td>
+        <td>{{ finding.detail.entropy if finding.detail and finding.detail.entropy is not none else '—' }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+    {% if _rest %}
+    <details><summary>show {{ _rest|length }} more</summary><div class="body">
+    <table>
+      <tr><th>Severity</th><th>Kind</th><th>Path</th><th>Detail</th><th>Size</th><th>Entropy</th></tr>
+      {% for finding in _rest %}
+      <tr>
+        <td>{{ finding.severity }}</td>
+        <td class="mono">{{ finding.code }}</td>
+        <td class="mono" title="{{ finding.path }}">{{ (finding.path or '')|replace('!', ' -> ') }}</td>
+        <td class="muted">{{ finding.message }}</td>
+        <td>{{ finding.detail.size if finding.detail and finding.detail.size is not none else '—' }}</td>
+        <td>{{ finding.detail.entropy if finding.detail and finding.detail.entropy is not none else '—' }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+    </div></details>
+    {% endif %}
   {% endfor %}
-</ul>
+{% else %}
+<p class="muted">No extraction findings.</p>
+{% endif %}
 
 <p class="muted">Every location link opens {{ viewer_note }}, a static HTML copy of the class with numbered lines; the target line is anchored. Raw files live under <code>disasm/</code>. A location whose viewer page could not be written is shown as plain text, never as a dead link.</p>
 </div>

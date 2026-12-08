@@ -361,14 +361,16 @@ def test_debug_writes_the_internal_artefacts(tmp_path):
     assert not (sample / "api_matches.json").exists()
 
 
-def test_normal_mode_states_reachability_was_not_analysed(tmp_path):
+def test_normal_mode_keeps_reachability_out_of_the_html(tmp_path):
+    """report.json still records the mode; the HTML no longer banners it."""
     apk = build_callgraph.four_case_apk(tmp_path)
     sample = _analyze(tmp_path, apk)
     report = json.loads((sample / "report.json").read_text(encoding="utf-8"))
     assert report["mode"] == "normal"
     assert report["coverage"]["graph"]["status"] == "not_analysed"
     html = (sample / "report.html").read_text(encoding="utf-8")
-    assert "Reachability not analysed" in html
+    assert "Reachability not analysed" not in html
+    assert "Modelled reachability" not in html
 
 
 # ---------------------------------------------------------------------------

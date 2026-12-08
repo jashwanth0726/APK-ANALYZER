@@ -223,7 +223,8 @@ normal mode every class, method and `invoke-*` instruction is still scanned and
 matched, origin is classified, and the engine applies manifest/indicator/arg/
 primitive rules. What does *not* happen is the call graph: no edges, no entry
 points, no `reach_*` fields, no `reachability` object and no reachability
-section — `report.html` says "Reachability not analysed (run with --call-graph)".
+section. The HTML carries no reachability banner or "not analysed" row in normal
+mode; `report.json` still records `mode: "normal"` and the coverage status.
 
 With `--call-graph` the graph is built in the same disassembly pass as the hits
 (so a 700k-instruction APK costs one pass, not two): every `invoke-*` is an
@@ -352,14 +353,25 @@ never changes a status. Each signal is:
 
 ```json
 {
-  "signal_id": "SIG_USAGE_STATS",
-  "name": "Usage-access permission",
-  "severity": "medium",
-  "mitre": ["T1430"],
+  "signal_id": "SIG_NOTIFICATION_LISTENER",
+  "name": "Notification listener service",
+  "severity": "high",
+  "mitre": ["T1422"],
   "description": "...",
-  "match": {"permissions_any_of": ["android.permission.PACKAGE_USAGE_STATS"]}
+  "match": {
+    "component_action": {
+      "component_types": ["service"],
+      "actions_any_of": ["android.service.notification.NotificationListenerService"]
+    }
+  }
 }
 ```
+
+The shipped file keeps only signals tied to the 15 registry features
+(`SIG_SMS_PERMISSIONS`, `SIG_NOTIFICATION_LISTENER`, `SIG_BOOT_RECEIVER`,
+`SIG_FOREGROUND_SERVICE`, `SIG_ACCESSIBILITY_SCREENSHOT`). The HTML shows each
+signal's name, status and at most three matched items; exclusions and verbose
+evidence lists appear only in `report.json`.
 
 `match` keys (all in one object are ANDed; `any_of` is an OR list of match
 objects):

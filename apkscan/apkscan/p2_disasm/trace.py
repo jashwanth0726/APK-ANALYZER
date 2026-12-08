@@ -56,6 +56,7 @@ class TraceEvent:
     method: str
     smali_file: str
     line: int
+    source: str = "base"
     detail: dict[str, Any] = field(default_factory=dict)
 
 
@@ -84,6 +85,7 @@ class BehaviorTracer:
             )
         line = location.line
         smali_file = location.smali_file
+        source = location.source if location.source not in ("", "dex") else "base"
 
         def record(kind: str, **detail: Any) -> None:
             self.events.append(
@@ -93,6 +95,7 @@ class BehaviorTracer:
                     method=method_name,
                     smali_file=smali_file,
                     line=line,
+                    source=source,
                     detail=detail,
                 )
             )

@@ -6,6 +6,7 @@ drift from the smali files on disk.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from dataclasses import dataclass, field
@@ -13,6 +14,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from ..androguard_compat import ClassInfo, DexFile, MethodInfo, parse_dex
+from ..common.lines import escape_control_characters, escape_smali_string
 from ..config import Config
 from ..logging_util import get_logger
 from ..models import ApiHit, Location, method_node
@@ -55,9 +57,10 @@ class LineBuffer:
         self.count = 0
 
     def emit(self, text: str) -> int:
-        # DEX strings can contain unpaired surrogates; sanitising here keeps
-        # the line count identical (only the content changes).
-        self.lines.append(safe_text(text))
+        # DEX strings can contain unpaired surrogates and raw control
+        # characters; sanitising here keeps the line count identical (only the
+        # content changes) and guarantees one physical line per emit.
+        self.lines.append(escape_control_characters(safe_text(text)))
         self.count += 1
         return self.count
 
@@ -66,16 +69,46 @@ class LineBuffer:
 
 
 def class_rel_path(descriptor: str) -> str:
+    """Short, collision-free smali path for a class descriptor.
+
+    ``<first 2 hex of hash>/<sanitized last component truncated to 40>.<hash10>.smali``,
+    where ``hash = sha1(full descriptor)``.  The full descriptor is kept in
+    the file header and in ``disasm/index.json``.
+    """
+    digest = hashlib.sha1(descriptor.encode("utf-8", "surrogatepass")).hexdigest()
     inner = descriptor
     if inner.startswith("L") and inner.endswith(";"):
         inner = inner[1:-1]
     inner = inner.replace(".", "/")
-    inner = _UNSAFE.sub("_", inner)
-    return f"{inner}.smali"
+    last = inner.rsplit("/", 1)[-1]
+    last = _UNSAFE.sub("_", last) or "cls"
+    last = last[:40]
+    return f"{digest[:2]}/{last}.{digest[:10]}.smali"
 
 
 def _smali_escape(value: str) -> str:
-    return value.replace("\\", "\\\\").replace('"', '\\"')
+    """Escape a DEX string for a smali literal, never a line break.
+
+    Backslash and quote are escaped as smali requires; every control character
+    (``\n``, ``\r``, ``\t``, 0x00-0x1f, 0x7f-0x9f) and the Unicode line
+    separators U+2028/U+2029 become visible ``\\uXXXX`` escapes, so the value
+    can never split an instruction over two physical lines.
+    """
+    return escape_smali_string(value)
+
+
+def _instruction_text(insn: Any) -> str:
+    """One instruction, guaranteed to occupy exactly one physical line.
+
+    Androguard's ``get_output()`` embeds the raw constant for ``const-string``,
+    so it is re-rendered from the (escaped) literal instead of trusting that
+    text.  Anything else is sanitised in case a hostile name carries a control
+    character.
+    """
+    if insn.kind == "string" and isinstance(insn.literal, str):
+        register = f"v{insn.registers[0]}, " if insn.registers else ""
+        return f'{insn.name} {register}"{_smali_escape(insn.literal)}"'
+    return escape_control_characters(insn.text)
 
 
 @dataclass
@@ -115,6 +148,12 @@ class DisasmResult:
     #: Class descriptor -> a bounded sample of its string constants, used as
     #: characteristic-string library evidence by ``OriginClassifier``.
     class_strings: dict[str, set[str]] = field(default_factory=dict)
+    #: Class descriptor -> the short smali path it was written to.
+    class_rel_paths: dict[str, str] = field(default_factory=dict)
+    #: Class descriptor -> the source layer of the DEX that first defined it.
+    class_sources: dict[str, str] = field(default_factory=dict)
+    #: Class descriptors seen across DEX files, for duplicate detection.
+    duplicate_classes: list[dict[str, Any]] = field(default_factory=list)
     #: Raw dynamic-code-loading call sites recorded while disassembling.  The
     #: detector in ``p12_dynamic`` classifies their origin afterwards, so they
     #: are always collected, with or without ``--call-graph``.
@@ -265,6 +304,16 @@ class Disassembly:
                 )
                 self._write_hit(hit, result, hits_fh)
 
+        # Write an index mapping each class descriptor to its short smali path.
+        try:
+            import json as _json
+            index_path = self.disasm_dir / "index.json"
+            index_path.write_text(
+                _json.dumps(result.class_rel_paths, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
         result.stats = {
             "classes": result.classes,
             "methods": result.methods,
@@ -319,11 +368,25 @@ class Disassembly:
     ) -> None:
         owner = klass.name
         rel = class_rel_path(owner)
+        if owner in result.class_rel_paths:
+            result.duplicate_classes.append(
+                {
+                    "class": owner,
+                    "first_source": result.class_sources.get(owner, ""),
+                    "first_smali_file": result.class_rel_paths.get(owner, ""),
+                    "duplicate_source": source,
+                    "duplicate_dex": dex_name,
+                }
+            )
+        if owner not in result.class_rel_paths:
+            result.class_rel_paths[owner] = rel
+            result.class_sources[owner] = source
         buffer = LineBuffer()
         class_hits: list[ApiHit] = []
         try:
             buffer.emit(f"# dex: {dex_name}")
             buffer.emit(f"# source: {source}")
+            buffer.emit(f"# class_descriptor: {owner}")
             access = klass.access_flags
             buffer.emit(f".class {access} {owner}".replace("  ", " ").rstrip())
             super_line = 0
@@ -452,7 +515,7 @@ class Disassembly:
             for insn in method.instructions():
                 if result.error_limit_reached:
                     break
-                line = buffer.emit(f"    0x{insn.offset:04x}: {insn.text}")
+                line = buffer.emit(f"    0x{insn.offset:04x}: {_instruction_text(insn)}")
                 result.instructions += 1
                 location = Location(
                     dex=safe_text(dex_name),
@@ -491,6 +554,7 @@ class Disassembly:
                             ),
                             "api": f"{insn.class_descriptor}->{insn.member_name}",
                             "kind": loader_kind,
+                            "dex_source": source,
                             "constant": safe_text(constant) if constant else None,
                         }
                     )

@@ -259,6 +259,19 @@ def _int_value(raw: str | None) -> int | None:
         return None
 
 
+def _implicitly_exported(target_sdk: str | None) -> bool:
+    """Components with an intent filter are exported by default below API 31.
+
+    ``android:exported`` became mandatory (and defaults to ``false``) with
+    targetSdk 31.  An unknown/empty targetSdk predates that rule, so the
+    platform default is still ``true``.
+    """
+    text = str(target_sdk or "").strip()
+    if not text:
+        return True
+    return text.isdigit() and int(text) < 31
+
+
 def _bool_attr(raw: str | None) -> bool | None:
     if raw is None:
         return None
@@ -490,12 +503,27 @@ def parse_manifest(
                         "resource": _attr(child, "resource") or "",
                     }
                 )
+            exported_attr = _attr(component, "exported")
+            exported_bool = _bool_attr(exported_attr)
+            #: Effective visibility: the explicit attribute when present,
+            #: otherwise the pre-API-31 intent-filter default.  The raw
+            #: attribute stays available as ``exported_attr``.
+            exported = (
+                exported_bool is True
+                if exported_attr is not None
+                else bool(filters) and _implicitly_exported(info.target_sdk)
+            )
+            permission_guard = _attr(component, "permission") or ""
             entry = {
                 "type": tag,
                 "name": name,
-                "permission": _attr(component, "permission") or "",
-                "exported": _attr(component, "exported"),
-                "exported_bool": _bool_attr(_attr(component, "exported")),
+                "permission": permission_guard,
+                #: Another app must hold this permission to start the component.
+                "permission_guard": bool(permission_guard),
+                "exported": exported,
+                "exported_implicit": exported_attr is None and exported,
+                "exported_attr": exported_attr or "",
+                "exported_bool": exported_bool,
                 "actions": actions,
                 "categories": categories,
                 "intent_filters": filters,

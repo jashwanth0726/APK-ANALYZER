@@ -3,37 +3,27 @@
 Everything the specification left open, and how `apkscan` resolves it. No
 question was asked; each item below is implemented as described.
 
-## Registry provenance
+## Registry provenance (v3)
 
-*(to be rewritten: registry data removed; this section described deleted registries)*
+1. **The v3 pair is generated, never edited.** `registries/api_registry_v3.json`
+   and `registries/feature_registry_v3.json`, plus the byte-identical packaged
+   copies in `apkscan/apkscan/registries/`, are written only by
+   `tools/build_registries_v3.py`. `--check` fails when a checked-in file
+   differs from the generated text. The script asserts that every API id,
+   provider sink and indicator set a technique references exists, that no API
+   signature or sink is unreferenced, and that all ids are unique.
 
-2. **API000344** is declared as method `Builder` on
-   `Landroid/accessibilityservice/GestureDescription;`. It is normalized at
-   load time to
-   `Landroid/accessibilityservice/GestureDescription$Builder;-><init>` with
-   `match_type: constructor_invocation`, and reported as
-   `api000344_normalized`. The raw registry file is left untouched.
+2. **What v3 contains.** 55 API signatures, 29 provider sinks, 3 URI resources
+   (contacts, call_log, sms) reachable through 33 static `Uri` fields, 15
+   features, 26 techniques and 4 indicator sets. No primitives and no composite
+   rules.
 
-3. **`F10_T01` references `API000201` in `any_of` but not in its `apis` tiers.**
-   A clause that names `ids` is resolved registry-wide; a clause without ids
-   uses the technique's tier lists. This is logged as
-   `api_id_outside_technique` with `allowed: true`.
-
-4. **`apis_corroboration` is not part of `rule_grammar`** (F15_T01, F20_T02,
-   F20_T03, F21_T01, F33_T02, F34_T03). It is evaluated as an optional clause:
-   it sets `corroborated: true`, adds `+0.1` confidence (capped at 1.0), and is
-   never required for `detected`.
-
-5. **`F45` lists `["F20_T01","F06_T01"]` in one `techniques` list.** A list in
-   one composite clause means ALL of them; `any_of_techniques` means at least
-   one. Logged as `composite_techniques_all_of`.
-
-6. **`F09_T04` declares `apis_inactive`.** Those IDs are not added to the
-   API→technique index and are ignored for API matching; the technique is
-   evaluated from indicators/manifest only. Logged as `apis_inactive_ignored`.
-
-7. **`F29` has no `composite_rule` in v3.2.** Only `F28`, `F44` and `F45` do;
-   `F29` therefore takes the highest technique status like a normal feature.
+3. **The deleted registry is gone on purpose.** Items 2–7 of this file used to
+   describe it (API000344 `Builder` normalisation, the `F10_T01`/`API000201`
+   cross-reference, `apis_corroboration`, the `F45` composite list, `F09_T04`
+   `apis_inactive`, the `F29` composite rule). The loader still accepts those
+   shapes, but no v3 entry uses them, so the corresponding informational
+   findings no longer appear in `registry_issues.json`.
 
 ## Evidence and origin
 
@@ -849,3 +839,303 @@ question was asked; each item below is implemented as described.
     registry-wide API000201 reference in F10_T01, composite technique
     requirements, the acyclic dependency graph and the registry counts) stay in
     a collapsed section and in `report.json`.
+
+## Round 10 (v3 registry, provider access)
+
+97. **Contacts, call log and the SMS database are detected by URI, not by API.**
+    A `ContentResolver` call means nothing on its own, so the sink method decides
+    the operation and the *resolved* `Uri` decides the data. Everything else
+    (incoming SMS, sending SMS, SIM/IMEI/operator, call control, notification
+    listener, intents, boot/foreground persistence) stays API-based with a
+    handful of distinctive APIs each.
+
+98. **Provider sinks reuse the API machinery.** Each entry of
+    `provider_sinks` becomes an `ApiEntry` in `Registries.sink_entries` and is
+    matched by the normal `ApiIndex`/`Matcher`, so origin classification,
+    contract checks, reachability and library handling are identical to API
+    hits. Sinks are excluded from `api_entries`, so `expected_counts["apis"]`
+    stays the API-only count (55).
+
+99. **`uri_arg.index` is the explicit-argument index** (receiver dropped, wide
+    pairs collapsed), the same convention as `arg_index` everywhere else:
+    `ContentResolver.query`/`insert`/`update`/`delete`/`bulkInsert`/
+    `open*`/`registerContentObserver`/`applyBatch`/`acquireContentProviderClient`
+    are 0, `CursorLoader(Context, Uri, ...)` is 1,
+    `AsyncQueryHandler.startQuery(token, cookie, uri, ...)` is 2, and the static
+    `ContentProviderOperation.newInsert(uri)` is 0.
+
+100. **Operation mapping.** `openInputStream` → `read`, `openOutputStream` →
+     `write`, `openFileDescriptor`/`openAssetFileDescriptor`/
+     `acquireContentProviderClient` → `open`, `registerContentObserver` →
+     `observe`, `applyBatch` → `write`. Read techniques accept
+     `["read","open"]`, write techniques accept `["write","delete"]`.
+     *Documented limitation:* an `openFileDescriptor(uri, "w")` is reported as
+     `open` and therefore only satisfies the read technique; the mode string is
+     not modelled. `applyBatch(String authority, ...)` names an authority with
+     no per-operation detail, so it can only raise the write technique.
+
+101. **Resolution levels.** `resolved` = every candidate is known, `partial` =
+     some candidates known (or a base `Uri` known and the appended segment
+     not), `unresolved` = nothing known. `detected` accepts `resolved` and
+     `partial`; a `partial` hit is flagged in the report with its authority
+     set, and the sink provably touches the resource through at least one
+     candidate. `unresolved` never detects.
+
+102. **The unresolved-URI gate is per operation.** An app-origin sink call
+     whose `Uri` cannot be resolved turns `not_detected` provider techniques
+     whose clause lists that operation into `context_required`,
+     `cap_reason: provider_uri_unresolved`, with a reason containing
+     `ContentResolver call with unresolved URI`. Because contact, call-log and
+     SMS reads share `read`, one unresolved read call marks all three read
+     techniques as context, never as a detection. The gate runs only for a
+     `not_detected` technique and only for `reachable != False` app hits.
+
+103. **Permissions never decide a provider technique.** `READ_CONTACTS`,
+     `WRITE_CONTACTS`, `READ_CALL_LOG`, `WRITE_CALL_LOG`, `READ_SMS`,
+     `WRITE_SMS` are corroborating: a missing one sets `permission_missing=true`
+     and changes no status (this is the E1 fix — the old `[GATE]` block promoted
+     `partial_evidence` to `detected` for a permission plus a strong indicator
+     without checking the rule).
+
+104. **E2.** A satisfied `manifest.permissions`/`manifest.components` clause is
+     never non-generic behavioural evidence, so an APK that only declares
+     permissions stays `not_detected` with no `partial_evidence`.
+
+105. **E3.** `_pipelines` no longer raises when a technique is
+     `declared_unverified` while its `manifest.components` clause failed;
+     `check_declared_unverified_consistency` records a limitation
+     (`declared_unverified_inconsistent`) instead of aborting. A manifest that
+     declares `RECEIVE_BOOT_COMPLETED` with no boot receiver therefore yields
+     `not_detected` for F12_T01, no crash, and F12_T01 is not listed in
+     `declared_unverified` (its required component clause failed).
+
+106. **"Intent access" (F10_T01) is an assumption.** It means *the app can open
+     a sensitive system screen by an implicit intent* — accessibility settings,
+     notification-listener access, overlay permission, device-admin activation,
+     battery-optimisation exemption, all-files access, package install/uninstall,
+     usage access, app-details. It is **not** a claim that the settings change
+     happens, nor that data is exfiltrated: the technique requires an intent
+     action from `IND_SENSITIVE_SETTINGS_ACTIONS` *and* a supporting
+     `startActivity`/`Context.startActivity` call. A bare action string with no
+     `startActivity` in app code is not a detection, and `startActivity` alone
+     never is either.
+
+107. **Call intent strengths.** `android.intent.action.CALL` is `strong` and can
+     satisfy F11_T01 on its own (it dials immediately);
+     `android.intent.action.DIAL` and the `tel:` scheme are `weak`, so a plain
+     dialer link is recorded but never detected. `IND_USSD_FORWARDING`
+     (`tel:*21*` …) is `strong` but F11_T03 also requires `CALL_PHONE` in the
+     manifest, because the code must be dialled.
+
+108. **API-status assumptions.** `TelephonyManager.getLine1Number`,
+     `getSimOperator*`, `getSimSerialNumber`, `getImei`/`getMeid`/`getDeviceId`,
+     `SubscriptionInfo.*` and `ServiceState.*` are treated as primary evidence:
+     they have no other common use in ordinary apps. Permissions
+     (`READ_PHONE_STATE`, `READ_PHONE_NUMBERS`, `CALL_PHONE`, `SEND_SMS`) are
+     corroborating except for F02_T01 (`SEND_SMS` required) and F11_T03
+     (`CALL_PHONE` required). API levels are not modelled: `getImei` (26+),
+     `sendTextMessageWithoutPersisting` (31+), `SubscriptionManager.getPhoneNumber`
+     (33+) are matched by signature only.
+
+109. **One API belongs to one feature.** No signature is referenced by two
+     features (checked when building the table below: 55 of 55 signatures are
+     used). `createFromPdu`/`getMessagesFromIntent` appear in both F01
+     techniques (same feature): F01_T01 for the receive call, F01_T02 as the
+     "obtain" side of the content read.
+
+110. **Notification listener overrides.** `onNotificationPosted`/
+     `onNotificationRemoved` are `callback_override` entries, matched when the
+     app class overrides the callback, so a listener that never calls
+     `getActiveNotifications` still satisfies F09_T01 as long as the service is
+     declared with `BIND_NOTIFICATION_LISTENER_SERVICE`. F09_T02 (content
+     extraction) requires F09_T01 plus a `StatusBarNotification`/
+     `Notification.extras` call.
+
+111. **Resolver is a basic-block dataflow, not a linear scan.** Reaching
+     definitions are computed per method so a branch merge yields two candidate
+     Uris while ordinary register reuse (a `StringBuilder` scratch register)
+     does not. Inter-procedural resolution follows parameters to app call sites
+     (depth 3, 8 call sites per parameter), fields are indexed once
+     (one pass, 20 writes per field) and each sink call has a 1.5 s budget. A
+     switch's non-fall-through successors are not followed, so a candidate can
+     be missed there (never invented); misses degrade to `partial`/`unresolved`.
+
+112. **Known non-target authorities resolve to `other`.** MediaStore,
+     Settings, CalendarContract, Browser/Downloads and the CallLog providers not
+     in the table map to `other` (with their static fields), so they produce no
+     detection *and* no `context_required` noise.
+
+113. **Fixtures and tests.** `tests/fixtures/build_v3.py` builds the APKs in
+     memory (dexgen), and `tests/test_registry_v3.py` asserts the status of
+     **every** technique (not only the target) for 16 provider positives,
+     6 provider negatives and 30 API/feature scenarios, plus the E1/E2/E3
+     regressions and the generator's consistency check.
+
+114. **Every emitted smali line is exactly one physical line.**
+     `apkscan/common/lines.py` owns both directions: the disassembly
+     `LineBuffer` passes every line through `escape_control_characters`, and a
+     `const-string` literal is re-rendered from `insn.literal` through
+     `_smali_escape` (= `escape_smali_string`), which escapes backslash, double
+     quote, `\n`/`\r`/`\t`, every other character below 0x20, 0x7f-0x9f and
+     U+2028/U+2029 (as `\uXXXX`). Androguard's `get_output()` embeds the raw
+     constant, which is why the re-render exists: a raw form feed or U+2028
+     used to split one instruction into two physical lines.
+
+115. **The viewer splits on `\n` and nothing else.**
+     `common.lines.split_lines` replaces `str.splitlines` for smali and manifest
+     text in `p10_report` (viewer pages, component lines, manifest view), so the
+     viewer cannot number a file differently from the writer's counter. A
+     single trailing terminator is dropped, so element `n - 1` is line `n`.
+
+116. **Evidence points at the matched instruction.** `EvidenceItem.line` is the
+     written line of the matched `invoke-*` (the same counter that writes the
+     file), `method`/`caller_method` name the containing method and
+     `class_name` the containing class. A `callback_override` match points at
+     the `.method` declaration itself. The HTML evidence tables always show
+     class AND method next to the link plus a `line N` link, so two obfuscated
+     classes with the same method name stay unambiguous.
+
+117. **Exported components are computed, not copied.**
+     `manifest.components[].exported` is now the effective bool:
+     `android:exported="true"` when the attribute is present, otherwise true
+     only when the component declares an intent filter **and** targetSdk < 31
+     (an unknown/empty targetSdk predates the API-31 rule and keeps the old
+     default). `exported_attr` keeps the raw attribute text, `exported_bool` its
+     parsed value (used by the signal matcher) and `exported_implicit` marks the
+     intent-filter case. report.json keeps every declared component.
+
+118. **The HTML lists only exported components that have a permission guard.**
+     Heading `Exported components with a permission guard (X of Y exported,
+     Z total)`, and the table holds exactly the components that are exported
+     *and* declare a non-empty `android:permission`. An exported component
+     without a guard is counted in the heading but not listed (it is startable
+     by any app, so it says nothing about how the app protects itself); an
+     empty set renders "No exported component with a permission guard." The
+     TYPE column is the bare type with `implicit export` as a small muted
+     second line. `report.json` keeps every declared component with `exported`
+     and the derived `permission_guard` bool.
+
+119. **No "reachability not analysed" noise.** The normal-mode info banner and
+     the `Modelled reachability | not analysed` table row were removed. With
+     `--call-graph` the reachability section, the stats cards and the table row
+     are shown exactly as before.
+
+120. **Manifest signals are pruned to the 15 features.**
+     `registries/manifest_signals.json` (catalog `manifest_signals_2_0`) keeps
+     `SIG_SMS_PERMISSIONS`, `SIG_NOTIFICATION_LISTENER`, `SIG_BOOT_RECEIVER`,
+     `SIG_FOREGROUND_SERVICE` and the pre-existing
+     `SIG_ACCESSIBILITY_SCREENSHOT`. Removed: default SMS role,
+     `SIG_KEYGUARD_FULLSCREEN`, `SIG_BATTERY_EXEMPTION`, call-state monitor,
+     usage stats, media projection, foreign-package action, cleartext, no
+     launcher, installer role, microphone, native-shell-in-assets and
+     random-component-names. The HTML shows name, severity (status) and at most
+     three matched items plus `+N more`; `exclusions` is no longer rendered
+     (it stays in report.json) and the description column was dropped.
+     Manifest signals still never change a technique status.
+
+121. **Regression coverage for the format changes.** `tests/test_report_links.py`
+     opens the written smali for every evidence item of every v3 fixture
+     scenario, asserts the recorded line is the matched instruction (or the
+     callback declaration), that the sink `Class;->member` appears there, that
+     the nearest preceding `.method` is the evidence's caller method and that
+     the viewer's `id="L<N>"` span contains the same text. It also covers a new
+     `provider_control_chars` fixture that puts every line-breaking character
+     in a const-string before the sink call, and the exported/signal/reachability
+     presentation rules above.
+
+122. **Provider evidence links the feature line, not only the sink call.**
+     `UriResolver` records, for every resolved/partial sink call, the
+     instruction that supplies the decisive authority/path literal: a
+     `const-string` (`origin_state="literal"`) or an `sget` of a Uri field
+     (`origin_state="field"`). The location is a full `feature_location`
+     (`smali_file`, physical `line`, `offset`, `class_name`, `method`,
+     `instruction`), so it can name a different method or class than the sink
+     (a parameter from a caller, an app field written in `<clinit>`, an
+     inter-procedural read). Composed Uris (withAppendedPath, Uri.Builder,
+     StringBuilder) use the part that carries the authority as the feature
+     line and list the other literals as `origin_parts`. The line comes from
+     the written smali file through `split_lines` with a
+     `(method, descriptor, offset) -> line` index, never from a recomputation,
+     so it cannot drift from the viewer. When no origin can be followed,
+     `feature_location` is a copy of `sink_location` and
+     `origin_state="unresolved"`; nothing is guessed. Detection, resolution
+     level and resources are unchanged.
+
+123. **`report.json` compatibility for provider evidence.** `line`,
+     `smali_file` and `location` keep pointing at the sink call (the
+     `ContentResolver` invoke); `sink_location` states that explicitly and
+     `feature_location`/`origin_parts`/`origin_state` are additive. The HTML
+     evidence row links the feature line first, labelled with what it shows
+     (`line 246 · "content://sms"`), and adds a smaller `call: line N` link for
+     the sink; the class/method column names the method that contains the
+     feature line and adds `sink in Class -> method` when the sink differs.
+     Both lines are anchored in the viewer.
+
+## v3 feature and technique table
+
+| id | evidence | rule | why safe |
+| --- | --- | --- | --- |
+| F01_T01 | `SmsMessage.createFromPdu`, `Telephony$Sms$Intents.getMessagesFromIntent`; strong action `Telephony.SMS_RECEIVED` | any_of: `apis.primary` ≥1 **or** `intent_action` indicator ≥1; `RECEIVE_SMS`/`READ_SMS` + declared SMS receiver corroborating | only SMS receivers parse PDUs; permission and receiver alone satisfy no clause |
+| F01_T02 | the F01_T01 obtaining APIs (primary) plus `SmsMessage.getMessageBody`/`getDisplayMessageBody`/`getOriginatingAddress`/`getDisplayOriginatingAddress`/`getEmailBody`/`getEmailFrom`/`getTimestampMillis`/`getPdu`/`getUserData`/`getServiceCenterAddress` (supporting) | `api_pair_same_method`: one obtaining call **and** one content getter, both app-origin, in the same method; a getter alone is generic (≤ `context_required`) | a content getter can be called on an `SmsMessage` built anywhere, so it is never evidence on its own; the same method ties the read to the obtained message |
+| F02_T01 | `SmsManager.sendTextMessage`, `sendMultipartTextMessage`, `sendDataMessage`, `sendTextMessageWithoutPersisting` | all_of: `apis.primary` ≥1; `SEND_SMS` **required** (missing → at most `partial_evidence`) | these APIs only send SMS; no supporting/generic tier |
+| F02_T02 | `IND_SMS_COMPOSE_URI` + `IND_ACTION_SENDTO` | all_of: both sets ≥1 | both required, so a plain `ACTION_SENDTO` (mail/share) or a bare `sms:` string fails |
+| F03_T01 | `getSimState`, `hasIccCard`; strong action `SIM_STATE_CHANGED` | any_of: `apis.primary` ≥1 **or** `intent_action` ≥1 | API pair is SIM-specific; the broadcast action is a system constant |
+| F04_T01 | `getNetworkOperator`, `getNetworkOperatorName`, `ServiceState.getOperatorNumeric`, `getOperatorAlphaLong` | all_of: `apis.primary` ≥1; `ACCESS_NETWORK_STATE` corroborating | operator getters have no UI-only use; permission cannot decide |
+| F05_T01 | `getSimOperator`, `getSimOperatorName`, `SubscriptionInfo.getCarrierName`/`getMccString`/`getMncString` | all_of: `apis.primary` ≥1 | SIM (not network) operator; `read` of a subscription record |
+| F06_T01 | `TelephonyManager.getLine1Number`, `SubscriptionInfo.getNumber`, `SubscriptionManager.getPhoneNumber`, `TelecomManager.getLine1Number` | all_of: `apis.primary` ≥1; `READ_PHONE_NUMBERS`/`READ_PHONE_STATE` corroborating | number getters are the capability itself; no permission gate needed |
+| F07_T01 | `getImei` (both overloads), `getDeviceId`, `getMeid` | all_of: `apis.primary` ≥1; `READ_PHONE_STATE` corroborating | hardware identifiers, single-purpose APIs |
+| F08_T01 | `getSimSerialNumber`, `SubscriptionInfo.getIccId` | all_of: `apis.primary` ≥1 | ICCID only; distinct from F07 (no API shared) |
+| F09_T01 | `getActiveNotifications` or an override of `onNotificationPosted`/`onNotificationRemoved`; declared `NotificationListenerService` with `BIND_NOTIFICATION_LISTENER_SERVICE` | all_of: `manifest.components` ≥1 **and** `apis.primary` ≥1; component evidence **required** | needs both the declared listener and listener code; the permission string alone cannot pass |
+| F09_T02 | `StatusBarNotification.getNotification`/`getPackageName`, `Notification.extras` | all_of: `apis.primary` ≥1 **and** technique F09_T01 | content extraction is only meaningful inside a working listener |
+| F10_T01 | `IND_SENSITIVE_SETTINGS_ACTIONS` (10 actions); `Activity`/`Context.startActivity` supporting | all_of: `indicator_set` ≥1 **and** `apis.supporting` ≥1 | see assumption 106: action **and** start call; neither alone detects |
+| F11_T01 | `TelecomManager.placeCall`; indicators `ACTION_CALL` strong, `ACTION_DIAL`/`tel:` weak | any_of: `apis.primary` ≥1 **or** strong `intent_action` ≥1; `CALL_PHONE` corroborating | only `ACTION_CALL` is strong, so a dialer link stays `not_detected` |
+| F11_T02 | `TelephonyManager.sendUssdRequest` | all_of: `apis.primary` ≥1; `CALL_PHONE` corroborating | USSD is only reachable through this API |
+| F11_T03 | `IND_USSD_FORWARDING` (`tel:*21*`…) | all_of: `indicator_set` ≥1 **and** `manifest.permissions` ≥1 (`CALL_PHONE` **required**) | a USSD forwarding code in a string is not a capability without the call permission |
+| F11_T04 | `acceptRingingCall`, `endCall`, `Call.answer`/`disconnect`/`reject`, `InCallService.onCallAdded` | all_of: `apis.primary` ≥1; `ANSWER_PHONE_CALLS`/`CALL_PHONE` corroborating | call-state manipulation APIs only |
+| F12_T01 | `RECEIVE_BOOT_COMPLETED` **and** a declared boot receiver | all_of: `manifest.permissions` ≥1 **and** `manifest.components` ≥1; both **required** | permission alone is not a capability (E3 case) |
+| F12_T02 | `Service.startForeground`, `Service`/`Context.startForegroundService`; declared service | all_of: `apis.primary` ≥1 **and** `manifest.components` ≥1; service **required** | needs foreground code *and* a declared service; the string alone fails |
+| F13_T01 | provider `read`/`open` on `contacts` (`com.android.contacts`, legacy `contacts`, `icc`) | all_of: `provider_access` resource=contacts, operations=read/open, min 1, resolution resolved/partial | a URI alone is not evidence; the sink decides the operation |
+| F13_T02 | provider `write`/`delete` on `contacts` | same clause with operations=write/delete | a read-only contacts app can never satisfy it |
+| F14_T01 | provider `read`/`open` on `call_log` | `provider_access` resource=call_log, read/open | CallLog authority only |
+| F14_T02 | provider `write`/`delete` on `call_log` | resource=call_log, write/delete | requires a write-type sink |
+| F15_T01 | provider `read`/`open` on `sms` (`sms`, `mms`, `mms-sms`) | resource=sms, read/open | SMS database URIs only |
+| F15_T02 | provider `write`/`delete` on `sms` | resource=sms, write/delete | requires a write-type sink |
+| F15_T03 | `registerContentObserver` on a `sms` URI | resource=sms, observe | observation only fires for the observe sink, so a read app stays clear |
+
+124. **Non-standard ZIP compression methods are an anti-analysis trick.**
+     `zipfile` only knows stored/deflate/bzip2/lzma; Android's loader supports
+     stored and deflate and ignores the method field. A `NotImplementedError`
+     (or, for a method such as 14 that Python knows but Android does not, a
+     decompressor error) triggers a lenient read: the local header is parsed for
+     the data offset and the raw bytes are tried as stored (when the sizes
+     agree), then as a raw deflate stream, then as stored anyway. A candidate
+     is accepted only when it passes a per-entry sanity check (AXML magic or a
+     leading `<` for `AndroidManifest.xml`, DEX magic for `classes*.dex`,
+     `resources.arsc` magic, and exact `file_size` for anything else), bounded
+     by `max_uncompressed_bytes`. The finding
+     `nonstandard_compression_method` records the method and the fallback that
+     recovered the entry (high for the manifest and DEX, medium otherwise);
+     `extraction_failed` is only emitted when every fallback fails, together
+     with `manifest_decode_failed` (high) when the entry was the manifest.
+     `static_unpack.read_asset` uses the same recovery so an opt-in decryption
+     never crashes the run.
+
+125. **ART baseline profiles are never packed payloads.** `assets/dexopt/
+     baseline.prof`, `assets/dexopt/baseline.profm`, and any file starting with
+     `pro\0`/`prm\0` are exempt from the high-entropy payload check: they are
+     high entropy by design and their magic is known.
+
+126. **F01_T02 requires the same *method*, not the same class.** The engine can
+     express the pair, so no fallback to class scope is used. An obtaining call
+     and a content getter in different methods (even of the same class) do not
+     pair; the getter stays generic and the technique is at most
+     `context_required`.
+
+127. **Presentation: dynamic code loading is the first section after the
+     behaviour findings.** Its banner and findings table were moved there from
+     the top of the report; the old duplicate banner is gone and the section
+     renders nothing when there are no dynamic findings.
+
+128. **Renamed features.** F01 is "Read incoming SMS" (was "Incoming SMS";
+     F01_T01 keeps "Receive incoming SMS (broadcast)") and F13 is
+     "Contacts Access" (was "Contacts provider access"). Ids are unchanged.

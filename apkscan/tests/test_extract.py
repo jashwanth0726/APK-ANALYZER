@@ -58,3 +58,22 @@ def test_dex_disguised_as_png_is_a_high_severity_mismatch():
 def test_low_entropy_plain_file_is_not_flagged():
     suspicious, _, _ = _payload_hint("assets/notes.txt", b"hello world " * 100, Config())
     assert suspicious is False
+
+
+def test_art_baseline_profile_is_never_a_packed_payload():
+    """baseline.prof[f] is high entropy by design: exempt by name and magic."""
+    body = os.urandom(8192)
+    for name, magic in (
+        ("assets/dexopt/baseline.prof", b"pro\x00"),
+        ("assets/dexopt/baseline.profm", b"prm\x00"),
+        ("assets/dexopt/baseline.prof", b""),
+    ):
+        suspicious, reason, _ = _payload_hint(name, magic + body, Config())
+        assert suspicious is False, (name, reason)
+
+
+def test_art_profile_magic_is_exempt_even_with_a_renamed_path():
+    suspicious, reason, _ = _payload_hint(
+        "assets/bp.dat", b"pro\x00" + os.urandom(8192), Config()
+    )
+    assert suspicious is False, reason

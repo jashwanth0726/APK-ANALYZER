@@ -41,7 +41,9 @@ def test_surrogate_string_does_not_lose_the_class(tmp_path, tmp_apks):
     assert report["disasm_error_summary"]["count"] == 0
     assert not (sample / "disasm_errors.json").exists()
 
-    smali = (sample / "disasm" / "z/a.smali").read_text(encoding="utf-8")
+    smali_files = list((sample / "disasm").rglob("*.smali"))
+    assert smali_files
+    smali = smali_files[0].read_text(encoding="utf-8")
     assert "\\ud800payload" in smali
     assert "0x" in smali
 

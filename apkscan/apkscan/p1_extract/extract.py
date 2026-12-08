@@ -34,6 +34,14 @@ log = get_logger(__name__)
 
 _DEX_NAME = re.compile(r"^classes(\d*)\.dex$")
 _DEX_HEADER_SIZE = 0x70
+_AXML_MAGIC = b"\x03\x00\x08\x00"
+_ARSC_MAGIC = b"\x02\x00\x0c\x00"
+#: ART profile files (``assets/dexopt/baseline.prof[f]``) are high-entropy by
+#: design and carry a known magic; they are never a packed payload.
+_ART_PROFILE_NAMES = ("assets/dexopt/baseline.prof", "assets/dexopt/baseline.profm")
+_ART_PROFILE_MAGICS = (b"pro\x00", b"prm\x00")
+#: ZIP compression methods Android's loader supports: stored and deflate.
+_ANDROID_METHODS = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
 _ELF = b"\x7fELF"
 _ZIP_MAGICS = (b"PK\x03\x04", b"PK\x05\x06")
 _PAYLOAD_DIRS = ("assets/", "res/raw/", "lib/")
@@ -170,7 +178,14 @@ def validate_dex(data: bytes) -> tuple[bool, str]:
 
 
 def _read_entry(zf: zipfile.ZipFile, info: zipfile.ZipInfo, config: Config) -> bytes:
-    """Read an entry, clearing a fake encryption flag in memory if present."""
+    """Read an entry, clearing a fake encryption flag in memory if present.
+
+    ``zipfile`` raises ``NotImplementedError`` for a compression method it does
+    not know (only stored/deflate/bzip2/lzma are supported).  Android's loader
+    is lenient, so malware can set an odd method value on AndroidManifest.xml
+    as an anti-analysis trick; the caller recovers such entries with
+    :func:`_read_entry_lenient`.
+    """
     if info.flag_bits & 0x1:
         info.flag_bits &= ~0x1
         log.debug("cleared encryption flag on %s", info.filename)
@@ -181,6 +196,90 @@ def _read_entry(zf: zipfile.ZipFile, info: zipfile.ZipInfo, config: Config) -> b
     if len(data) > config.max_uncompressed_bytes:
         raise ScanError(f"entry exceeds size limit: {info.filename}")
     return data
+
+
+def _is_art_profile(name: str, data: bytes) -> bool:
+    """True for ART baseline profiles (``assets/dexopt/baseline.prof[f]``)."""
+    if name.lower() in _ART_PROFILE_NAMES:
+        return True
+    return data.startswith(_ART_PROFILE_MAGICS)
+
+
+def _lenient_ok(name: str, data: bytes, info: zipfile.ZipInfo) -> bool:
+    """Sanity check for bytes recovered without the declared method."""
+    if not data:
+        return False
+    if name == "AndroidManifest.xml":
+        return data.startswith(_AXML_MAGIC) or data.lstrip()[:1] == b"<"
+    if _DEX_NAME.match(name):
+        return dex_magic_ok(data)
+    if name == "resources.arsc":
+        return data.startswith(_ARSC_MAGIC) or len(data) == info.file_size
+    return len(data) == info.file_size
+
+
+def _raw_entry_bytes(
+    source: Path | Any, info: zipfile.ZipInfo, config: Config
+) -> bytes | None:
+    """The entry's raw bytes, starting at the local file header's data offset."""
+    limit = min(
+        max(info.compress_size, 0), config.max_uncompressed_bytes + 1024 * 1024
+    )
+    try:
+        if hasattr(source, "seek") and hasattr(source, "read"):
+            handle = source
+            close = False
+        else:
+            handle = open(source, "rb")  # noqa: SIM115 - closed below
+            close = True
+        try:
+            handle.seek(info.header_offset)
+            header = handle.read(30)
+            if len(header) < 30 or header[:4] != b"PK\x03\x04":
+                return None
+            name_len = int.from_bytes(header[26:28], "little")
+            extra_len = int.from_bytes(header[28:30], "little")
+            handle.seek(info.header_offset + 30 + name_len + extra_len)
+            return handle.read(limit)
+        finally:
+            if close:
+                handle.close()
+    except OSError as exc:
+        log.debug("raw entry read failed for %s: %s", info.filename, exc)
+        return None
+
+
+def _read_entry_lenient(
+    source: Path | Any, info: zipfile.ZipInfo, config: Config
+) -> tuple[bytes | None, str]:
+    """Recover an entry whose compression method ``zipfile`` does not support.
+
+    Tries, in order: the bytes as stored (when the sizes agree), a raw deflate
+    stream, then the bytes as stored anyway.  A candidate is only accepted when
+    it passes :func:`_lenient_ok` for the entry type, so a bogus method value
+    never turns compressed noise into a manifest or a DEX.  Returns
+    ``(data, method)`` or ``(None, "")``.
+    """
+    name = info.filename.replace("\\", "/")
+    if info.file_size > config.max_uncompressed_bytes:
+        return None, ""
+    raw = _raw_entry_bytes(source, info, config)
+    if raw is None:
+        return None, ""
+    if info.compress_size == info.file_size and _lenient_ok(name, raw, info):
+        return raw, "stored"
+    try:
+        decompressor = zlib.decompressobj(-15)
+        data = decompressor.decompress(raw, config.max_uncompressed_bytes + 1)
+        if len(data) <= config.max_uncompressed_bytes:
+            data += decompressor.flush()
+        if len(data) <= config.max_uncompressed_bytes and _lenient_ok(name, data, info):
+            return data, "deflate"
+    except zlib.error as exc:
+        log.debug("raw deflate fallback failed for %s: %s", name, exc)
+    if _lenient_ok(name, raw, info):
+        return raw, "stored"
+    return None, ""
 
 
 def _media_header_matches(data: bytes, suffix: str) -> bool:
@@ -231,6 +330,8 @@ def encrypted_blob(name: str, data: bytes, config: Config) -> dict[str, Any] | N
     """
     if not (name.startswith("assets/") or name.startswith("res/raw/")):
         return None
+    if _is_art_profile(name, data):
+        return None
     if len(data) < ENCRYPTED_PAYLOAD_MIN_BYTES:
         return None
     if _recognised_magic(data):
@@ -252,6 +353,10 @@ def _payload_hint(name: str, data: bytes, config: Config) -> tuple[bool, str, st
     """Return ``(suspicious, reason, severity)`` for one payload entry."""
     lowered = name.lower()
     suffix = Path(lowered).suffix
+    if _is_art_profile(name, data):
+        # ART baseline profiles are high-entropy by design and carry a known
+        # magic; they are not a packed payload.
+        return False, "", "info"
     magic = ""
     if data.startswith(b"dex\n"):
         magic = "dex"
@@ -368,13 +473,72 @@ def extract_apk(apk_path: Path, outdir: Path, config: Config) -> Extracted:
                 extracted.finding("dex_limit_exceeded", "DEX count limit reached", path=name, severity="medium")
                 continue
             encrypted = bool(info.flag_bits & 0x1)
+            data: bytes | None
             try:
                 data = _read_entry(zf, info, config)
+            except NotImplementedError:
+                # Android's loader ignores the method field; recover the bytes
+                # instead of losing every manifest/DEX entry behind it.
+                data = None
             except (RuntimeError, zlib.error, zipfile.BadZipFile, ScanError, OSError) as exc:
-                extracted.finding(
-                    "extraction_failed", f"{name}: {exc}", path=name, severity="medium"
+                if info.compress_type in _ANDROID_METHODS:
+                    extracted.finding(
+                        "extraction_failed", f"{name}: {exc}", path=name, severity="medium"
+                    )
+                    continue
+                # ``zipfile`` knows bzip2/lzma too, so a method like 14 fails
+                # with a decompressor error rather than NotImplementedError.
+                # Android supports neither; treat it as a non-standard method
+                # and recover the payload leniently.
+                data = None
+            if data is None:
+                recovered, recovery = _read_entry_lenient(apk_path, info, config)
+                severity = (
+                    "high"
+                    if name == "AndroidManifest.xml" or _DEX_NAME.match(name)
+                    else "medium"
                 )
-                continue
+                if recovered is None:
+                    extracted.finding(
+                        "nonstandard_compression_method",
+                        (
+                            f"{name}: compression method {info.compress_type} is not "
+                            "standard; could not be recovered"
+                        ),
+                        path=name,
+                        severity=severity,
+                        method=info.compress_type,
+                    )
+                    extracted.finding(
+                        "extraction_failed",
+                        (
+                            f"{name}: unsupported compression method "
+                            f"{info.compress_type} and no fallback recovered the entry"
+                        ),
+                        path=name,
+                        severity=severity,
+                        method=info.compress_type,
+                    )
+                    if name == "AndroidManifest.xml":
+                        extracted.finding(
+                            "manifest_decode_failed",
+                            "AndroidManifest.xml could not be decoded; manifest evidence unavailable",
+                            path=name,
+                            severity="high",
+                        )
+                    continue
+                extracted.finding(
+                    "nonstandard_compression_method",
+                    (
+                        f"{name}: compression method {info.compress_type} is not "
+                        f"standard; recovered by {recovery} fallback"
+                    ),
+                    path=name,
+                    severity=severity,
+                    method=info.compress_type,
+                    recovered_by=recovery,
+                )
+                data = recovered
 
             extracted_bytes += len(data)
             if _DEX_NAME.match(name):
@@ -395,7 +559,7 @@ def extract_apk(apk_path: Path, outdir: Path, config: Config) -> Extracted:
                         path=name,
                         severity="low",
                     )
-                extracted.dex_files.append(DexInput(name=name, data=data))
+                extracted.dex_files.append(DexInput(name=name, data=data, source="base"))
                 archive_dex_names.append(name)
                 (dex_dir / name).write_bytes(data)
             elif name == "AndroidManifest.xml":
@@ -421,7 +585,18 @@ def extract_apk(apk_path: Path, outdir: Path, config: Config) -> Extracted:
                 if len(data) <= config.max_asset_string_bytes:
                     decoded = decode_axml(data)
                     extracted.xml_resources[name] = decoded or data
-            elif name.startswith(_PAYLOAD_DIRS) or name.startswith("assets/"):
+            else:
+                # Skip signature files.
+                if name.startswith("META-INF/") and (
+                    name.endswith((".SF", ".RSA", ".DSA", ".EC", ".MF"))
+                    or name == "META-INF/MANIFEST.MF"
+                ):
+                    continue
+                # Skip plain res/ images/media with valid headers.
+                if name.startswith("res/") and _media_header_matches(
+                    data, Path(name).suffix
+                ):
+                    continue
                 if name.startswith("lib/"):
                     extracted.libraries.append(
                         {"path": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
@@ -679,7 +854,7 @@ def load_dex_only(dex_path: Path, outdir: Path, config: Config) -> Extracted:
     dex_dir = outdir / "dex"
     dex_dir.mkdir(parents=True, exist_ok=True)
     name = "classes.dex"
-    extracted.dex_files.append(DexInput(name=name, data=data))
+    extracted.dex_files.append(DexInput(name=name, data=data, source="base"))
     (dex_dir / name).write_bytes(data)
     extracted.finding(
         "dex_only_mode",

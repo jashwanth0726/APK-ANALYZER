@@ -1,128 +1,43 @@
 {
-  "catalog_version": "manifest_signals_1_0",
-  "description": "Manifest-only overlay signals. They annotate the report and never change a technique status.",
+  "catalog_version": "manifest_signals_2_0",
+  "description": "Manifest-only overlay signals. They annotate the report and never change a technique status. Only signals tied to the 15 registry features are kept.",
   "signals": [
     {
-      "signal_id": "SIG_MEDIA_PROJECTION_FGS",
-      "name": "Media projection foreground service",
-      "severity": "high",
-      "mitre": ["T1512"],
-      "description": "A service declares the mediaProjection foreground type, or the app requests the media-projection permissions.",
-      "match": {
-        "any_of": [
-          {"service_attr": {"foreground_service_type_any_of": ["mediaProjection"]}},
-          {
-            "permissions_any_of": [
-              "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
-              "android.permission.CAPTURE_VIDEO_OUTPUT"
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "signal_id": "SIG_DEFAULT_SMS_APP",
-      "name": "Default SMS / carrier messaging role",
-      "severity": "high",
-      "mitre": ["T1636.004"],
-      "description": "The app asks for the default-SMS-app actions or the SMS/MMS delivery permissions.",
-      "match": {
-        "any_of": [
-          {
-            "component_action": {
-              "actions_any_of": [
-                "android.provider.Telephony.SMS_DELIVER",
-                "android.provider.Telephony.WAP_PUSH_DELIVER",
-                "android.intent.action.RESPOND_VIA_MESSAGE",
-                "android.telephony.action.CARRIER_MESSAGING_SERVICE"
-              ]
-            }
-          },
-          {
-            "permissions_any_of": [
-              "android.permission.WRITE_SMS",
-              "android.permission.RECEIVE_MMS",
-              "android.permission.RECEIVE_WAP_PUSH"
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "signal_id": "SIG_CALL_STATE_MONITOR",
-      "name": "Call-state monitoring receiver",
+      "signal_id": "SIG_SMS_PERMISSIONS",
+      "name": "SMS receive / read / send permission",
       "severity": "medium",
-      "mitre": ["T1636.001"],
-      "description": "A receiver subscribes to PHONE_STATE or NEW_OUTGOING_CALL broadcasts.",
+      "mitre": ["T1636.004"],
+      "description": "The app holds an SMS receive, read or send permission (F01, F02, F15).",
+      "match": {
+        "permissions_any_of": [
+          "android.permission.RECEIVE_SMS",
+          "android.permission.READ_SMS",
+          "android.permission.SEND_SMS",
+          "android.permission.RECEIVE_MMS"
+        ]
+      }
+    },
+    {
+      "signal_id": "SIG_NOTIFICATION_LISTENER",
+      "name": "Notification listener service",
+      "severity": "high",
+      "mitre": ["T1422"],
+      "description": "A service is bound as a notification listener (F09).",
       "match": {
         "component_action": {
-          "component_types": ["receiver"],
+          "component_types": ["service"],
           "actions_any_of": [
-            "android.intent.action.PHONE_STATE",
-            "android.intent.action.NEW_OUTGOING_CALL"
+            "android.service.notification.NotificationListenerService"
           ]
         }
       }
     },
     {
-      "signal_id": "SIG_USAGE_STATS",
-      "name": "Usage-access permission",
+      "signal_id": "SIG_BOOT_RECEIVER",
+      "name": "Boot receiver",
       "severity": "medium",
-      "description": "The app requests the special PACKAGE_USAGE_STATS permission.",
+      "description": "A receiver subscribes to a boot-completed broadcast (F12_T01).",
       "match": {
-        "permissions_any_of": ["android.permission.PACKAGE_USAGE_STATS"]
-      }
-    },
-    {
-      "signal_id": "SIG_KEYGUARD_FULLSCREEN",
-      "name": "Keyguard interference / full-screen intent",
-      "severity": "medium",
-      "description": "The app requests DISABLE_KEYGUARD or USE_FULL_SCREEN_INTENT.",
-      "match": {
-        "permissions_any_of": [
-          "android.permission.DISABLE_KEYGUARD",
-          "android.permission.USE_FULL_SCREEN_INTENT"
-        ]
-      }
-    },
-    {
-      "signal_id": "SIG_BATTERY_EXEMPTION",
-      "name": "Battery-optimization exemption requested",
-      "severity": "low",
-      "description": "The app asks to be exempt from battery optimizations, a common persistence request.",
-      "match": {
-        "permissions_any_of": ["android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"]
-      }
-    },
-    {
-      "signal_id": "SIG_FOREIGN_PACKAGE_ACTION",
-      "name": "Exported component listening to a foreign package action",
-      "severity": "medium",
-      "description": "An exported receiver or service registers an intent action from a package that is neither the app's own nor a platform/Google package.",
-      "match": {
-        "component_action": {
-          "component_types": ["receiver", "service"],
-          "exported": true,
-          "foreign_action_prefix": true
-        }
-      }
-    },
-    {
-      "signal_id": "SIG_CLEARTEXT_TRAFFIC",
-      "name": "Cleartext traffic allowed",
-      "severity": "low",
-      "description": "The application enables usesCleartextTraffic.",
-      "match": {
-        "application_attr": {"usesCleartextTraffic": true}
-      }
-    },
-    {
-      "signal_id": "SIG_NO_LAUNCHER",
-      "name": "No launcher with a boot receiver",
-      "severity": "medium",
-      "description": "The app has no MAIN/LAUNCHER activity but registers a BOOT_COMPLETED receiver: it runs without a visible icon.",
-      "match": {
-        "launcher_absent": true,
         "component_action": {
           "component_types": ["receiver"],
           "actions_any_of": [
@@ -134,43 +49,16 @@
       }
     },
     {
-      "signal_id": "SIG_INSTALL_AND_DELETE_PACKAGES",
-      "name": "Installer role: installs and deletes packages",
-      "severity": "high",
-      "mitre": ["T1407"],
-      "description": "The app requests both REQUEST_INSTALL_PACKAGES and REQUEST_DELETE_PACKAGES, so it can install and silently remove other packages.",
+      "signal_id": "SIG_FOREGROUND_SERVICE",
+      "name": "Foreground service",
+      "severity": "low",
+      "description": "The app asks for the foreground-service permission and declares a service (F12_T02).",
       "match": {
-        "permissions_all_of": [
-          "android.permission.REQUEST_INSTALL_PACKAGES",
-          "android.permission.REQUEST_DELETE_PACKAGES"
-        ]
+        "permissions_any_of": ["android.permission.FOREGROUND_SERVICE"],
+        "component_action": {
+          "component_types": ["service"]
+        }
       }
-    },
-    {
-      "signal_id": "SIG_RECORD_AUDIO_NO_VISIBLE_FEATURE",
-      "name": "Microphone access without a microphone foreground service",
-      "severity": "medium",
-      "mitre": ["T1429"],
-      "description": "The app holds RECORD_AUDIO but no service declares the microphone foregroundServiceType, a common background-recording pattern.",
-      "match": {
-        "permissions_any_of": ["android.permission.RECORD_AUDIO"],
-        "no_foreground_service_type": ["microphone"]
-      }
-    },
-    {
-      "signal_id": "SIG_NATIVE_SHELL_IN_ASSETS",
-      "name": "Native ELF stored under assets",
-      "severity": "high",
-      "mitre": ["T1027"],
-      "description": "An ELF shared object is stored under assets/ rather than lib/, the layout used by native loaders and packers.",
-      "match": {"native_elf_in_assets": true}
-    },
-    {
-      "signal_id": "SIG_RANDOM_COMPONENT_NAMES",
-      "name": "Mostly random component class names",
-      "severity": "medium",
-      "description": "More than half of the declared component classes have random-looking identifiers, consistent with generated or obfuscated packer stubs.",
-      "match": {"random_component_names": true}
     },
     {
       "signal_id": "SIG_ACCESSIBILITY_SCREENSHOT",

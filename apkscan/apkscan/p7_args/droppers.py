@@ -62,6 +62,7 @@ class PayloadDecryption:
     asset: str
     smali_file: str
     line: int
+    dex_source: str = "base"
     key: bytes | None = field(default=None, repr=False, compare=False)
     iv: bytes | None = field(default=None, repr=False, compare=False)
 
@@ -75,6 +76,7 @@ class PayloadDecryption:
             "asset": self.asset,
             "smali_file": self.smali_file,
             "line": self.line,
+            "dex_source": self.dex_source,
         }
 
 
@@ -86,6 +88,7 @@ class InstallerSession:
     permission_declared: bool
     smali_file: str
     line: int
+    dex_source: str = "base"
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -95,6 +98,7 @@ class InstallerSession:
             "permission_declared": self.permission_declared,
             "smali_file": self.smali_file,
             "line": self.line,
+            "dex_source": self.dex_source,
         }
 
 
@@ -108,6 +112,7 @@ class ComponentToggle:
     target_launcher: bool
     smali_file: str
     line: int
+    dex_source: str = "base"
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -119,6 +124,7 @@ class ComponentToggle:
             "target_launcher": self.target_launcher,
             "smali_file": self.smali_file,
             "line": self.line,
+            "dex_source": self.dex_source,
         }
 
 
@@ -270,6 +276,7 @@ def analyze_behaviors(
                     asset=_resolve_asset(method_strings + strings, asset_paths),
                     smali_file=anchor.smali_file,
                     line=anchor.line,
+                    dex_source=anchor.source,
                     key=key,
                     iv=iv,
                 )
@@ -294,6 +301,7 @@ def analyze_behaviors(
                     permission_declared=install_permission,
                     smali_file=anchor.smali_file,
                     line=anchor.line,
+                    dex_source=anchor.source,
                 )
             )
 
@@ -316,6 +324,7 @@ def analyze_behaviors(
                     or class_name in launcher_descriptors,
                     smali_file=event.smali_file,
                     line=event.line,
+                    dex_source=event.source,
                 )
             )
     log.debug(

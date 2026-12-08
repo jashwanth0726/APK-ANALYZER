@@ -561,4 +561,5 @@ class Matcher:
             matched_via=via,
             match_type=match_type,
             instruction_text=safe_text(text),
+            dex_source=(location.source if location.source not in ("", "dex") else "base"),
         )

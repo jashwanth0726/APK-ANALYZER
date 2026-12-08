@@ -12,7 +12,7 @@ def test_nested_zip_with_valid_dex_is_analyzed():
     payload = build.zip_bytes({"classes.dex": build.packed_nested_dex()})
     report = inspect_payload("assets/payload.zip", payload, Config())
     assert len(report.dexes) == 1
-    assert report.dexes[0].source == "nested:assets/payload.zip!classes.dex"
+    assert report.dexes[0].source == "assets/payload.zip!classes.dex"
     assert report.dexes[0].data[:4] == b"dex\n"
 
 
@@ -32,7 +32,7 @@ def test_zlib_stream_with_stored_blocks_is_unpacked():
     assert stream[:2] in (b"\x78\x01", b"\x78\x5e", b"\x78\x9c", b"\x78\xda")
     report = inspect_payload("assets/blob.bin", stream, Config())
     assert len(report.dexes) == 1
-    assert report.dexes[0].source.startswith("nested:assets/blob.bin")
+    assert report.dexes[0].source.startswith("assets/blob.bin")
 
 
 def test_truncated_zlib_stream_does_not_raise():
