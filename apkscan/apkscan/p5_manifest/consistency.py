@@ -132,6 +132,16 @@ def declared_unverified(
                 "feature_id": technique.feature_id,
                 "technique_name": technique.technique_name,
                 "manifest_evidence_satisfied": [item.detail for item in required],
+                #: The same evidence with the manifest line each item sits on.
+                "manifest_evidence": [
+                    {
+                        "detail": item.detail,
+                        "kind": item.kind,
+                        "line": item.manifest_line,
+                        "shows": item.manifest_shows,
+                    }
+                    for item in required
+                ],
                 "api_status": technique.status,
             }
         )

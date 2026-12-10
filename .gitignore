@@ -7,3 +7,6 @@ build/
 dist/
 out/
 .coverage
+apkscan-round*.zip
+apkscan_round*.zip
+apkscan-round*.txt

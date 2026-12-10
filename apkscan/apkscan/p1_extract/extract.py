@@ -75,6 +75,25 @@ _RECOGNISED_MAGIC = (
 )
 
 
+#: Image, audio, video, font and document headers.  An entry with one of these
+#: magics is media or unpacked content, never an encrypted blob, whatever its
+#: name, extension or entropy: an extension-less launcher icon is still a PNG.
+_MEDIA_SIGNATURES: tuple[tuple[str, bytes], ...] = (
+    ("png", b"\x89PNG\r\n\x1a\n"),
+    ("jpeg", b"\xff\xd8\xff"),
+    ("gif", b"GIF87a"),
+    ("gif", b"GIF89a"),
+    ("ico", b"\x00\x00\x01\x00"),
+    ("ogg", b"OggS"),
+    ("mp3", b"ID3"),
+    ("mp3", b"\xff\xfb"),
+    ("ttf", b"\x00\x01\x00\x00"),
+    ("otf", b"OTTO"),
+    ("woff", b"wOFF"),
+    ("pdf", b"%PDF-"),
+)
+
+
 class ScanError(RuntimeError):
     """The input cannot be analyzed at all (not a ZIP, unreadable, ...)."""
 
@@ -94,7 +113,7 @@ class DexInput:
 
 
 def _safe_dex_filename(name: str, source: str) -> str:
-    if source == "dex" and _DEX_NAME.match(name):
+    if source in ("dex", "base") and _DEX_NAME.match(name):
         return name
     stem = Path(name.replace("!", "_")).name
     stem = re.sub(r"[^A-Za-z0-9_.-]", "_", stem) or "payload.dex"
@@ -121,6 +140,9 @@ class Extracted:
     nested_entries: list[dict[str, Any]] = field(default_factory=list)
     native_libraries: list[NativeLibrary] = field(default_factory=list)
     payload_inventory: list[dict[str, Any]] = field(default_factory=list)
+    #: Encrypted or suspicious payloads the viewer pages are built from.
+    payload_blobs: list[dict[str, Any]] = field(default_factory=list)
+    payload_saved_bytes: int = 0
     entry_count: int = 0
     flagged_entries: int = 0
     report: dict[str, Any] = field(default_factory=dict)
@@ -322,6 +344,31 @@ def _recognised_magic(data: bytes) -> bool:
     return any(data.startswith(magic) for magic in _RECOGNISED_MAGIC)
 
 
+def media_kind(data: bytes) -> str:
+    """The media format named by the data's magic bytes, or ``""``.
+
+    Classification is by magic only: a name or extension never decides, so an
+    extension-less PNG and a random blob named ``logo.png`` stay distinct.
+    """
+    for name, magic in _MEDIA_SIGNATURES:
+        if data.startswith(magic):
+            return name
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    if len(data) >= 12 and data[4:8] == b"ftyp":
+        return "mp4"
+    return ""
+
+
+def markup_kind(data: bytes) -> str:
+    """``axml`` or ``xml`` for a resource document header, else ``""``."""
+    if data.startswith(_AXML_MAGIC):
+        return "axml"
+    if data.lstrip()[:1] == b"<":
+        return "xml"
+    return ""
+
+
 def encrypted_blob(name: str, data: bytes, config: Config) -> dict[str, Any] | None:
     """Describe a large, high-entropy, unrecognised asset, or return ``None``.
 
@@ -331,6 +378,8 @@ def encrypted_blob(name: str, data: bytes, config: Config) -> dict[str, Any] | N
     if not (name.startswith("assets/") or name.startswith("res/raw/")):
         return None
     if _is_art_profile(name, data):
+        return None
+    if media_kind(data):
         return None
     if len(data) < ENCRYPTED_PAYLOAD_MIN_BYTES:
         return None
@@ -356,6 +405,10 @@ def _payload_hint(name: str, data: bytes, config: Config) -> tuple[bool, str, st
     if _is_art_profile(name, data):
         # ART baseline profiles are high-entropy by design and carry a known
         # magic; they are not a packed payload.
+        return False, "", "info"
+    if media_kind(data):
+        # A valid image/audio/video/font header decides without the extension:
+        # an extension-less launcher icon is not a packed payload.
         return False, "", "info"
     magic = ""
     if data.startswith(b"dex\n"):
@@ -388,6 +441,51 @@ def _payload_hint(name: str, data: bytes, config: Config) -> tuple[bool, str, st
         if score > config.entropy_threshold:
             return True, f"high entropy {score:.2f} bits/byte", "medium"
     return False, "", "info"
+
+
+def _record_payload_blob(
+    extracted: Extracted,
+    path: str,
+    data: bytes,
+    score: float,
+    outcome: str,
+    config: Config,
+    layers: str = "",
+    reason: str = "",
+) -> None:
+    """Keep what the payload viewer needs, within the configured budget.
+
+    The page always gets the first 512 bytes; the whole blob is kept only when
+    it is at most ``payload_save_max_bytes`` and the running total stays under
+    ``payload_save_total_bytes``.  Nothing is decrypted or executed.
+    """
+    for row in extracted.payload_blobs:
+        if row["path"] != path:
+            continue
+        if outcome == "encrypted_or_unknown":
+            row["outcome"] = outcome
+            row["reason"] = reason or row["reason"]
+        return
+    keep = len(data) <= config.payload_save_max_bytes and (
+        extracted.payload_saved_bytes + len(data)
+        <= config.payload_save_total_bytes
+    )
+    if keep:
+        extracted.payload_saved_bytes += len(data)
+    extracted.payload_blobs.append(
+        {
+            "path": path,
+            "layers": layers or path,
+            "size": len(data),
+            "entropy": round(score, 2),
+            "first_16_bytes": data[:16].hex(),
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "outcome": outcome,
+            "reason": reason,
+            "head": data[:512],
+            "data": data if keep else None,
+        }
+    )
 
 
 def extract_apk(apk_path: Path, outdir: Path, config: Config) -> Extracted:
@@ -640,6 +738,15 @@ def extract_apk(apk_path: Path, outdir: Path, config: Config) -> Extracted:
                             severity=severity,
                             size=len(data),
                         )
+                        _record_payload_blob(
+                            extracted,
+                            name,
+                            data,
+                            entropy(data[:65536]),
+                            "possible_packed_payload",
+                            config,
+                            reason=reason,
+                        )
                     # FIX 2: an ELF under assets/ is a native shell, not a
                     # media file, and is marked as such.
                     if data.startswith(_ELF):
@@ -687,11 +794,31 @@ def extract_apk(apk_path: Path, outdir: Path, config: Config) -> Extracted:
                                     "layers": name,
                                 }
                             )
+                            _record_payload_blob(
+                                extracted,
+                                name,
+                                data,
+                                blob["entropy"],
+                                "encrypted_or_unknown",
+                                config,
+                                reason="no recognised magic, high entropy",
+                            )
                 # CHANGE 3: peel nested ZIP/zlib payloads within limits.
                 if self_inspect or looks_packed(data):
                     nested_report = inspect_payload(name, data, config)
                     extracted.nested_entries.extend(nested_report.entries)
                     inventory.extend(nested_report.payloads)
+                    for nested_blob in nested_report.blobs:
+                        _record_payload_blob(
+                            extracted,
+                            nested_blob["path"],
+                            nested_blob["data"],
+                            nested_blob["entropy"],
+                            nested_blob["outcome"],
+                            config,
+                            layers=nested_blob.get("layers", ""),
+                            reason=nested_blob.get("reason", ""),
+                        )
                     for finding in nested_report.findings:
                         extracted.findings.append(finding)
                     for nested_dex in nested_report.dexes:
@@ -795,12 +922,16 @@ def _report(extracted: Extracted) -> dict[str, Any]:
         "dex_files": [
             {
                 "name": dex.name,
+                "file": dex.file_name,
                 "source": dex.source,
                 "size": len(dex.data),
                 "sha256": hashlib.sha256(dex.data).hexdigest(),
             }
             for dex in extracted.dex_files
         ],
+        # Keyed by the unique DEX file actually written, so a base and a
+        # payload both named ``classes.dex`` remain distinct.
+        "dex_sources": {dex.file_name: dex.source for dex in extracted.dex_files},
         "extra_dex": extracted.extra_dex,
         "manifest_available": extracted.manifest_available,
         "xml_resources": sorted(extracted.xml_resources),

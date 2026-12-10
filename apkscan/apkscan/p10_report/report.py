@@ -1,6 +1,7 @@
 """Phase 10: assemble report.json, render report.html, emit an offline viewer."""
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import os
@@ -27,6 +28,7 @@ from ..models import (
     Report,
     RegistryIssue,
     TechniqueResult,
+    node_label,
 )
 from ..p1_extract.extract import Extracted
 from .. import evidence as evidence_policy
@@ -37,6 +39,7 @@ from ..p5_manifest.manifest import ManifestInfo
 from ..p5_manifest.roles import ROLE_HINT_NOTE
 from ..p6_indicators.indicators import IndicatorResult
 from ..p7_args.args import ArgAnalysis
+from ..p7_intent.intent import IntentResult, summarize_intent_types
 from ..p8_primitives.primitives import PrimitiveResult
 from ..p11_reach.reach import ReachResult
 from ..p12_dynamic.dynamic import DynamicLoadingResult
@@ -58,6 +61,11 @@ _HIT_GROUP_CAP = 25
 #: Maximum dynamic-loading findings shown in the HTML, across all five
 #: collections combined.  Presentation only: report.json keeps everything.
 _DYNAMIC_FINDING_CAP = 20
+#: Payload tables in report.html show this many relevance-sorted rows; the
+#: full list goes to viewer/payload-inventory.html and payload-analysis.html.
+_PAYLOAD_ROW_CAP = 10
+#: Below this many rows the full list is also nested in a <details> block.
+_PAYLOAD_DETAILS_CAP = 200
 STATUS_LEGEND = {
     "detected": "detected (capability present)",
     "partial_evidence": "partial evidence",
@@ -431,6 +439,286 @@ def dynamic_presentation(
     }
 
 
+_PAYLOAD_CONTAINER_KINDS = frozenset(
+    {"zip", "gzip", "bzip2", "xz", "zlib", "tar", "7z", "jar", "apk", "odex", "vdex"}
+)
+_RESOURCE_NAMES = frozenset({"AndroidManifest.xml", "resources.arsc"})
+
+
+def _payload_size(row: dict[str, Any]) -> int:
+    try:
+        return int(row.get("size") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _payload_group(row: dict[str, Any]) -> int:
+    """Relevance group: encrypted, DEX, native, nested container, rest."""
+    outcome = str(row.get("outcome") or "")
+    kind = str(row.get("kind") or "")
+    if outcome == "encrypted_or_unknown" or kind == "blob":
+        return 0
+    if kind == "dex" or outcome == "unpacked_valid_dex":
+        return 1
+    if kind == "elf" or outcome == "native_elf":
+        return 2
+    if kind in _PAYLOAD_CONTAINER_KINDS:
+        return 3
+    return 4
+
+
+def _is_resource_payload(row: dict[str, Any]) -> bool:
+    """A plain resource entry inside a nested archive (never listed alone)."""
+    path = str(row.get("path") or "")
+    if "!" not in path:
+        return False
+    if str(row.get("kind") or "") in ("media", "xml", "axml"):
+        return True
+    name = path.rsplit("!", 1)[-1]
+    return name in _RESOURCE_NAMES or name.startswith(("res/", "META-INF/"))
+
+
+def payload_presentation(inventory: Iterable[dict[str, Any]] | None) -> dict[str, Any]:
+    """The two payload tables: relevance-sorted rows and resource summaries.
+
+    Rows are ordered by analyst relevance (encrypted/unknown blobs, then DEX,
+    ELF, nested containers, then the rest; by size descending inside a group).
+    Resource files inside a nested archive collapse into one summary row per
+    container.  ``report.json`` keeps every unfiltered row.
+    """
+    rows: list[dict[str, Any]] = []
+    resources: dict[str, dict[str, Any]] = {}
+    inventory = list(inventory or [])
+    for raw in inventory:
+        if _is_resource_payload(raw):
+            container = str(raw.get("path") or "").rsplit("!", 1)[0]
+            entry = resources.setdefault(
+                container, {"count": 0, "size": 0}
+            )
+            entry["count"] += 1
+            entry["size"] += _payload_size(raw)
+            continue
+        rows.append(dict(raw))
+    for container, entry in resources.items():
+        rows.append(
+            {
+                "path": container,
+                "layers": container,
+                "kind": "resources",
+                "size": entry["size"],
+                "entropy": "",
+                "outcome": "resources_collapsed",
+                "summary": f"{entry['count']} resource files (not listed)",
+            }
+        )
+    rows.sort(
+        key=lambda row: (
+            _payload_group(row),
+            -_payload_size(row),
+            str(row.get("path") or ""),
+        )
+    )
+    counts = {
+        "total": len(inventory),
+        "dex": sum(1 for row in inventory if _payload_group(row) == 1),
+        "native": sum(1 for row in inventory if _payload_group(row) == 2),
+        "encrypted": sum(1 for row in inventory if _payload_group(row) == 0),
+        "resources": sum(entry["count"] for entry in resources.values()),
+    }
+    shown = rows[:_PAYLOAD_ROW_CAP]
+    return {
+        "rows": shown,
+        "all": rows,
+        "total": len(rows),
+        "shown": len(shown),
+        "omitted": len(rows) - len(shown),
+        "counts": counts,
+        "details": len(rows) < _PAYLOAD_DETAILS_CAP,
+    }
+
+
+def _short_path(path: Any, head: int = 40, tail: int = 40) -> str:
+    """A long path shortened to its first and last characters."""
+    text = str(path or "")
+    if len(text) > head + tail + 3:
+        text = f"{text[:head]}...{text[-tail:]}"
+    return text.replace("!", " -> ")
+
+
+def _hex_dump(data: bytes, limit: int = 512) -> str:
+    """A numbered hex and ASCII dump, 16 bytes per line."""
+    chunk = bytes(data[:limit])
+    if not chunk:
+        return "<span class=\"muted\">no bytes available</span>"
+    lines = []
+    for offset in range(0, len(chunk), 16):
+        block = chunk[offset : offset + 16]
+        hex_part = " ".join(f"{byte:02x}" for byte in block)
+        ascii_part = "".join(chr(byte) if 32 <= byte < 127 else "." for byte in block)
+        lines.append(f"{offset:08x}  {hex_part:<47}  |{ascii_part}|")
+    return _escape("\n".join(lines))
+
+
+def _write_bytes_file(target: Path, data: bytes) -> None:
+    if sys.platform.startswith("win"):
+        Path("\\\\?\\" + str(target.resolve())).write_bytes(data)
+    else:
+        target.write_bytes(data)
+
+
+def _write_text_file(target: Path, text: str) -> None:
+    if sys.platform.startswith("win"):
+        Path("\\\\?\\" + str(target.resolve())).write_text(text, encoding="utf-8")
+    else:
+        target.write_text(text, encoding="utf-8")
+
+
+def _location_pair(location: Any) -> list[Any] | None:
+    if not isinstance(location, dict):
+        return None
+    rel = location.get("smali_file") or ""
+    line = int(location.get("line") or 0)
+    if not rel or line <= 0:
+        return None
+    return [rel, line]
+
+
+def _intent_finding_row(row: dict[str, Any]) -> dict[str, Any]:
+    """One finding as the report shows it: three locations and its flags."""
+    return {
+        "destination": _location_pair(row.get("destination_location")),
+        "built": _location_pair(row.get("construction_location")),
+        "call": _location_pair(row.get("sink_location") or row.get("location")),
+        "explicitness": row.get("explicitness") or "",
+        "kind": str(row.get("kind") or ""),
+        "extras": list(row.get("extras_keys") or []),
+    }
+
+
+def _intent_key(row: dict[str, Any]) -> tuple[str, int, str]:
+    """The identity of one Intent sink call: sink, line and DEX source."""
+    return (
+        str(row.get("sink_id") or ""),
+        int(row.get("line") or 0),
+        str(row.get("dex_source") or ""),
+    )
+
+
+def _dedupe_intent_rows(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One row per sink call, in file/line order.
+
+    An Intent can be evidence for two techniques (a call-forwarding dial is
+    both F10_T03 and F11_T03).  The report lists and counts it once.
+    """
+    unique: dict[tuple[str, int, str], dict[str, Any]] = {}
+    for row in rows:
+        unique.setdefault(_intent_key(row), row)
+    return sorted(
+        unique.values(),
+        key=lambda row: (
+            str(row.get("smali_file") or ""),
+            int(row.get("line") or 0),
+            str(row.get("sink_id") or ""),
+        ),
+    )
+
+
+def intent_presentation(
+    techniques: list[TechniqueResult],
+    intent_findings: Iterable[dict[str, Any]] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], str]:
+    """The F10 section: a type summary, detail groups by type, internal intents.
+
+    The section is built from one deduplicated list of sink calls (the same
+    list ``intent_findings.json`` holds), so an Intent attached to two
+    techniques is counted and listed once.  Without that list the technique
+    rows are merged and deduplicated the same way.
+
+    Each detail row carries three locations: the literal/field that names the
+    destination, the construction call and the sink call.  A destination the
+    resolver could not follow is never a row; the count is reported once.  An
+    intent to the app itself is context only and sits in a collapsed block.
+    """
+    groups: dict[tuple[str, str, str], dict[str, Any]] = {}
+    internal: list[dict[str, Any]] = []
+    unresolved = 0
+    if intent_findings is not None:
+        rows = _dedupe_intent_rows(intent_findings)
+        unresolved = sum(
+            1 for row in rows if str(row.get("resolution") or "") == "unresolved"
+        )
+    else:
+        unresolved = max((int(item.intent_unresolved or 0) for item in techniques), default=0)
+        rows = _dedupe_intent_rows(
+            [
+                row
+                for item in techniques
+                for row in [*(item.intent_findings or []), *(item.intent_internal or [])]
+            ]
+        )
+    for row in rows:
+        if not row.get("is_finding"):
+            if str(row.get("intent_type") or "") == "internal":
+                internal.append(
+                    {
+                        **_intent_finding_row(row),
+                        "label": str(row.get("destination_label") or "own app"),
+                    }
+                )
+            continue
+        intent_type = str(row.get("intent_type") or "other_implicit")
+        label = str(row.get("destination_label") or row.get("destination_scope") or "unknown")
+        scope = str(row.get("destination_scope") or "unknown")
+        key = (intent_type, label, scope)
+        entry = groups.setdefault(
+            key,
+            {
+                "type": intent_type,
+                "label": label,
+                "scope": scope,
+                "action_data": [],
+                "kinds": [],
+                "findings": [],
+            },
+        )
+        action_data: list[str] = []
+        if row.get("action"):
+            action_data.append(str(row["action"]))
+        data = (row.get("data") or {}).get("uri") or ""
+        if data:
+            action_data.append(f"data: {data}")
+        for value in action_data:
+            if value not in entry["action_data"]:
+                entry["action_data"].append(value)
+        kind = str(row.get("kind") or "")
+        if kind and kind not in entry["kinds"]:
+            entry["kinds"].append(kind)
+        entry["findings"].append(_intent_finding_row(row))
+    ordered = sorted(
+        groups.values(), key=lambda row: (row["type"], row["scope"], row["label"])
+    )
+    # One block per intent type, in the order the type table lists them.
+    by_type: dict[str, list[dict[str, Any]]] = {}
+    destinations: dict[str, set[str]] = {}
+    counts: dict[str, int] = {}
+    for row in ordered:
+        by_type.setdefault(row["type"], []).append(row)
+        destinations.setdefault(row["type"], set()).add(row["label"])
+        counts[row["type"]] = counts.get(row["type"], 0) + len(row["findings"])
+    order = sorted(counts, key=lambda name: (-counts[name], name))
+    type_rows = [
+        {
+            "type": name,
+            "count": counts[name],
+            "destinations": sorted(destinations.get(name, set())),
+        }
+        for name in order
+    ]
+    type_groups = [{"type": name, "rows": by_type[name]} for name in order]
+    summary = f"{unresolved} intents could not be resolved" if unresolved else ""
+    return type_rows, type_groups, internal, summary
+
+
 def technique_hit_groups(techniques: list[TechniqueResult]) -> dict[str, dict[str, list[ApiHit]]]:
     """Split each technique's hits into confirming and other, in display order."""
     groups: dict[str, dict[str, list[ApiHit]]] = {}
@@ -461,6 +749,7 @@ def build_report(
     config: Config,
     consistency: ConsistencyResult | None = None,
     manifest_signals: list[dict[str, Any]] | None = None,
+    intent_result: IntentResult | None = None,
     analysis_completeness: str = "complete",
     completeness_reasons: list[str] | None = None,
     declared_unverified: list[dict[str, Any]] | None = None,
@@ -613,11 +902,19 @@ def build_report(
         consistency=consistency.to_json() if consistency is not None else {},
         declared_unverified=declared_unverified or [],
         manifest_signals=manifest_signals or [],
+        intent_summary=(
+            summarize_intent_types(intent_result.findings)
+            if intent_result is not None
+            else {}
+        ),
         extraction={
             "entry_count": extracted.entry_count,
             "flagged_entries": extracted.flagged_entries,
             "dex_files": [dex.name for dex in extracted.dex_files],
-            "dex_sources": {dex.name: dex.source for dex in extracted.dex_files},
+            # Keyed by the unique file actually written under ``dex/``.  A base
+            # and a payload can both be named ``classes.dex``; the payload file
+            # gets a hash suffix, so both entries stay visible.
+            "dex_sources": {dex.file_name: dex.source for dex in extracted.dex_files},
             "extra_dex": extracted.extra_dex,
             "assets": len(extracted.assets),
             "libraries": len(extracted.libraries),
@@ -689,6 +986,203 @@ def _escape(value: Any) -> str:
     return html.escape(safe_text(value), quote=True)
 
 
+def _anchor_script(title: str) -> str:
+    """Focus the line named by the fragment and name it in the heading.
+
+    The viewer cannot scroll server-side, so a tiny script centres the target
+    band and writes ``<title> - line N`` into the heading.  Without a fragment
+    the page is unchanged.
+    """
+    return (
+        "<script>(function(){var m=/^L(\\d+)$/.exec(location.hash||'');"
+        "if(!m)return;var el=document.getElementById('L'+m[1]);if(!el)return;"
+        "var t=document.getElementById('title');"
+        f"if(t)t.textContent={json.dumps(title)}+' - line '+m[1];"
+        "el.scrollIntoView({block:'center'});})();</script>"
+    )
+
+
+_PAYLOAD_PAGE_STYLE = (
+    "<style>body{font:13px/1.45 ui-monospace,Consolas,monospace;background:#101418;"
+    "color:#d7e0e8;margin:0;padding:16px}a{color:#7cc4ff;text-decoration:none}"
+    "table{border-collapse:collapse;width:100%}"
+    "th,td{text-align:left;vertical-align:top;padding:4px 8px;"
+    "border-bottom:1px solid #26323d;word-break:break-all}"
+    "th{color:#8fa3b6;font-weight:500}pre{background:#0b1015;padding:10px;"
+    "overflow:auto}.muted{color:#8fa3b6}</style>"
+)
+
+
+class PayloadLinks:
+    """One viewer page per encrypted or suspicious payload blob.
+
+    Pages are named by a short hash of the payload path, so a 300-character
+    nested path never reaches the Windows path limit and no file name is too
+    long.  A page is recorded only after it was written, so the report never
+    links to a file that does not exist.  A raw blob is saved only inside the
+    configured size budget.
+    """
+
+    def __init__(self, outdir: Path, config: Config) -> None:
+        self.outdir = Path(outdir)
+        self.viewer_dir = self.outdir / "viewer" / "payload"
+        self.bin_dir = self.outdir / "payloads"
+        self.max_blob = int(config.payload_save_max_bytes)
+        self.max_total = int(config.payload_save_total_bytes)
+        self.saved_bytes = 0
+        #: Payload path -> short hashed page name (written pages only).
+        self.names: dict[str, str] = {}
+
+    def _name(self, path: str) -> str:
+        if path in self.names:
+            return self.names[path]
+        digest = hashlib.sha256(path.encode("utf-8", "surrogatepass")).hexdigest()
+        used = set(self.names.values())
+        name = digest[:10]
+        for size in (10, 12, 14, 16, 32):
+            name = digest[:size]
+            if name not in used:
+                break
+        return name
+
+    def add(self, blob: dict[str, Any]) -> None:
+        path = str(blob.get("path") or "")
+        if not path or path in self.names:
+            return
+        name = self._name(path)
+        data = blob.get("data")
+        raw = bytes(data) if isinstance(data, (bytes, bytearray)) else b""
+        head = blob.get("head") or raw[:512]
+        bin_rel = ""
+        if (
+            raw
+            and len(raw) <= self.max_blob
+            and self.saved_bytes + len(raw) <= self.max_total
+        ):
+            try:
+                self.bin_dir.mkdir(parents=True, exist_ok=True)
+                _write_bytes_file(self.bin_dir / f"{name}.bin", raw)
+                self.saved_bytes += len(raw)
+                bin_rel = f"../../payloads/{name}.bin"
+            except OSError as exc:
+                log.warning("payload blob not saved: %s", exc)
+        page = self.viewer_dir / f"{name}.html"
+        try:
+            page.parent.mkdir(parents=True, exist_ok=True)
+            _write_text_file(page, self._page(blob, path, head, bin_rel))
+        except OSError as exc:
+            log.warning("payload viewer page not written: %s", exc)
+            return
+        self.names[path] = name
+
+    @staticmethod
+    def _page(
+        blob: dict[str, Any], path: str, head: bytes, bin_rel: str
+    ) -> str:
+        rows = (
+            ("Size", f"{blob.get('size', 0)} bytes"),
+            ("Entropy", str(blob.get("entropy", ""))),
+            ("First 16 magic bytes", str(blob.get("first_16_bytes") or "none")),
+            ("SHA-256", str(blob.get("sha256") or "")),
+            ("Container layers", str(blob.get("layers") or path)),
+            ("Outcome", str(blob.get("outcome") or "")),
+        )
+        body = [
+            '<!doctype html><meta charset="utf-8">',
+            f"<title>{_escape(_short_path(path))}</title>",
+            _PAYLOAD_PAGE_STYLE,
+            "<h1 style='font-size:14px'>Encrypted or unknown payload</h1>",
+            f"<p>{_escape(path)}</p>",
+            "<table>",
+        ]
+        for label, value in rows:
+            body.append(
+                f"<tr><th>{_escape(label)}</th><td>{_escape(value)}</td></tr>"
+            )
+        body.append("</table>")
+        if bin_rel:
+            body.append(
+                f"<p><a href=\"{_escape(bin_rel)}\">"
+                f"{_escape(bin_rel.rsplit('/', 1)[-1])}</a></p>"
+            )
+        else:
+            body.append('<p class="muted">raw bytes not saved</p>')
+        body.append("<h2 style='font-size:13px'>First 512 bytes</h2>")
+        body.append(f"<pre>{_hex_dump(head)}</pre>")
+        body.append(
+            '<p class="muted">Static analysis only: the bytes were neither '
+            "decrypted nor executed.</p>"
+        )
+        return "\n".join(body) + "\n"
+
+    def link(self, path: Any, prefix: str = "viewer/") -> Markup:
+        text = _short_path(path)
+        title = _escape(str(path or "")[:300])
+        name = self.names.get(str(path or ""))
+        if not name:
+            return Markup(f'<span title="{title}">{_escape(text)}</span>')
+        href = _escape(f"{prefix}payload/{name}.html")
+        return Markup(f'<a href="{href}" title="{title}">{_escape(text)}</a>')
+
+
+def _write_payload_index(
+    outdir: Path,
+    links: PayloadLinks,
+    rows: Iterable[dict[str, Any]],
+    *,
+    title: str,
+    note: str,
+    analysis: bool,
+) -> None:
+    """Write viewer/payload-inventory.html or viewer/payload-analysis.html."""
+    name = "payload-analysis.html" if analysis else "payload-inventory.html"
+    target = outdir / "viewer" / name
+    header = (
+        "<tr><th>Path</th><th>Layers</th><th>Outcome</th></tr>"
+        if analysis
+        else "<tr><th>Payload</th><th>Kind</th><th>Size</th><th>Entropy</th>"
+        "<th>Outcome</th></tr>"
+    )
+    body = [
+        '<!doctype html><meta charset="utf-8">',
+        f"<title>{_escape(title)}</title>",
+        _PAYLOAD_PAGE_STYLE,
+        f"<h1 style='font-size:15px'>{_escape(title)}</h1>",
+        f"<p class='muted'>{_escape(note)}</p>",
+        "<table>",
+        header,
+    ]
+    for row in rows:
+        path = str(row.get("path") or "")
+        cell = str(links.link(path, prefix=""))
+        if row.get("summary"):
+            cell += " " + _escape(str(row["summary"]))
+        outcome = _escape(str(row.get("outcome") or ""))
+        if analysis:
+            body.append(
+                f"<tr><td>{cell}</td>"
+                f"<td>{_escape(str(row.get('layers') or path))}</td>"
+                f"<td>{outcome}</td></tr>"
+            )
+        else:
+            body.append(
+                f"<tr><td>{cell}</td><td>{_escape(str(row.get('kind') or ''))}</td>"
+                f"<td>{_payload_size(row)}</td>"
+                f"<td>{_escape(str(row.get('entropy') or ''))}</td>"
+                f"<td>{outcome}</td></tr>"
+            )
+    body.append("</table>")
+    body.append(
+        "<p class='muted'>Static analysis only: no payload was decrypted or "
+        "executed.</p>"
+    )
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        _write_text_file(target, "\n".join(body) + "\n")
+    except OSError as exc:
+        log.warning("payload index page not written: %s", exc)
+
+
 class ReportLinks:
     """Resolve report locations to per-class viewer pages, never a dead link.
 
@@ -713,6 +1207,11 @@ class ReportLinks:
         self._manifest_view: Path | None = None
         #: ``android:name`` value -> manifest line, for component links.
         self._component_lines: dict[str, int] = {}
+        #: ``value`` / ``attribute="value"`` -> line, for the other evidence
+        #: items (permission, action, category, meta-data).
+        self._manifest_values: dict[str, int] = {}
+        #: ``<permission name>`` -> the line of its ``<uses-permission>``.
+        self._permission_lines: dict[str, int] = {}
         if self._manifest:
             try:
                 self._manifest_text = (self.outdir / "manifest.xml").read_text(
@@ -720,9 +1219,24 @@ class ReportLinks:
                 )
             except OSError:
                 self._manifest_text = ""
-            for number, line in enumerate(split_lines(self._manifest_text), start=1):
-                for match in re.finditer(r'android:name="([^"]+)"', line):
-                    self._component_lines.setdefault(match.group(1), number)
+            self._index_manifest_lines()
+
+    def _index_manifest_lines(self) -> None:
+        """Index the decoded manifest's values by physical line.
+
+        The viewer and the parser number the same text, so ``find`` here gives
+        the line an evidence item sits on.  A value defined twice keeps the
+        first line; the report links the first matching item.
+        """
+        for number, line in enumerate(split_lines(self._manifest_text), start=1):
+            for match in re.finditer(r'android:name="([^"]+)"', line):
+                self._component_lines.setdefault(match.group(1), number)
+                self._manifest_values.setdefault(match.group(1), number)
+            for match in re.finditer(r'android:(\w+)="([^"]+)"', line):
+                self._manifest_values.setdefault(match.group(2), number)
+            permission = re.search(r'<uses-permission[^>]*android:name="([^"]+)"', line)
+            if permission:
+                self._permission_lines.setdefault(permission.group(1), number)
 
     @staticmethod
     def normalize(rel: Any) -> str:
@@ -772,13 +1286,14 @@ class ReportLinks:
             "<style>body{font:13px/1.45 ui-monospace,Consolas,monospace;background:#101418;color:#d7e0e8;margin:0;padding:16px}"
             "a{color:#7cc4ff;text-decoration:none}span.ln{display:inline-block;width:4.5em;color:#5d7184;text-align:right;margin-right:1em}"
             ":target{background:#2b3a48}</style>",
-            f"<h1 style='font-size:14px'>{_escape(rel)}</h1><pre>",
+            f"<h1 id='title' style='font-size:14px'>{_escape(rel)}</h1><pre>",
         ]
         for number, line in enumerate(lines, start=1):
             body.append(
                 f'<span id="L{number}"><span class="ln">{number}</span>{_escape(line)}</span>'
             )
         body.append("</pre>")
+        body.append(_anchor_script(rel))
         _text = "\n".join(body) + "\n"
         if sys.platform.startswith("win"):
             Path("\\\\?\\" + str(target.resolve())).write_text(_text, encoding="utf-8")
@@ -820,11 +1335,14 @@ class ReportLinks:
 
     def frame(self, node: str) -> Markup:
         info = self.node_info.get(node) or {}
-        return self.link(info.get("smali_file", ""), info.get("line", 0), node)
+        return self.link(
+            info.get("smali_file", ""), info.get("line", 0), node_label(node)
+        )
 
     def _write_manifest_view(self) -> None:
         if "<manifest" not in self._manifest_text:
-            # Binary AXML or an unreadable manifest: link the file itself.
+            # Binary AXML: the file cannot be shown as text, so evidence is
+            # rendered as plain text rather than a link to unreadable bytes.
             return
         target = self.viewer_dir / "manifest.xml.html"
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -833,13 +1351,16 @@ class ReportLinks:
             "<title>manifest.xml</title>",
             "<style>body{font:13px/1.45 ui-monospace,Consolas,monospace;background:#101418;color:#d7e0e8;margin:0;padding:16px}"
             "span.ln{display:inline-block;width:4.5em;color:#5d7184;text-align:right;margin-right:1em}"
-            ":target{background:#2b3a48}</style><pre>",
+            ":target{background:#2b3a48;outline:1px solid #7cc4ff}"
+            ":target .ln{color:#7cc4ff}</style>",
+            "<h1 id='title' style='font-size:14px'>manifest.xml</h1><pre>",
         ]
         for number, line in enumerate(split_lines(self._manifest_text), start=1):
             body.append(
                 f'<span id="L{number}"><span class="ln">{number}</span>{_escape(line)}</span>'
             )
         body.append("</pre>")
+        body.append(_anchor_script("manifest.xml"))
         _text = "\n".join(body) + "\n"
         if sys.platform.startswith("win"):
             Path("\\\\?\\" + str(target.resolve())).write_text(_text, encoding="utf-8")
@@ -855,17 +1376,53 @@ class ReportLinks:
                 return line
         return 0
 
-    def manifest_link(self, label: str = "manifest.xml") -> Markup:
-        url = ""
-        if self._manifest_view is not None:
-            line = self._manifest_component_line(label)
+    def _line_for_text(self, text: str) -> int:
+        """The manifest line for a signal/precomputed text such as
+        ``permission android.permission.READ_SMS``."""
+        if not text:
+            return 0
+        for token in re.findall(r"[A-Za-z0-9_.$:/-]+", text):
+            line = self._permission_lines.get(token) or self._manifest_values.get(token)
             if line:
-                url = f"viewer/manifest.xml.html#L{line}"
-        if not url and self._manifest:
-            url = "manifest.xml"
-        if url:
-            return Markup(f'<a class="loc" href="{_escape(url)}">{_escape(label)}</a>')
+                return line
+        return self._manifest_component_line(text)
+
+    def manifest_line(self, label: str = "", line: Any = 0) -> int:
+        """The resolved manifest line for one evidence item (``0`` if unknown)."""
+        try:
+            number = int(line or 0)
+        except (TypeError, ValueError):
+            number = 0
+        if number > 0:
+            return number
+        if label:
+            return self._manifest_component_line(label) or self._line_for_text(label)
+        return 0
+
+    def manifest_link(self, label: str = "manifest.xml", line: Any = 0) -> Markup:
+        """A link to the exact manifest line, or plain text when unreadable."""
+        number = self.manifest_line(label, line)
+        if self._manifest_view is not None:
+            if number > 0:
+                url = f"viewer/manifest.xml.html#L{number}"
+                text = label if label and label != "manifest.xml" else f"manifest.xml line {number}"
+                if line and label == "manifest.xml":
+                    text = f"manifest.xml - line {number}"
+                return Markup(
+                    f'<a class="loc" href="{_escape(url)}">{_escape(text)}</a>'
+                )
         return Markup(f'<span class="loc muted">{_escape(label)}</span>')
+
+    def manifest_item_link(self, text: str, label: str = "") -> Markup:
+        """Link one manifest-signal item (``permission X``) to its line."""
+        number = self._line_for_text(text)
+        shown = label or text
+        if self._manifest_view is not None and number > 0:
+            url = f"viewer/manifest.xml.html#L{number}"
+            return Markup(
+                f'<a class="loc" href="{_escape(url)}">{_escape(shown)}</a>'
+            )
+        return Markup(f'<span class="muted">{_escape(shown)}</span>')
 
 
 def _reach_paths(
@@ -903,6 +1460,7 @@ def _report_targets(
     report: Report,
     node_info: dict[str, dict[str, str]],
     dynamic_rows: Iterable[dict[str, Any]] | None = None,
+    intent_findings: Iterable[dict[str, Any]] | None = None,
 ) -> set[str]:
     """Every smali file the report links to (viewer pages are only these)."""
     targets: set[str] = set()
@@ -929,6 +1487,12 @@ def _report_targets(
             add_location(item.location)
         for row in [*technique.library_evidence, *technique.dead_code_evidence]:
             add(row.get("smali_file"))
+        for row in technique.intent_findings:
+            add(row.get("smali_file"))
+            for key in ("destination_location", "construction_location", "sink_location"):
+                location = row.get(key)
+                if isinstance(location, dict):
+                    add(location.get("smali_file"))
     if dynamic_rows is None:
         loading = report.dynamic_code_loading or {}
         dynamic_rows = [
@@ -936,6 +1500,12 @@ def _report_targets(
             for name, _title in _DYNAMIC_COLLECTIONS
             for row in (loading.get(name) or [])
         ]
+    for row in intent_findings or []:
+        add(row.get("smali_file"))
+        for key in ("destination_location", "construction_location", "sink_location"):
+            location = row.get(key)
+            if isinstance(location, dict):
+                add(location.get("smali_file"))
     for row in dynamic_rows:
         add(row.get("smali_file"))
     behaviors = report.behavior_findings or {}
@@ -996,6 +1566,8 @@ def write_reports(
     disasm: DisasmResult,
     config: Config,
     json_only: bool = False,
+    intent_findings: Iterable[dict[str, Any]] | None = None,
+    payload_blobs: Iterable[dict[str, Any]] | None = None,
 ) -> None:
     call_graph = report.mode == "call_graph"
     (outdir / "evaluation.json").write_text(
@@ -1024,8 +1596,9 @@ def write_reports(
     # The HTML shows a bounded, prioritised view of the dynamic findings; only
     # those displayed rows need viewer pages.  report.json keeps them all.
     dynamic_view = dynamic_presentation(report.dynamic_code_loading)
+    intent_rows = list(intent_findings) if intent_findings is not None else None
     links.prepare(
-        _report_targets(report, node_info, dynamic_view["rows"]), node_info
+        _report_targets(report, node_info, dynamic_view["rows"], intent_rows), node_info
     )
     # Record unwritten viewer files in Limitations.
     if getattr(links, "_unavailable", None):
@@ -1047,6 +1620,31 @@ def write_reports(
     )
     if json_only:
         return
+    # Payload pages: one per encrypted or suspicious blob, then the two full
+    # lists the "Show all" buttons open.  report.html itself stays small.
+    payload_links = PayloadLinks(outdir, config)
+    for blob in payload_blobs or []:
+        payload_links.add(blob)
+    payload_view = payload_presentation(report.payload_inventory)
+    if payload_view["total"]:
+        _write_payload_index(
+            outdir,
+            payload_links,
+            payload_view["all"],
+            title="Payload inventory",
+            note="Every packed, inflated, native or high-entropy payload the "
+            "extractor followed, in relevance order.",
+            analysis=False,
+        )
+        _write_payload_index(
+            outdir,
+            payload_links,
+            payload_view["all"],
+            title="Payload analysis",
+            note="One row per payload entry followed into the sample, in "
+            "relevance order.",
+            analysis=True,
+        )
     viewer_note = "viewer/<smali path>.html#L<line>"
     if config.full_report:
         features = report.features
@@ -1089,6 +1687,12 @@ def write_reports(
         {key: value for key, value in signal.items() if key != "exclusions"}
         for signal in report.manifest_signals
     ]
+    (
+        intent_type_rows,
+        intent_groups,
+        intent_internal,
+        intent_summary,
+    ) = intent_presentation(report.techniques, intent_rows)
     template = environment.get_template("report.html.j2")
     rendered = template.render(
         report=report,
@@ -1105,7 +1709,14 @@ def write_reports(
         loc=links.link,
         frame=links.frame,
         manifest_link=links.manifest_link,
+        manifest_item_link=links.manifest_item_link,
         manifest_signals=manifest_signals_html,
+        payload=payload_view,
+        payload_path=payload_links.link,
+        intent_type_rows=intent_type_rows,
+        intent_groups=intent_groups,
+        intent_internal=intent_internal,
+        intent_summary=intent_summary,
         status_order=list(_REPORT_STATUS_ORDER),
         inactive_features=sorted([f for f in report.features if f.status in ("not_detected", "not_evaluated")], key=finding_sort_key) if not config.full_report else [],
     )

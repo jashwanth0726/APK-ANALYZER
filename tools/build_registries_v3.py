@@ -36,6 +36,7 @@ PACKAGE = ROOT / "apkscan" / "apkscan" / "registries"
 ROOT_REGISTRIES = ROOT / "registries"
 API_NAME = "api_registry_v3.json"
 FEATURE_NAME = "feature_registry_v3.json"
+DESTINATIONS_NAME = "intent_destinations.json"
 
 TIERS = ("primary", "supporting", "contextual", "generic")
 OPERATIONS = ("read", "write", "delete", "open", "observe")
@@ -333,6 +334,81 @@ sink("client.delete", CLIENT, "delete", "delete", index=0)
 sink("client.bulkInsert", CLIENT, "bulkInsert", "write", index=0)
 
 # ---------------------------------------------------------------------------
+# Intent sinks
+# ---------------------------------------------------------------------------
+#: ``intent_arg`` is the explicit-argument index of the Intent (the receiver is
+#: already dropped), ``kind`` is what the call starts.
+INTENT_SINK_SPECS: list[tuple[str, dict[str, Any]]] = []
+
+
+def intent_sink(
+    key: str,
+    class_descriptor: str,
+    name: str,
+    kind: str,
+    *,
+    index: int = 0,
+    mode: str = "all_overloads",
+) -> None:
+    INTENT_SINK_SPECS.append(
+        (
+            key,
+            {
+                "class_descriptor": class_descriptor,
+                "method_name": name,
+                "member_type": "method",
+                "match_type": (
+                    "constructor_invocation" if name == "<init>" else "method_invocation"
+                ),
+                "match_mode": mode,
+                "intent_arg": {"index": index},
+                "kind": kind,
+                "api_source": "android_sdk",
+            },
+        )
+    )
+
+
+CONTEXT = "Landroid/content/Context;"
+ACTIVITY = "Landroid/app/Activity;"
+FRAGMENT = "Landroidx/fragment/app/Fragment;"
+PENDING = "Landroid/app/PendingIntent;"
+
+for _owner in (CONTEXT, ACTIVITY):
+    _tag = "context" if _owner == CONTEXT else "activity"
+    intent_sink(f"{_tag}.startActivity", _owner, "startActivity", "activity")
+    intent_sink(f"{_tag}.startActivities", _owner, "startActivities", "activity")
+    intent_sink(
+        f"{_tag}.startActivityForResult", _owner, "startActivityForResult", "activity"
+    )
+    intent_sink(
+        f"{_tag}.startActivityIfNeeded", _owner, "startActivityIfNeeded", "activity"
+    )
+    intent_sink(f"{_tag}.startService", _owner, "startService", "service")
+    intent_sink(
+        f"{_tag}.startForegroundService", _owner, "startForegroundService", "service"
+    )
+    intent_sink(f"{_tag}.bindService", _owner, "bindService", "service")
+    intent_sink(f"{_tag}.sendBroadcast", _owner, "sendBroadcast", "broadcast")
+    intent_sink(
+        f"{_tag}.sendOrderedBroadcast", _owner, "sendOrderedBroadcast", "broadcast"
+    )
+    intent_sink(
+        f"{_tag}.sendStickyBroadcast", _owner, "sendStickyBroadcast", "broadcast"
+    )
+
+intent_sink("fragment.startActivity", FRAGMENT, "startActivity", "activity")
+intent_sink(
+    "fragment.startActivityForResult", FRAGMENT, "startActivityForResult", "activity"
+)
+
+# PendingIntent.getActivity(Context, int, Intent, int): the Intent is argument 2.
+intent_sink("pending.getActivity", PENDING, "getActivity", "activity", index=2)
+intent_sink("pending.getService", PENDING, "getService", "service", index=2)
+intent_sink("pending.getForegroundService", PENDING, "getForegroundService", "service", index=2)
+intent_sink("pending.getBroadcast", PENDING, "getBroadcast", "broadcast", index=2)
+
+# ---------------------------------------------------------------------------
 # URI resources
 # ---------------------------------------------------------------------------
 #: authority -> resource id.  ``other`` means "a real provider this registry
@@ -453,6 +529,194 @@ INDICATOR_SETS: dict[str, dict[str, Any]] = {
         "type": "uri_scheme",
         "values": ["tel:*21*", "tel:*61*", "tel:*62*", "tel:*67*", "tel:*002*"],
     },
+}
+
+# ---------------------------------------------------------------------------
+# Intent destinations
+# ---------------------------------------------------------------------------
+#: action -> (label, destination scope).  ``scope`` is one of ``system_capability``
+#: (camera, dialer, messaging, browser), ``system_settings`` (a settings or
+#: installer screen) or ``external_app`` (a named package).  Unknown actions
+#: are reported with their raw value and the ``unknown`` scope.
+#: The fixed intent-type vocabulary, in report order.  ``internal`` (targets the
+#: app itself), ``unresolved`` (the Intent could not be followed) and
+#: ``launch_other_app`` / ``other_implicit`` are structural: they have no table
+#: row, they are decided by the resolved destination.
+INTENT_TYPE_NAMES: list[str] = [
+    "launch_other_app",
+    "camera",
+    "dialer_call",
+    "messaging",
+    "browser_url",
+    "maps_geo",
+    "contacts_picker",
+    "media_picker",
+    "share",
+    "market_install",
+    "system_settings",
+    "device_admin",
+    "overlay_permission",
+    "accessibility_settings",
+    "notification_listener_settings",
+    "battery_optimization",
+    "other_implicit",
+    "internal",
+    "unresolved",
+]
+
+#: action -> (label, destination scope, intent type).  ``scope`` is one of
+#: ``system_capability`` (camera, dialer, messaging, browser), ``system_settings``
+#: (a settings or installer screen) or ``external_app`` (a named package).
+#: Unknown actions are reported with their raw value and the ``unknown`` scope.
+INTENT_ACTIONS: dict[str, tuple[str, str, str]] = {
+    "android.settings.ACCESSIBILITY_SETTINGS": (
+        "System settings: accessibility",
+        "system_settings",
+        "accessibility_settings",
+    ),
+    "android.settings.ACCESSIBILITY_DETAILS_SETTINGS": (
+        "System settings: accessibility details",
+        "system_settings",
+        "accessibility_settings",
+    ),
+    "android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS": (
+        "System settings: notification access",
+        "system_settings",
+        "notification_listener_settings",
+    ),
+    "android.settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS": (
+        "System settings: notification access details",
+        "system_settings",
+        "notification_listener_settings",
+    ),
+    "android.settings.action.MANAGE_OVERLAY_PERMISSION": (
+        "System settings: display over other apps",
+        "system_settings",
+        "overlay_permission",
+    ),
+    "android.app.action.ADD_DEVICE_ADMIN": (
+        "System settings: device admin",
+        "system_settings",
+        "device_admin",
+    ),
+    "android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS": (
+        "System settings: battery optimisation",
+        "system_settings",
+        "battery_optimization",
+    ),
+    "android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION": (
+        "System settings: all files access",
+        "system_settings",
+        "system_settings",
+    ),
+    "android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION": (
+        "System settings: all files access",
+        "system_settings",
+        "system_settings",
+    ),
+    "android.settings.USAGE_ACCESS_SETTINGS": (
+        "System settings: usage access",
+        "system_settings",
+        "system_settings",
+    ),
+    "android.settings.APPLICATION_DETAILS_SETTINGS": (
+        "System settings: app details",
+        "system_settings",
+        "system_settings",
+    ),
+    "android.settings.MANAGE_UNKNOWN_APP_SOURCES": (
+        "System settings: install unknown apps",
+        "system_settings",
+        "system_settings",
+    ),
+    "android.intent.action.INSTALL_PACKAGE": ("Installer", "system_settings", "market_install"),
+    "android.intent.action.UNINSTALL_PACKAGE": ("Uninstaller", "system_settings", "system_settings"),
+    "android.media.action.IMAGE_CAPTURE": (
+        "Camera app (image capture)",
+        "system_capability",
+        "camera",
+    ),
+    "android.media.action.VIDEO_CAPTURE": (
+        "Camera app (video capture)",
+        "system_capability",
+        "camera",
+    ),
+    "android.media.action.STILL_IMAGE_CAMERA": ("Camera app", "system_capability", "camera"),
+    "android.intent.action.DIAL": ("Dialer", "system_capability", "dialer_call"),
+    "android.intent.action.CALL": ("Dialer", "system_capability", "dialer_call"),
+    "android.intent.action.SENDTO": ("Messaging", "system_capability", "messaging"),
+    "android.intent.action.SEND": ("Share sheet", "system_capability", "share"),
+    "android.intent.action.SEND_MULTIPLE": ("Share sheet", "system_capability", "share"),
+    "android.intent.action.PICK": ("System picker", "system_capability", "contacts_picker"),
+    "android.intent.action.GET_CONTENT": ("System picker", "system_capability", "media_picker"),
+    "android.intent.action.OPEN_DOCUMENT": ("System picker", "system_capability", "media_picker"),
+}
+
+#: action prefix -> (label, scope, intent type), for actions the table misses.
+INTENT_ACTION_PREFIXES: list[tuple[str, str, str, str]] = [
+    ("android.settings.", "System settings", "system_settings", "system_settings"),
+]
+
+#: Uri data prefix -> (label, scope, intent type).  A ``VIEW`` intent is a
+#: browser only when its data is an http(s) Uri, and a messaging intent only for
+#: sms/smsto/mailto.
+INTENT_DATA_RULES: list[tuple[str, str, str, str]] = [
+    ("https://", "Browser", "system_capability", "browser_url"),
+    ("http://", "Browser", "system_capability", "browser_url"),
+    ("tel:", "Dialer", "system_capability", "dialer_call"),
+    ("smsto:", "Messaging", "system_capability", "messaging"),
+    ("sms:", "Messaging", "system_capability", "messaging"),
+    ("mms:", "Messaging", "system_capability", "messaging"),
+    ("mailto:", "Messaging", "system_capability", "messaging"),
+    ("market://", "Play Store", "system_capability", "market_install"),
+    ("geo:", "Maps", "system_capability", "maps_geo"),
+    ("content://com.android.contacts", "Contacts", "system_capability", "contacts_picker"),
+    ("content://media", "Media picker", "system_capability", "media_picker"),
+]
+
+#: package -> display name.  Unknown packages are still reported with their raw
+#: package name; this table only gives a nicer label.
+INTENT_PACKAGES: dict[str, str] = {
+    "com.whatsapp": "WhatsApp",
+    "com.whatsapp.w4b": "WhatsApp Business",
+    "com.google.android.gm": "Gmail",
+    "org.telegram.messenger": "Telegram",
+    "com.android.chrome": "Chrome",
+    "com.google.android.apps.maps": "Google Maps",
+    "com.android.vending": "Play Store",
+    "com.google.android.youtube": "YouTube",
+    "com.facebook.katana": "Facebook",
+    "com.instagram.android": "Instagram",
+    "com.android.settings": "Settings",
+    "com.google.android.dialer": "Phone",
+    "com.google.android.apps.messaging": "Messages",
+    "com.android.camera": "Camera",
+    "com.google.android.apps.photos": "Photos",
+    "com.microsoft.office.outlook": "Outlook",
+}
+
+#: Framework string constants a compiled app reads with ``sget-object``.
+INTENT_CONSTANTS: dict[str, str] = {
+    "Landroid/content/Intent;->ACTION_VIEW:Ljava/lang/String;": "android.intent.action.VIEW",
+    "Landroid/content/Intent;->ACTION_SEND:Ljava/lang/String;": "android.intent.action.SEND",
+    "Landroid/content/Intent;->ACTION_SENDTO:Ljava/lang/String;": "android.intent.action.SENDTO",
+    "Landroid/content/Intent;->ACTION_DIAL:Ljava/lang/String;": "android.intent.action.DIAL",
+    "Landroid/content/Intent;->ACTION_CALL:Ljava/lang/String;": "android.intent.action.CALL",
+    "Landroid/content/Intent;->ACTION_PICK:Ljava/lang/String;": "android.intent.action.PICK",
+    "Landroid/content/Intent;->ACTION_MAIN:Ljava/lang/String;": "android.intent.action.MAIN",
+    "Landroid/content/Intent;->ACTION_CHOOSER:Ljava/lang/String;": "android.intent.action.CHOOSER",
+    "Landroid/content/Intent;->ACTION_GET_CONTENT:Ljava/lang/String;": "android.intent.action.GET_CONTENT",
+    "Landroid/provider/MediaStore;->ACTION_IMAGE_CAPTURE:Ljava/lang/String;": "android.media.action.IMAGE_CAPTURE",
+    "Landroid/provider/MediaStore;->ACTION_VIDEO_CAPTURE:Ljava/lang/String;": "android.media.action.VIDEO_CAPTURE",
+    "Landroid/provider/MediaStore;->ACTION_STILL_IMAGE_CAMERA:Ljava/lang/String;": "android.media.action.STILL_IMAGE_CAMERA",
+    "Landroid/provider/Settings;->ACTION_ACCESSIBILITY_SETTINGS:Ljava/lang/String;": "android.settings.ACCESSIBILITY_SETTINGS",
+    "Landroid/provider/Settings;->ACTION_SETTINGS:Ljava/lang/String;": "android.settings.SETTINGS",
+    "Landroid/provider/Settings;->ACTION_MANAGE_OVERLAY_PERMISSION:Ljava/lang/String;": "android.settings.action.MANAGE_OVERLAY_PERMISSION",
+    "Landroid/provider/Settings;->ACTION_USAGE_ACCESS_SETTINGS:Ljava/lang/String;": "android.settings.USAGE_ACCESS_SETTINGS",
+    "Landroid/provider/Settings;->ACTION_MANAGE_UNKNOWN_APP_SOURCES:Ljava/lang/String;": "android.settings.MANAGE_UNKNOWN_APP_SOURCES",
+    "Landroid/provider/Settings;->ACTION_APPLICATION_DETAILS_SETTINGS:Ljava/lang/String;": "android.settings.APPLICATION_DETAILS_SETTINGS",
+    "Landroid/provider/Settings;->ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS:Ljava/lang/String;": "android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+    "Landroid/provider/Settings;->ACTION_NOTIFICATION_LISTENER_SETTINGS:Ljava/lang/String;": "android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS",
 }
 
 # ---------------------------------------------------------------------------
@@ -809,18 +1073,51 @@ FEATURES: list[dict[str, Any]] = [
         "category": "intent",
         "severity": "medium",
         "techniques": [
+            # F10 rests on the *destination* of an intent that reaches a sink,
+            # never on a startActivity call or a settings string alone.
             technique(
                 "F10_T01",
                 "Launch a sensitive system settings action",
                 "medium",
+                # Listed for id stability and corroboration only: the rule below
+                # decides the status, so a bare startActivity call is never
+                # evidence (see ASSUMPTIONS, intent destinations).
                 supporting=("context.startActivity", "activity.startActivity"),
                 rule={
                     "all_of": [
-                        {"src": "indicator_set", "id": "IND_SENSITIVE_SETTINGS_ACTIONS", "min": 1},
-                        {"src": "apis.supporting", "min": 1},
+                        {
+                            "src": "intent_destination",
+                            "indicator_set": "IND_SENSITIVE_SETTINGS_ACTIONS",
+                            "min": 1,
+                        }
                     ]
                 },
-            )
+            ),
+            technique(
+                "F10_T02",
+                "Start another app or component by package/class",
+                "medium",
+                rule={
+                    "all_of": [
+                        {
+                            "src": "intent_destination",
+                            "scope": "external_app",
+                            "explicitness": "explicit",
+                            "min": 1,
+                        }
+                    ]
+                },
+            ),
+            technique(
+                "F10_T03",
+                "Invoke a system capability through an implicit intent",
+                "medium",
+                rule={
+                    "all_of": [
+                        {"src": "intent_destination", "scope": "system_capability", "min": 1}
+                    ]
+                },
+            ),
         ],
     },
     {
@@ -863,10 +1160,20 @@ FEATURES: list[dict[str, Any]] = [
                     {"type": "uri_scheme", "value": "tel:*21*", "strength": "strong"},
                 ),
                 rule={
-                    "all_of": [
+                    # The code can arrive as a string (the old path) or as the
+                    # data of an Intent that really reaches a start call.  Both
+                    # need the call permission (manifest clause below).
+                    "any_of": [
                         {"src": "indicator_set", "id": "IND_USSD_FORWARDING", "min": 1},
-                        {"src": "manifest.permissions", "min": 1},
-                    ]
+                        {
+                            "src": "intent_destination",
+                            "scope": "system_capability",
+                            "intent_type": "dialer_call",
+                            "ussd_forwarding": True,
+                            "min": 1,
+                        },
+                    ],
+                    "all_of": [{"src": "manifest.permissions", "min": 1}],
                 },
                 manifest=(evidence_permission("CALL_PHONE", strength="required"),),
             ),
@@ -1051,7 +1358,7 @@ def _api_id(index: int) -> str:
     return f"API{index:06d}"
 
 
-def build() -> tuple[dict[str, Any], dict[str, Any], dict[str, int]]:
+def build() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, int]]:
     keys = [key for key, _ in API_SPECS]
     duplicates = {key for key in keys if keys.count(key) > 1}
     if duplicates:
@@ -1063,6 +1370,14 @@ def build() -> tuple[dict[str, Any], dict[str, Any], dict[str, int]]:
     if sink_dupes:
         raise SystemExit(f"duplicate sink keys: {sorted(sink_dupes)}")
     sink_ids = {key: f"SINK{index + 1:04d}" for index, key in enumerate(sorted(sink_keys))}
+
+    intent_keys = [key for key, _ in INTENT_SINK_SPECS]
+    intent_dupes = {key for key in intent_keys if intent_keys.count(key) > 1}
+    if intent_dupes:
+        raise SystemExit(f"duplicate intent sink keys: {sorted(intent_dupes)}")
+    intent_sink_ids = {
+        key: f"ISINK{index + 1:04d}" for index, key in enumerate(sorted(intent_keys))
+    }
 
     used: set[str] = set()
     used_sets: set[str] = set()
@@ -1105,11 +1420,21 @@ def build() -> tuple[dict[str, Any], dict[str, Any], dict[str, int]]:
                                 f"{item['technique_id']} references unknown indicator set "
                                 f"{clause['id']}"
                             )
+                    if clause.get("src") == "intent_destination" and clause.get(
+                        "indicator_set"
+                    ):
+                        used_sets.add(str(clause["indicator_set"]))
+                        if clause["indicator_set"] not in INDICATOR_SETS:
+                            raise SystemExit(
+                                f"{item['technique_id']} references unknown indicator set "
+                                f"{clause['indicator_set']}"
+                            )
                     if clause.get("src") == "provider_access":
                         _check_provider_clause(item["technique_id"], clause)
                 reachable = any(
                     clause.get("src") in ("apis.primary", "apis.supporting", "indicators",
-                                          "indicator_set", "provider_access", "manifest.permissions",
+                                          "indicator_set", "provider_access", "intent_destination",
+                                          "manifest.permissions",
                                           "manifest.components", "api_pair_same_method")
                     for clause in (rule.get("all_of") or []) + (rule.get("any_of") or [])
                 ) or item.get("detection_layer") == "manifest_only"
@@ -1125,6 +1450,8 @@ def build() -> tuple[dict[str, Any], dict[str, Any], dict[str, int]]:
         raise SystemExit(f"unused indicator sets: {sorted(set(INDICATOR_SETS) - used_sets)}")
 
     _check_sinks_used()
+    _check_intent_sinks_used()
+    _check_intent_types()
 
     for class_descriptor, field_name, authority in URI_FIELDS:
         if authority not in AUTHORITIES:
@@ -1142,6 +1469,11 @@ def build() -> tuple[dict[str, Any], dict[str, Any], dict[str, int]]:
         spec = dict(SINK_SPECS[[k for k, _ in SINK_SPECS].index(key)][1])
         sinks.append({"sink_id": sink_ids[key], **spec})
 
+    intent_sinks = []
+    for key in sorted(intent_keys):
+        spec = dict(INTENT_SINK_SPECS[[k for k, _ in INTENT_SINK_SPECS].index(key)][1])
+        intent_sinks.append({"sink_id": intent_sink_ids[key], **spec})
+
     api_registry = {
         "catalog_version": "3.0.0",
         "description": (
@@ -1151,6 +1483,7 @@ def build() -> tuple[dict[str, Any], dict[str, Any], dict[str, int]]:
         ),
         "api_signatures": api_signatures,
         "provider_sinks": sinks,
+        "intent_sinks": intent_sinks,
         "uri_resources": {
             "resources": URI_RESOURCES,
             "authorities": dict(sorted(AUTHORITIES.items())),
@@ -1167,6 +1500,7 @@ def build() -> tuple[dict[str, Any], dict[str, Any], dict[str, int]]:
         "expected_counts": {
             "apis": len(api_signatures),
             "provider_sinks": len(sinks),
+            "intent_sinks": len(intent_sinks),
             "uri_fields": len(URI_FIELDS),
         },
     }
@@ -1191,16 +1525,46 @@ def build() -> tuple[dict[str, Any], dict[str, Any], dict[str, int]]:
             "primitives": 0,
         },
     }
+    intent_destinations = {
+        "catalog_version": "1.0.0",
+        "description": (
+            "Intent destination table: action, data and package names, with the "
+            "reporting scope used by the F10 intent techniques. Generated by "
+            "tools/build_registries_v3.py."
+        ),
+        "intent_types": list(INTENT_TYPE_NAMES),
+        "actions": {
+            action: {"label": label, "scope": scope, "type": intent_type}
+            for action, (label, scope, intent_type) in sorted(INTENT_ACTIONS.items())
+        },
+        "action_prefixes": [
+            {"prefix": prefix, "label": label, "scope": scope, "type": intent_type}
+            for prefix, label, scope, intent_type in INTENT_ACTION_PREFIXES
+        ],
+        "data_rules": [
+            {"prefix": prefix, "label": label, "scope": scope, "type": intent_type}
+            for prefix, label, scope, intent_type in INTENT_DATA_RULES
+        ],
+        "packages": dict(sorted(INTENT_PACKAGES.items())),
+        "constants": dict(sorted(INTENT_CONSTANTS.items())),
+        "expected_counts": {
+            "intent_types": len(INTENT_TYPE_NAMES),
+            "actions": len(INTENT_ACTIONS),
+            "packages": len(INTENT_PACKAGES),
+            "constants": len(INTENT_CONSTANTS),
+        },
+    }
     counts = {
         "apis": len(api_signatures),
         "provider_sinks": len(sinks),
+        "intent_sinks": len(intent_sinks),
         "uri_resources": len(URI_RESOURCES),
         "uri_fields": len(URI_FIELDS),
         "features": len(FEATURES),
         "techniques": len(techniques),
         "indicator_sets": len(INDICATOR_SETS),
     }
-    return api_registry, feature_registry, counts
+    return api_registry, feature_registry, intent_destinations, counts
 
 
 def _check_provider_clause(technique_id: str, clause: dict[str, Any]) -> None:
@@ -1217,6 +1581,75 @@ def _check_provider_clause(technique_id: str, clause: dict[str, Any]) -> None:
     for value in clause.get("resolution") or []:
         if value not in allowed:
             raise SystemExit(f"{technique_id} provider clause has unknown resolution {value!r}")
+
+
+def _check_intent_sinks_used() -> None:
+    """Intent sinks are consumed by the intent_destination clauses."""
+    scopes = {
+        str(clause.get("scope") or "")
+        for feature in FEATURES
+        for item in feature["techniques"]
+        for key in ("all_of", "any_of")
+        for clause in item["evidence_rule"].get(key) or []
+        if clause.get("src") == "intent_destination"
+    }
+    settings = {
+        str(clause.get("indicator_set") or "")
+        for feature in FEATURES
+        for item in feature["techniques"]
+        for key in ("all_of", "any_of")
+        for clause in item["evidence_rule"].get(key) or []
+        if clause.get("src") == "intent_destination"
+    }
+    if "system_capability" not in scopes or "external_app" not in scopes:
+        raise SystemExit("no F10 technique consumes external_app or system_capability")
+    if "IND_SENSITIVE_SETTINGS_ACTIONS" not in settings:
+        raise SystemExit("no F10 technique consumes INTENT_ACTIONS through the settings set")
+    # The settings set must be fully described by the destination table, so a
+    # detected F10_T01 always has a label to print.
+    for action in INDICATOR_SETS["IND_SENSITIVE_SETTINGS_ACTIONS"]["values"]:
+        if action not in INTENT_ACTIONS:
+            raise SystemExit(
+                f"sensitive settings action {action!r} has no destination label"
+            )
+    for key, spec in INTENT_SINK_SPECS:
+        if spec["kind"] not in ("activity", "service", "broadcast"):
+            raise SystemExit(f"intent sink {key!r} has unknown kind {spec['kind']!r}")
+        if spec["intent_arg"]["index"] < 0:
+            raise SystemExit(f"intent sink {key!r} has a negative intent_arg index")
+
+
+def _check_intent_types() -> None:
+    """Every declared type is known, and every table row names a known type."""
+    known = set(INTENT_TYPE_NAMES)
+    if len(known) != len(INTENT_TYPE_NAMES):
+        raise SystemExit("INTENT_TYPE_NAMES has duplicates")
+    structural = {"launch_other_app", "other_implicit", "internal", "unresolved"}
+    if not structural <= known:
+        raise SystemExit(f"INTENT_TYPE_NAMES misses {sorted(structural - known)}")
+    for action, (_label, _scope, intent_type) in INTENT_ACTIONS.items():
+        if intent_type not in known:
+            raise SystemExit(f"intent action {action!r} has unknown type {intent_type!r}")
+    for prefix, _label, _scope, intent_type in INTENT_ACTION_PREFIXES:
+        if intent_type not in known:
+            raise SystemExit(f"intent action prefix {prefix!r} has unknown type {intent_type!r}")
+    for prefix, _label, _scope, intent_type in INTENT_DATA_RULES:
+        if intent_type not in known:
+            raise SystemExit(f"intent data rule {prefix!r} has unknown type {intent_type!r}")
+    for feature in FEATURES:
+        for item in feature["techniques"]:
+            for key in ("all_of", "any_of"):
+                for clause in item["evidence_rule"].get(key) or []:
+                    value = clause.get("intent_type")
+                    if not value:
+                        continue
+                    wanted = value if isinstance(value, list) else [value]
+                    for name in wanted:
+                        if str(name) not in known:
+                            raise SystemExit(
+                                f"{item['technique_id']} intent clause names unknown "
+                                f"intent type {name!r}"
+                            )
 
 
 def _check_sinks_used() -> None:
@@ -1254,11 +1687,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="verify the JSON is current")
     args = parser.parse_args(argv)
-    api_registry, feature_registry, counts = build()
+    api_registry, feature_registry, destinations, counts = build()
     api_text = _dump(api_registry)
     feature_text = _dump(feature_registry)
-    if api_text != _dump(json.loads(api_text)) or feature_text != _dump(
-        json.loads(feature_text)
+    destinations_text = _dump(destinations)
+    if (
+        api_text != _dump(json.loads(api_text))
+        or feature_text != _dump(json.loads(feature_text))
+        or destinations_text != _dump(json.loads(destinations_text))
     ):
         # Guarantees the on-disk form is reproducible from this script.
         raise SystemExit("internal error: generated JSON is not round-trip stable")
@@ -1266,8 +1702,10 @@ def main(argv: list[str] | None = None) -> int:
     outputs = [
         (ROOT_REGISTRIES / API_NAME, api_text),
         (ROOT_REGISTRIES / FEATURE_NAME, feature_text),
+        (ROOT_REGISTRIES / DESTINATIONS_NAME, destinations_text),
         (PACKAGE / API_NAME, api_text),
         (PACKAGE / FEATURE_NAME, feature_text),
+        (PACKAGE / DESTINATIONS_NAME, destinations_text),
     ]
     if args.check:
         stale = [
@@ -1280,10 +1718,10 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print("registries are current: " + ", ".join(f"{k}={v}" for k, v in counts.items()))
         return 0
-    for path, text in outputs[:2]:
+    for path, text in outputs[:3]:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
-    for path, _ in outputs[2:]:
+    for path, _ in outputs[3:]:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes((ROOT_REGISTRIES / path.name).read_bytes())
     print("wrote " + ", ".join(str(path.relative_to(ROOT)) for path, _ in outputs))

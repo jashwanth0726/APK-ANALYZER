@@ -72,7 +72,12 @@ class BehaviorTracer:
     def observe(
         self, insn: Any, location: Location, owner: str, method_name: str
     ) -> None:
-        key = (location.dex, owner, method_name, location.descriptor)
+        key = (
+            location.source or "base",
+            owner,
+            method_name,
+            location.descriptor,
+        )
         if key != self._method:
             self._method = key
             self._strings = []

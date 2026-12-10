@@ -43,7 +43,7 @@ from typing import Any, Iterable
 
 from ..config import Config
 from ..logging_util import get_logger
-from ..models import ApiHit, method_node
+from ..models import ApiHit, method_node, node_label, node_source
 from ..p5_manifest.manifest import ManifestInfo
 
 log = get_logger(__name__)
@@ -250,9 +250,9 @@ class ReachResult:
             return None
         return False
 
-    def class_state(self, class_name: str) -> bool | None:
+    def class_state(self, class_name: str, source: str = "base") -> bool | None:
         """Reachability of a class-level hit (``.super``/``.implements``)."""
-        nodes = self.class_nodes.get(class_name) or []
+        nodes = self.class_nodes.get(f"{source}\x1f{class_name}") or []
         if not self.enabled or not self.entries or not nodes:
             return None
         if any(node in self.reached for node in nodes):
@@ -310,9 +310,9 @@ class ReachResult:
     def intent_frame(self, node: str) -> str:
         return self.intent_frames.get(node, "")
 
-    def class_reach_class(self, class_name: str) -> str:
+    def class_reach_class(self, class_name: str, source: str = "base") -> str:
         """Reach class of a class-level hit (``.super``/``.implements``)."""
-        nodes = self.class_nodes.get(class_name) or []
+        nodes = self.class_nodes.get(f"{source}\x1f{class_name}") or []
         if not self.enabled or not self.entries or not nodes:
             return "unknown"
         reached = [self.reach_class(node) for node in nodes if node in self.reached]
@@ -405,8 +405,8 @@ def _category(origin: str, confirmed: bool) -> str:
 
 
 def _collect_entries(
-    by_class: dict[str, dict[tuple[str, str], str]],
-    app_classes: set[str],
+    by_class: dict[tuple[str, str], dict[tuple[str, str], str]],
+    app_classes: set[tuple[str, str]],
     declared: set[str],
     hierarchy: Any,
     origins: Any,
@@ -448,8 +448,8 @@ def _collect_entries(
         "provider": {("onCreate", "()Z"), ("query", "(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;"), ("insert", "(Landroid/net/Uri;Landroid/content/ContentValues;)Landroid/net/Uri;"), ("delete", "(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I"), ("update", "(Landroid/net/Uri;Landroid/content/ContentValues;Ljava/lang/String;[Ljava/lang/String;)I")},
         "application": {("onCreate", "()V"), ("attachBaseContext", "(Landroid/content/Context;)V")},
     }
-    for class_name in sorted(by_class):
-        methods = by_class[class_name]
+    for source, class_name in sorted(by_class):
+        methods = by_class[(source, class_name)]
         entry_origin = origins.classify(class_name)
         if class_name in declared:
             # Android starts a declared component itself, whatever its origin:
@@ -469,7 +469,9 @@ def _collect_entries(
                 component_type = component_types.get(class_name, "")
                 expected = lifecycle.get(component_type, set())
                 for member, descriptor in sorted(expected):
-                    target = _resolve_target(f"{class_name}->{member}{descriptor}", by_class, hierarchy)
+                    target = _resolve_target(
+                        f"{class_name}->{member}{descriptor}", by_class, hierarchy, source
+                    )
                     if target:
                         add(target, "manifest_component", detail, entry_origin)
                 constructor = methods.get(("<init>", "()V"))
@@ -479,7 +481,7 @@ def _collect_entries(
             for (name, descriptor), node in methods.items():
                 if (name, descriptor) in lifecycle["application"] or (name, descriptor) == ("<init>", "()V"):
                     add(node, "application", "Application class", entry_origin)
-        if class_name not in app_classes:
+        if (source, class_name) not in app_classes:
             continue
         for (name, descriptor), node in methods.items():
             if name == "<clinit>":
@@ -524,31 +526,56 @@ def _collect_entries(
     return entries
 
 
+def _source_order(source: str, by_class: dict[tuple[str, str], Any]) -> list[str]:
+    """Resolve in the caller's loader first, then base, then any other."""
+    sources = {item[0] for item in by_class}
+    order = [source]
+    if "base" not in order:
+        order.append("base")
+    order.extend(sorted(sources - set(order)))
+    return order
+
+
 def _resolve_target(
     reference: str,
-    by_class: dict[str, dict[tuple[str, str], str]],
+    by_class: dict[tuple[str, str], dict[tuple[str, str], str]],
     hierarchy: Any,
+    source: str = "base",
 ) -> str | None:
     split = _split_reference(reference)
     if split is None:
         return None
     owner, member, descriptor = split
-    if not descriptor:
-        # Name-only edge (callback/constructor): any overload with that name.
-        methods = by_class.get(owner, {})
-        candidates = sorted(
-            node for (name, _desc), node in methods.items() if name == member
-        )
-        return candidates[0] if candidates else None
-    key = (member, descriptor)
-    methods = by_class.get(owner)
-    if methods and key in methods:
-        return methods[key]
+    for candidate_source in _source_order(source, by_class):
+        if not descriptor:
+            # Name-only edge (callback/constructor): any overload with that name.
+            methods = by_class.get((candidate_source, owner), {})
+            candidates = sorted(
+                node for (name, _desc), node in methods.items() if name == member
+            )
+            if candidates:
+                return candidates[0]
+            continue
+        key = (member, descriptor)
+        methods = by_class.get((candidate_source, owner))
+        if methods and key in methods:
+            return methods[key]
     if hierarchy is not None:
-        for ancestor in hierarchy.ancestors(owner)[1:]:
-            methods = by_class.get(ancestor)
-            if methods and key in methods:
-                return methods[key]
+        for candidate_source in _source_order(source, by_class):
+            for ancestor in hierarchy.ancestors(owner)[1:]:
+                methods = by_class.get((candidate_source, ancestor))
+                if methods and (
+                    any(name == member for name, _desc in methods)
+                    if not descriptor
+                    else (member, descriptor) in methods
+                ):
+                    if not descriptor:
+                        return sorted(
+                            node
+                            for (name, _desc), node in methods.items()
+                            if name == member
+                        )[0]
+                    return methods[(member, descriptor)]
     return None
 
 
@@ -573,32 +600,38 @@ def analyze_reachability(
     if config.no_reachability:
         return ReachResult(enabled=False, max_path_hops=config.reach_max_path_hops)
 
-    by_class: dict[str, dict[tuple[str, str], str]] = {}
+    by_class: dict[tuple[str, str], dict[tuple[str, str], str]] = {}
     for node, info in method_nodes.items():
-        by_class.setdefault(info["class"], {})[(info["method"], info["descriptor"].replace(" ", ""))] = node
+        source = info.get("source") or node_source(node)
+        info["source"] = source
+        by_class.setdefault((source, info["class"]), {})[
+            (info["method"], info["descriptor"].replace(" ", ""))
+        ] = node
     result.graph_nodes = set(method_nodes)
     result.node_info = dict(method_nodes)
     result.class_nodes = {
-        class_name: sorted(methods.values()) for class_name, methods in by_class.items()
+        f"{source}\x1f{class_name}": sorted(methods.values())
+        for (source, class_name), methods in by_class.items()
     }
 
     app_classes = {
-        class_name
-        for class_name in by_class
+        (source, class_name)
+        for (source, class_name) in by_class
         if origins.classify(class_name) == "app"
     }
     # Only declarations whose exact class exists in the analysed DEX become
     # roots; a component that lives in an unseen payload is handled by the
     # completeness reasons instead (A6).
+    declared_classes = {item[1] for item in by_class}
     declared = {
         descriptor
         for descriptor in declared_descriptors
-        if descriptor in by_class
+        if descriptor in declared_classes
     }
     application = ""
     if manifest is not None and manifest.application_class:
         application = "L" + manifest.application_class.replace(".", "/") + ";"
-        if application in by_class:
+        if application in declared_classes:
             declared.add(application)
 
     component_types = None if manifest is None else {
@@ -613,12 +646,13 @@ def analyze_reachability(
 
     adjacency: dict[str, set[str]] = {}
     # Build descendant index once; possible dispatch is not runtime execution.
-    descendants: dict[str, set[str]] = {}
+    descendants: dict[tuple[str, str], set[tuple[str, str]]] = {}
     if hierarchy is not None:
-        for cls in by_class:
+        for source, cls in by_class:
             for ancestor in hierarchy.ancestors(cls):
-                descendants.setdefault(ancestor, set()).add(cls)
+                descendants.setdefault((source, ancestor), set()).add((source, cls))
     for caller, references in edges.items():
+        caller_source = node_source(caller)
         for reference in references:
             opcode, sep, raw = reference.partition("|")
             if not sep:  # legacy graph fixtures and API callers
@@ -636,18 +670,30 @@ def analyze_reachability(
                 result.unresolved_edges += 1
                 continue
             if opcode == "invoke-direct":
-                target = by_class.get(owner, {}).get((member, descriptor))
+                target = by_class.get((caller_source, owner), {}).get((member, descriptor))
+                if target is None:
+                    target = by_class.get(("base", owner), {}).get((member, descriptor))
             elif opcode == "invoke-super" and hierarchy is not None:
                 caller_class = method_nodes.get(caller, {}).get("class", "")
                 parents = hierarchy.parents.get(caller_class, [])
-                target = _resolve_target(f"{parents[0]}->{member}{descriptor}", by_class, hierarchy) if parents else None
+                target = _resolve_target(
+                    f"{parents[0]}->{member}{descriptor}",
+                    by_class,
+                    hierarchy,
+                    caller_source,
+                ) if parents else None
             else:
-                target = _resolve_target(raw, by_class, hierarchy)
+                target = _resolve_target(raw, by_class, hierarchy, caller_source)
             if target:
                 targets.add(target)
             if opcode in ("invoke-virtual", "invoke-interface"):
-                for child in descendants.get(owner, ()):
-                    candidate = _resolve_target(f"{child}->{member}{descriptor}", by_class, hierarchy)
+                for child_source, child in descendants.get((caller_source, owner), ()):
+                    candidate = _resolve_target(
+                        f"{child}->{member}{descriptor}",
+                        by_class,
+                        hierarchy,
+                        child_source,
+                    )
                     if candidate:
                         targets.add(candidate)
             if targets:
@@ -739,7 +785,7 @@ def analyze_reachability(
     class_origin_cache: dict[str, str] = {}
 
     def class_origin(node: str) -> str:
-        descriptor = node.split("->", 1)[0]
+        descriptor = node_label(node).split("->", 1)[0]
         if descriptor not in class_origin_cache:
             class_origin_cache[descriptor] = origins.classify(descriptor)
         return class_origin_cache[descriptor]
@@ -778,13 +824,18 @@ def annotate_hits(hits_path: Path, reach: ReachResult) -> dict[str, int]:
         hit = ApiHit.model_validate(json.loads(raw))
         if hit.location.method == "<class>":
             node = ""
-            state = reach.class_state(hit.location.class_name)
-            reach_class = reach.class_reach_class(hit.location.class_name)
+            state = reach.class_state(
+                hit.location.class_name, hit.location.source or "base"
+            )
+            reach_class = reach.class_reach_class(
+                hit.location.class_name, hit.location.source or "base"
+            )
         else:
             node = method_node(
                 hit.location.class_name,
                 hit.location.method,
                 hit.location.descriptor,
+                hit.location.source or "base",
             )
             state = reach.state(node)
             reach_class = reach.reach_class(node)

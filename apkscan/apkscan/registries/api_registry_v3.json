@@ -906,6 +906,346 @@
       "api_source": "android_sdk"
     }
   ],
+  "intent_sinks": [
+    {
+      "sink_id": "ISINK0001",
+      "class_descriptor": "Landroid/app/Activity;",
+      "method_name": "bindService",
+      "member_type": "method",
+      "match_type": "method_invocation",
+      "match_mode": "all_overloads",
+      "intent_arg": {
+        "index": 0
+      },
+      "kind": "service",
+      "api_source": "android_sdk"
+    },
+    {
+      "sink_id": "ISINK0002",
+      "class_descriptor": "Landroid/app/Activity;",
+      "method_name": "sendBroadcast",
+      "member_type": "method",
+      "match_type": "method_invocation",
+      "match_mode": "all_overloads",
+      "intent_arg": {
+        "index": 0
+      },
+      "kind": "broadcast",
+      "api_source": "android_sdk"
+    },
+    {
+      "sink_id": "ISINK0003",
+      "class_descriptor": "Landroid/app/Activity;",
+      "method_name": "sendOrderedBroadcast",
+      "member_type": "method",
+      "match_type": "method_invocation",
+      "match_mode": "all_overloads",
+      "intent_arg": {
+        "index": 0
+      },
+      "kind": "broadcast",
+      "api_source": "android_sdk"
+    },
+    {
+      "sink_id": "ISINK0004",
+      "class_descriptor": "Landroid/app/Activity;",
+      "method_name": "sendStickyBroadcast",
+      "member_type": "method",
+      "match_type": "method_invocation",
+      "match_mode": "all_overloads",
+      "intent_arg": {
+        "index": 0
+      },
+      "kind": "broadcast",
+      "api_source": "android_sdk"
+    },
+    {
+      "sink_id": "ISINK0005",
+      "class_descriptor": "Landroid/app/Activity;",
+      "method_name": "startActivities",
+      "member_type": "method",
+      "match_type": "method_invocation",
+      "match_mode": "all_overloads",
+      "intent_arg": {
+        "index": 0
+      },
+      "kind": "activity",
+      "api_source": "android_sdk"
+    },
+    {
+      "sink_id": "ISINK0006",
+      "class_descriptor": "Landroid/app/Activity;",
+      "method_name": "startActivity",
+      "member_type": "method",
+      "match_type": "method_invocation",
+      "match_mode": "all_overloads",
+      "intent_arg": {
+        "index": 0
+      },
+      "kind": "activity",
+      "api_source": "android_sdk"
+    },
+    {
+      "sink_id": "ISINK0007",
+      "class_descriptor": "Landroid/app/Activity;",
+      "method_name": "startActivityForResult",
+      "member_type": "method",
+      "match_type": "method_invocation",
+      "match_mode": "all_overloads",
+      "intent_arg": {
+        "index": 0
+      },
+      "kind": "activity",
+      "api_source": "android_sdk"
+    },
+    {
+      "sink_id": "ISINK0008",
+      "class_descriptor": "Landroid/app/Activity;",
+      "method_name": "startActivityIfNeeded",
+      "member_type": "method",
+      "match_type": "method_invocation",
+      "match_mode": "all_overloads",
+      "intent_arg": {
+        "index": 0
+      },
+      "kind": "activity",
+      "api_source": "android_sdk"
+    },
+    {
+      "sink_id": "ISINK0009",
+      "class_descriptor": "Landroid/app/Activity;",
+      "method_name": "startForegroundService",
+      "member_type": "method",
+      "match_type": "method_invocation",
+      "match_mode": "all_overloads",
+      "intent_arg": {
+        "index": 0
+      },
+      "kind": "service",
+      "api_source": "android_sdk"
+    },
+    {
+      "sink_id": "ISINK0010",
+      "class_descriptor": "Landroid/app/Activity;",
+      "method_name": "startService",
+      "member_type": "method",
+      "match_type": "method_invocation",
+      "match_mode": "all_overloads",
+      "intent_arg": {
+        "index": 0
+      },
+      "kind": "service",
+      "api_source": "android_sdk"
+    },
+    {
+      "sink_id": "ISINK0011",
+      "class_descriptor": "Landroid/content/Context;",
+      "method_name": "bindService",
+      "member_type": "method",
+      "match_type": "method_invocation",
+      "match_mode": "all_overloads",
+      "intent_arg": {
+        "index": 0
+      },
+      "kind": "service",
+      "api_source": "android_sdk"
+    },
+    {
+      "sink_id": "ISINK0012",
+      "class_descriptor": "Landroid/content/Context;",
+      "method_name": "sendBroadcast",
+      "member_type": "method",
+      "match_type": "method_invocation",
+      "match_mode": "all_overloads",
+      "intent_arg": {
+        "index": 0
+      },
+      "kind": "broadcast",
+      "api_source": "android_sdk"
+    },
+    {
+      "sink_id": "ISINK0013",
+      "class_descriptor": "Landroid/content/Context;",
+      "method_name": "sendOrderedBroadcast",
+      "member_type": "method",
+      "match_type": "method_invocation",
+      "match_mode": "all_overloads",
+      "intent_arg": {
+        "index": 0
+      },
+      "kind": "broadcast",
+      "api_source": "android_sdk"
+    },
+    {
+      "sink_id": "ISINK0014",
+      "class_descriptor": "Landroid/content/Context;",
+      "method_name": "sendStickyBroadcast",
+      "member_type": "method",
+      "match_type": "method_invocation",
+      "match_mode": "all_overloads",
+      "intent_arg": {
+        "index": 0
+      },
+      "kind": "broadcast",
+      "api_source": "android_sdk"
+    },
+    {
+      "sink_id": "ISINK0015",
+      "class_descriptor": "Landroid/content/Context;",
+      "method_name": "startActivities",
+      "member_type": "method",
+      "match_type": "method_invocation",
+      "match_mode": "all_overloads",
+      "intent_arg": {
+        "index": 0
+      },
+      "kind": "activity",
+      "api_source": "android_sdk"
+    },
+    {
+      "sink_id": "ISINK0016",
+      "class_descriptor": "Landroid/content/Context;",
+      "method_name": "startActivity",
+      "member_type": "method",
+      "match_type": "method_invocation",
+      "match_mode": "all_overloads",
+      "intent_arg": {
+        "index": 0
+      },
+      "kind": "activity",
+      "api_source": "android_sdk"
+    },
+    {
+      "sink_id": "ISINK0017",
+      "class_descriptor": "Landroid/content/Context;",
+      "method_name": "startActivityForResult",
+      "member_type": "method",
+      "match_type": "method_invocation",
+      "match_mode": "all_overloads",
+      "intent_arg": {
+        "index": 0
+      },
+      "kind": "activity",
+      "api_source": "android_sdk"
+    },
+    {
+      "sink_id": "ISINK0018",
+      "class_descriptor": "Landroid/content/Context;",
+      "method_name": "startActivityIfNeeded",
+      "member_type": "method",
+      "match_type": "method_invocation",
+      "match_mode": "all_overloads",
+      "intent_arg": {
+        "index": 0
+      },
+      "kind": "activity",
+      "api_source": "android_sdk"
+    },
+    {
+      "sink_id": "ISINK0019",
+      "class_descriptor": "Landroid/content/Context;",
+      "method_name": "startForegroundService",
+      "member_type": "method",
+      "match_type": "method_invocation",
+      "match_mode": "all_overloads",
+      "intent_arg": {
+        "index": 0
+      },
+      "kind": "service",
+      "api_source": "android_sdk"
+    },
+    {
+      "sink_id": "ISINK0020",
+      "class_descriptor": "Landroid/content/Context;",
+      "method_name": "startService",
+      "member_type": "method",
+      "match_type": "method_invocation",
+      "match_mode": "all_overloads",
+      "intent_arg": {
+        "index": 0
+      },
+      "kind": "service",
+      "api_source": "android_sdk"
+    },
+    {
+      "sink_id": "ISINK0021",
+      "class_descriptor": "Landroidx/fragment/app/Fragment;",
+      "method_name": "startActivity",
+      "member_type": "method",
+      "match_type": "method_invocation",
+      "match_mode": "all_overloads",
+      "intent_arg": {
+        "index": 0
+      },
+      "kind": "activity",
+      "api_source": "android_sdk"
+    },
+    {
+      "sink_id": "ISINK0022",
+      "class_descriptor": "Landroidx/fragment/app/Fragment;",
+      "method_name": "startActivityForResult",
+      "member_type": "method",
+      "match_type": "method_invocation",
+      "match_mode": "all_overloads",
+      "intent_arg": {
+        "index": 0
+      },
+      "kind": "activity",
+      "api_source": "android_sdk"
+    },
+    {
+      "sink_id": "ISINK0023",
+      "class_descriptor": "Landroid/app/PendingIntent;",
+      "method_name": "getActivity",
+      "member_type": "method",
+      "match_type": "method_invocation",
+      "match_mode": "all_overloads",
+      "intent_arg": {
+        "index": 2
+      },
+      "kind": "activity",
+      "api_source": "android_sdk"
+    },
+    {
+      "sink_id": "ISINK0024",
+      "class_descriptor": "Landroid/app/PendingIntent;",
+      "method_name": "getBroadcast",
+      "member_type": "method",
+      "match_type": "method_invocation",
+      "match_mode": "all_overloads",
+      "intent_arg": {
+        "index": 2
+      },
+      "kind": "broadcast",
+      "api_source": "android_sdk"
+    },
+    {
+      "sink_id": "ISINK0025",
+      "class_descriptor": "Landroid/app/PendingIntent;",
+      "method_name": "getForegroundService",
+      "member_type": "method",
+      "match_type": "method_invocation",
+      "match_mode": "all_overloads",
+      "intent_arg": {
+        "index": 2
+      },
+      "kind": "service",
+      "api_source": "android_sdk"
+    },
+    {
+      "sink_id": "ISINK0026",
+      "class_descriptor": "Landroid/app/PendingIntent;",
+      "method_name": "getService",
+      "member_type": "method",
+      "match_type": "method_invocation",
+      "match_mode": "all_overloads",
+      "intent_arg": {
+        "index": 2
+      },
+      "kind": "service",
+      "api_source": "android_sdk"
+    }
+  ],
   "uri_resources": {
     "resources": {
       "contacts": "Contact data (ContactsContract / legacy Contacts / SIM ADN)",
@@ -1101,6 +1441,7 @@
   "expected_counts": {
     "apis": 55,
     "provider_sinks": 29,
+    "intent_sinks": 26,
     "uri_fields": 33
   }
 }

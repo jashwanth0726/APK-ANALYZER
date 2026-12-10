@@ -89,13 +89,102 @@ DEX or a zlib stream. Limits for unpacked bytes, entry count and compression
 ratio live in `config.py` and stop zip bombs cleanly. Nothing is decrypted and
 nothing is executed. Every DEX carries a `source`:
 
-* `dex` for an archive `classes*.dex`;
-* `nested:<outer path>!<inner path>` for a DEX found inside a payload;
+* `base` for an archive `classes*.dex`;
+* the layer path, for example `assets/a.zip!classes.dex`, for a DEX found
+  inside a payload (each `!` adds one nested layer);
 * `analyst-supplied:<file name>` for `--extra-dex`.
 
-The source appears on each hit (`location.source`), in `strings.jsonl`, in the
-disassembly index and in the smali header, so the report can show where code
-came from.
+The source appears on each hit (`location.source` and `dex_source`), in
+`strings.jsonl`, in the disassembly index and in the smali header, so the
+report can show where code came from. `extraction.dex_sources` is keyed by
+the unique DEX file written under `dex/` (for example `classes_1ce72a7a.dex`),
+so a base and a payload that are both named `classes.dex` both appear.
+
+### Provider access and Uri evidence
+
+A `ContentResolver` call is matched as a provider sink. The sink method selects
+the operation (`query` is read, `insert`/`delete` is write, `open*` is open and
+`registerContentObserver` is observe). The `uri_arg.index` in the registry is
+the explicit-argument index: receiver dropped, wide pairs collapsed. The Uri is
+resolved backwards over the method registers, then over fields, parameters and
+callers to depth 3 and within a time budget. Results are `resolved`, `partial`
+or `unresolved`; only the first two can satisfy a provider rule.
+
+Evidence keeps two locations. `sink_location` is the `ContentResolver` call.
+`feature_location` is the instruction that supplies the decisive authority or
+path literal; it can be in another method or class. `line` still points at the
+sink for compatibility. The HTML links the feature line first and shows the
+sink call as a smaller second link. `feature_origin` is `literal`, `field` or
+`unresolved`; `feature_parts` lists the other literals of a builder, concat or
+appended path.
+
+### Payload analysis and recognised containers
+
+Every non-media archive entry is inspected by content and magic, not by name.
+The recognised containers are ZIP/JAR/APK, gzip, bzip2, xz/lzma, tar, zlib,
+raw DEX, ELF, and 7z/odex/vdex as record-only entries. Nested inspection is
+recursive within the configured depth, entry and byte limits. A valid DEX is
+added to the analysis set with its layer path as source. A container that is
+not unpacked (7z) or is encrypted (high entropy, no recognised magic) is
+listed in the **Payload analysis** section directly after Behaviour findings
+and Dynamic code loading. The table shows Path, Layers and Outcome. Encrypted
+rows say `encrypted - not analysed (use --try-static-decrypt for literal-key
+cases)`.
+
+A payload whose magic is a valid PNG, JPEG, WebP, GIF, ICO, OGG, MP3, MP4,
+TTF/OTF, WOFF or PDF header is media, whatever its name or entropy. An
+icon with no extension is still an image; random bytes named `logo.png` are
+still an encrypted or unknown blob.
+
+**Payload inventory** and **Payload analysis** show the first 10 rows, ordered
+by relevance (encrypted/unknown blobs, DEX, ELF, nested containers, then the
+rest; by size inside a group). The buttons `Show all N payloads` open
+`viewer/payload-inventory.html` and `viewer/payload-analysis.html`, which hold
+the full list; a `<details>` block repeats it inside `report.html` while it is
+under 200 rows. The inventory starts with the count line
+`Payload inventory: N entries (X DEX, Y native, Z encrypted/unknown, R
+resources)`. Resource entries inside a nested archive (`res/**`,
+`resources.arsc`, `AndroidManifest.xml`, `META-INF/**` and media/XML magic)
+collapse into one `N resource files (not listed)` row per container.
+`report.json` keeps every row.
+
+Every encrypted or suspicious payload also gets a short hashed page,
+`viewer/payload/<hash10>.html`: full path, size, entropy, first 16 magic bytes,
+SHA-256, container layers, outcome, and a numbered hex and ASCII dump of the
+first 512 bytes. The path cells in the extraction findings and in both payload
+tables link to it. The raw blob is kept as `payloads/<hash10>.bin` only inside
+the saving budget (`--payload-save-max-bytes` 20 MB per blob,
+`--payload-save-total-bytes` 200 MB); outside it the page says `raw bytes not
+saved` and has no `.bin` link. Nothing is decrypted or executed.
+
+Each class lookup is namespaced by `(dex_source, descriptor)`. Base-APK
+multidex keeps Android's first-wins rule for a duplicate descriptor. Payload
+DEXes are separate class loaders, so a payload class with the same descriptor
+as a base class is written and analysed in its own namespace. Both copies stay
+in the report; `duplicate_class_across_dex` is an informational finding, never
+a drop.
+
+### Nonstandard compression methods
+
+Android accepts stored and deflate ZIP entries. When an entry declares another
+method, or `zipfile` cannot decompress it, phase 1 tries a lenient recovery:
+the bytes as stored, then a raw deflate stream. A recovered entry must pass the
+entry-type check (DEX magic and header, AXML magic, or the declared size). The
+result is a `nonstandard_compression_method` finding; if recovery fails, the
+entry also gets `extraction_failed` and is not used as evidence.
+
+### Smali paths and the Windows path budget
+
+Smali files use short, collision-free paths:
+`<2 hex>/<sanitized class name, at most 40 chars>.<10 hex>.smali`, where the
+hash is over the DEX source and the full descriptor. Viewer files add
+`.html`. The full descriptor is in the file header and `disasm/index.json`.
+At the start of a run the tool checks
+`len(str(outdir.resolve())) + 150 < 255` on Windows. If the output root is
+too deep, it prints a warning and uses `out/<sha256[:12]>/` instead. Writes
+use the `\\?\` extended-length prefix as a second defence. A file that still
+cannot be written is rendered as plain text with a muted `(file not written)`
+label and counted in Limitations; the report never emits a dead link.
 
 Unpacking encrypted or protected payloads happens **outside** the tool (for
 example in an isolated sandbox). `apkscan` never executes, decrypts or
@@ -406,6 +495,8 @@ Unknown keys are reported as `unknown_manifest_signal_match_key` errors in
 ├── preliminary_features.json # tiered API hits per technique (distinct-id counts)
 ├── indicators.json           # indicator-set and technique-indicator hits
 ├── arg_results.json          # constant-argument resolutions and constraint verdicts
+├── provider_access.json      # provider sink calls with resolved Uri (--debug layout always written)
+├── intent_findings.json      # intent sink calls with resolved destination, type, built and call locations (same summary at the top of report.json)
 ├── primitives.json           # the five shared primitives
 ├── registry_issues.json      # validator findings incl. the known registry problems
 ├── extraction_report.json    # hashes, DEX order, assets, extraction findings
@@ -414,6 +505,10 @@ Unknown keys are reported as `unknown_manifest_signal_match_key` errors in
 ├── dex/                      # extracted classes*.dex in numeric order
 ├── disasm/                   # smali-style text, one file per class
 ├── viewer/                   # HTML copies of the classes the report links to (line anchors)
+│   ├── payload/              # one page per encrypted or unknown payload (<hash10>.html)
+│   ├── payload-inventory.html # the full payload inventory (the "Show all" target)
+│   └── payload-analysis.html  # the full payload analysis (the "Show all" target)
+├── payloads/                 # raw encrypted/unknown blobs (<hash10>.bin, within the saving budget)
 └── reachability.json         # only with --call-graph AND --debug
 ```
 
@@ -423,11 +518,33 @@ reachability columns or paths; the call-graph layout adds the reachability
 summary, per-evidence reach class/entry/shortest path/intent frame, separate
 `library_evidence` and `dead_code` sections and the "why not detected" table.
 
+The F10 section starts with an `Intent type | count | destinations` table, then
+lists the detail rows grouped by intent type. Types come from the fixed list in
+`registries/intent_destinations.json`. A `tel:` intent that starts with a
+call-forwarding USSD code (`tel:*21*` …) is labelled `Dialer: call forwarding
+code` and counts as F11_T03 evidence. Intents to the app itself are kept in a
+collapsed `<details>` block and never count as findings.
+
+The component section lists only exported components that declare a permission
+guard, with the count `(N of M exported, T total)`. `report.json` keeps every
+component with its effective `exported`, `exported_implicit`,
+`exported_attr` and `permission_guard` fields. Tables use a fixed layout and
+wrap long class names, so the page does not scroll sideways. The Payload
+analysis section sits directly after Behaviour findings and Dynamic code
+loading and shows its first 10 rows with a `Show all N payloads` link.
+Extraction findings are grouped by kind, sorted by severity and then entropy,
+show the first 10 rows per kind, and keep the rest in a collapsed `<details>`
+block; a payload path links to its viewer page.
+
 Every location in `report.html` is a hyperlink: evidence rows, API hits,
 indicator hits, call-graph path frames, dynamic-loading call sites, library and
 dead-code rows all open `viewer/<class>.smali.html#L<line>`, and manifest
-components open `viewer/manifest.xml.html#L<line>` (or `manifest.xml` when the
-manifest is binary AXML). Viewer pages are generated **only** for classes the
+components and every manifest evidence row (permission, intent-filter action,
+component, binding permission, meta-data) open `viewer/manifest.xml.html#L<line>`
+-- the exact line that carries the item, highlighted and centred on load, with
+`manifest.xml - line N` in the heading. When the manifest is binary AXML no
+viewer page exists, so that evidence is plain text, never a link to unreadable
+bytes. Viewer pages are generated **only** for classes the
 report actually references, so the default output stays small. The URLs are
 relative, use forward slashes and percent-encode special characters (`$` in
 `Foo$1` becomes `%24`, spaces `%20`), so the folder opens directly from disk on
@@ -490,6 +607,8 @@ writer's counter at the moment the instruction is emitted.
 | 5 | `p5_manifest/` | manifest + res/xml | `manifest_evidence.json` |
 | 6 | `p6_indicators/` | strings | `indicators.json` |
 | 7 | `p7_args/` | call sites | `arg_results.json` |
+| 7b | `p7_uri/` | provider sink hits | `provider_access.json` |
+| 7c | `p7_intent/` | intent sink hits + type summary | `intent_findings.json` |
 | 8 | `p8_primitives/` | hits + manifest | `primitives.json` |
 | 9 | `p9_engine/` | all evidence | `evaluation.json` |
 | 10 | `p10_report/` | everything | `report.json`, `report.html`, `viewer/` |
@@ -518,8 +637,8 @@ Every technique has an `evidence_rule` that is interpreted generically:
 * `any_of` — at least one clause must hold.
 * `min_distinct_total` — distinct non-generic API ids across the whole rule.
 * `src` — `apis.<tier>`, `indicators`, `indicator_set`, `primitive`,
-  `manifest.permissions`, `manifest.components`,
-  `manifest.accessibility_config`, `technique`.
+  `provider_access`, `intent_destination`, `manifest.permissions`,
+  `manifest.components`, `manifest.accessibility_config`, `technique`.
 * A clause with explicit `ids` is resolved registry-wide (this is how
   `F10_T01` legitimately references `API000201`); a clause without `ids` uses
   the technique's own tier list.
@@ -554,12 +673,12 @@ The suite builds its own network-free fixtures: a minimal DEX writer
 const strings, SMS calls, callbacks and `/range` invokes, then packs them into
 APKs. No malware is downloaded or executed.
 
-Result at the time of writing: **178 passed** (see the table below for what they
-cover).
+Result at the time of writing: **225 passed, 4 skipped** (see the table below
+for what they cover).
 
 | Area | Tests |
 | --- | --- |
-| Registry validator | counts, API000344 normalization, F10_T01 dangling id, composite all-of, topological order, cycle detection |
+| Registry validator | counts, API000344 normalization, F10_T01 dangling id, provider/intent sinks, composite all-of, topological order, cycle detection |
 | Matching | exact vs all_overloads, method/constructor/field/class-reference/callback, hierarchy resolver, denylist lookalike |
 | Extraction | fake encryption flag bypass, multidex order, packed payload hints |
 | Disassembly | smali ↔ `api_matches.jsonl` line consistency, index consistency |
@@ -570,21 +689,21 @@ cover).
 | Nested payloads | nested DEX extraction and provenance, encrypted `classes.dex`, stored-block zlib, truncation, zip bomb, depth/entry limits |
 | Consistency and signals | packed sample is `incomplete` with 34/34 missing components, all ten overlay signals fire, payload-dependent techniques are `payload_unresolved` |
 | Loader context | loader-only primary evidence is capped; corroborating permissions do not lift the cap |
-| Round 6: origin | short roots are `unknown`; declared component package and structural library fingerprints drive origin; demoted APIs alone stay `context_required`; library evidence is separate |
-| Round 6: samples | file manager (no F01/F03/F10/F19/F20/F25/F26/F28/F29, ≤5 detected), cleaner (no accessibility findings, F35/F37 detected), SMS/contact/call-log grabber (F05/F06/F07 from URIs with `permission_missing`, F36 context), packed dropper (`not_evaluated`) |
-| Round 6: report | evidence rows carry origin/API/class/method/line, cap reason, and a "Why not detected" table |
-| Round 5: indicators | short-value/extensions/word boundaries, sample false strings, renamed-library indicator origin |
-| Round 5: engine | generic-tier hits are `context_required`, strong indicator still detects, loader cap ignores corroborating permissions |
-| Round 5: dropper | sample-shaped fixture (F08 capped, generic techniques `context_required`, F35_T01 detected, `likely_dropper`), key never in reports, plain `Cipher` class is not a dropper |
-| Round 5: static decrypt | literal AES/ECB key decrypts and analyzes a child; wrong key gives `static_decrypt_failed` |
-| Round 5: grouping | library-only feature is collapsed in the HTML |
+| origin | short roots are `unknown`; declared component package and structural library fingerprints drive origin; demoted APIs alone stay `context_required`; library evidence is separate |
+| samples | file manager (no F01/F03/F10/F19/F20/F25/F26/F28/F29, ≤5 detected), cleaner (no accessibility findings, F35/F37 detected), SMS/contact/call-log grabber (F05/F06/F07 from URIs with `permission_missing`, F36 context), packed dropper (`not_evaluated`) |
+| report | evidence rows carry origin/API/class/method/line, cap reason, and a "Why not detected" table |
+| indicators | short-value/extensions/word boundaries, sample false strings, renamed-library indicator origin |
+| engine | generic-tier hits are `context_required`, strong indicator still detects, loader cap ignores corroborating permissions |
+| dropper | sample-shaped fixture (F08 capped, generic techniques `context_required`, F35_T01 detected, `likely_dropper`), key never in reports, plain `Cipher` class is not a dropper |
+| static decrypt | literal AES/ECB key decrypts and analyzes a child; wrong key gives `static_decrypt_failed` |
+| grouping | library-only feature is collapsed in the HTML |
 | `--extra-dex` | supplied payload completes the analysis, its sha256/source are reported, invalid input exits 2 |
 | Overlay validation | all ten signals validate; an unknown `match` key is an error in `registry_issues.json` |
-| Round 9: call-graph opt-in | a spy proves `p11_reach` never runs without `--call-graph`; normal `report.json` has no `reach_*` key and no reachability section |
-| Round 9: four cases | detected (app-reachable), `dead_code` (unreachable app method), `library_evidence` (`library_driven` service), detected via `Thread.start` → `run`; declared app component stays an APP entry |
-| Round 9: incomplete | missing declared component + `DexClassLoader` turns `unreachable` into `unknown` (`cap_reason=reachability_unknown`); encrypted payload → `payload_unresolved`; banner present |
-| Round 9: dynamic loading | loader detected in both modes with constant path; unresolved `Class.forName` listed unresolved; library-only loader does not raise the banner |
-| Round 9: report links | every href resolves to an existing file and anchor, inner classes (`Foo$1` → `%24`) and spaced paths pass, missing targets render as plain text |
+| call-graph opt-in | a spy proves `p11_reach` never runs without `--call-graph`; normal `report.json` has no `reach_*` key and no reachability section |
+| four cases | detected (app-reachable), `dead_code` (unreachable app method), `library_evidence` (`library_driven` service), detected via `Thread.start` → `run`; declared app component stays an APP entry |
+| incomplete | missing declared component + `DexClassLoader` turns `unreachable` into `unknown` (`cap_reason=reachability_unknown`); encrypted payload → `payload_unresolved`; banner present |
+| dynamic loading | loader detected in both modes with constant path; unresolved `Class.forName` listed unresolved; library-only loader does not raise the banner |
+| report links | every href resolves to an existing file and anchor, inner classes (`Foo$1` → `%24`) and spaced paths pass, missing targets render as plain text |
 
 ---
 
@@ -608,7 +727,7 @@ cover).
 
 See `docs/ASSUMPTIONS.md` for every interpretation decision.
 
-## Round 10: evidence contract, uncertainty-aware reachability, small output
+## Evidence contract, uncertainty-aware reachability and small output
 
 * **One evidence policy** (`apkscan/evidence.py`). Every API hit carries a
   `contract` with `api_id`, `registry_tier`, `code_origin {type, confidence,
@@ -649,7 +768,7 @@ See `docs/ASSUMPTIONS.md` for every interpretation decision.
   registry JSON files as package data, so a clean install resolves them with no
   `APKSCAN_REGISTRY_DIR`.
 
-## Round 11: source navigation, bounded dynamic view, clean registry validation
+## Source navigation, bounded dynamic view and registry validation
 
 * **Class and method names are clickable.** Every evidence table that shows a
   class or method (feature/technique evidence, confirming and other matched

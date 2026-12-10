@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "apkscan"
-version = "0.2.1"
+version = "0.4.3"
 description = "Static Android APK malware-capability analyzer driven by the APK feature/API registries"
 readme = "README.md"
 requires-python = ">=3.11"

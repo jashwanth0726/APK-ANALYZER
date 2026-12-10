@@ -500,12 +500,49 @@
           "evidence_rule": {
             "all_of": [
               {
-                "src": "indicator_set",
-                "id": "IND_SENSITIVE_SETTINGS_ACTIONS",
+                "src": "intent_destination",
+                "indicator_set": "IND_SENSITIVE_SETTINGS_ACTIONS",
                 "min": 1
-              },
+              }
+            ]
+          }
+        },
+        {
+          "technique_id": "F10_T02",
+          "technique_name": "Start another app or component by package/class",
+          "severity": "medium",
+          "apis": {
+            "primary": [],
+            "supporting": [],
+            "contextual": [],
+            "generic": []
+          },
+          "evidence_rule": {
+            "all_of": [
               {
-                "src": "apis.supporting",
+                "src": "intent_destination",
+                "scope": "external_app",
+                "explicitness": "explicit",
+                "min": 1
+              }
+            ]
+          }
+        },
+        {
+          "technique_id": "F10_T03",
+          "technique_name": "Invoke a system capability through an implicit intent",
+          "severity": "medium",
+          "apis": {
+            "primary": [],
+            "supporting": [],
+            "contextual": [],
+            "generic": []
+          },
+          "evidence_rule": {
+            "all_of": [
+              {
+                "src": "intent_destination",
+                "scope": "system_capability",
                 "min": 1
               }
             ]
@@ -614,12 +651,21 @@
             "generic": []
           },
           "evidence_rule": {
-            "all_of": [
+            "any_of": [
               {
                 "src": "indicator_set",
                 "id": "IND_USSD_FORWARDING",
                 "min": 1
               },
+              {
+                "src": "intent_destination",
+                "scope": "system_capability",
+                "intent_type": "dialer_call",
+                "ussd_forwarding": true,
+                "min": 1
+              }
+            ],
+            "all_of": [
               {
                 "src": "manifest.permissions",
                 "min": 1
@@ -1135,7 +1181,7 @@
   "expected_counts": {
     "apis": 55,
     "features": 15,
-    "techniques": 26,
+    "techniques": 28,
     "indicator_sets": 4,
     "primitives": 0
   }

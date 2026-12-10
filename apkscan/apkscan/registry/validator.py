@@ -42,6 +42,7 @@ VALID_SRC = {
     "manifest.accessibility_config",
     "technique",
     "provider_access",
+    "intent_destination",
     "api_pair_same_method",
 }
 
@@ -410,6 +411,91 @@ def validate(registries: Registries, feature_index: FeatureIndex) -> list[Regist
                         "no provider_access clause consumes"
                     ),
                     context={"sink_id": sink.sink_id, "operation": sink.operation},
+                )
+            )
+
+    # Intent sinks: every sink kind must be reachable from an
+    # intent_destination clause, and the settings set must be fully described.
+    intent_scopes = {
+        str(clause.get("scope") or "system_capability")
+        for technique in registries.techniques.values()
+        for clause in _clauses(technique.evidence_rule)
+        if clause.get("src") == "intent_destination"
+    }
+    if registries.intent_sinks and not intent_scopes:
+        issues.append(
+            RegistryIssue(
+                code="intent_sink_unused",
+                severity="warning",
+                message="intent sinks are declared but no intent_destination clause consumes them",
+            )
+        )
+    for sink in registries.intent_sinks:
+        if sink.kind not in ("activity", "service", "broadcast"):
+            issues.append(
+                RegistryIssue(
+                    code="intent_sink_invalid",
+                    severity="error",
+                    message=f"intent sink {sink.sink_id} has unknown kind {sink.kind!r}",
+                    context={"sink_id": sink.sink_id},
+                )
+            )
+    # The intent-type vocabulary is fixed: a table row or a clause may only use
+    # a name the registry declares.
+    known_types = set(registries.intent_types)
+    if registries.intent_actions and not known_types:
+        issues.append(
+            RegistryIssue(
+                code="intent_types_missing",
+                severity="error",
+                message="intent_destinations.json declares actions but no intent_types",
+            )
+        )
+    for action, row in registries.intent_actions.items():
+        intent_type = str(row.get("type") or "")
+        if intent_type and known_types and intent_type not in known_types:
+            issues.append(
+                RegistryIssue(
+                    code="intent_type_unknown",
+                    severity="error",
+                    message=(
+                        f"action {action!r} has unknown intent type {intent_type!r}"
+                    ),
+                    context={"action": action, "type": intent_type},
+                )
+            )
+    for technique in registries.techniques.values():
+        for clause in _clauses(technique.evidence_rule):
+            if clause.get("src") != "intent_destination":
+                continue
+            value = clause.get("intent_type")
+            wanted = value if isinstance(value, list) else [value]
+            for name in wanted:
+                if not name or not known_types or str(name) in known_types:
+                    continue
+                issues.append(
+                    RegistryIssue(
+                        code="intent_type_unknown",
+                        severity="error",
+                        message=(
+                            f"{technique.technique_id} intent clause names unknown "
+                            f"intent type {name!r}"
+                        ),
+                        context={"technique_id": technique.technique_id},
+                    )
+                )
+    settings = registries.indicator_sets.get("IND_SENSITIVE_SETTINGS_ACTIONS") or {}
+    for action in settings.get("values") or []:
+        if str(action) not in registries.intent_actions:
+            issues.append(
+                RegistryIssue(
+                    code="intent_action_without_destination",
+                    severity="error",
+                    message=(
+                        f"sensitive settings action {action!r} has no entry in "
+                        "intent_destinations.json, so F10_T01 could not label it"
+                    ),
+                    context={"action": str(action)},
                 )
             )
 

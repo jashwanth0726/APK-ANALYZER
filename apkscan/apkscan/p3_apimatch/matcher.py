@@ -515,7 +515,14 @@ class Matcher:
         return hits
 
     def match_class_header(
-        self, owner: str, superclass: str | None, interfaces: list[str], line: int, smali_file: str, dex: str
+        self,
+        owner: str,
+        superclass: str | None,
+        interfaces: list[str],
+        line: int,
+        smali_file: str,
+        dex: str,
+        source: str = "base",
     ) -> list[ApiHit]:
         hits: list[ApiHit] = []
         for descriptor in [value for value in (superclass, *interfaces) if value]:
@@ -528,6 +535,7 @@ class Matcher:
                     offset=0,
                     smali_file=smali_file,
                     line=line,
+                    source=source,
                 )
                 hits.append(
                     self._hit(

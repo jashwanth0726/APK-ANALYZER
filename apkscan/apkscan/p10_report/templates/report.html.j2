@@ -58,9 +58,19 @@
   .subhead { margin:14px 0 4px; font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
   .basis { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.06em; }
   h4 { margin:14px 0 2px; font-size:13px; }
+  a.button { display:inline-block; margin:2px 0 14px; padding:6px 12px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:#7cc4ff; }
 </style>
 </head>
 <body>
+{% macro payload_row(item) %}
+  <tr>
+    <td class="mono">{{ payload_path(item.path) }}{% if item.summary %}: {{ item.summary }}{% endif %}</td>
+    <td>{{ item.kind }}</td>
+    <td>{{ item.size }}</td>
+    <td>{{ item.entropy }}</td>
+    <td><span class="badge {{ 'detected' if item.outcome == 'unpacked_valid_dex' else '' }}">{{ item.outcome }}</span></td>
+  </tr>
+{% endmacro %}
 {% macro code_link(rel, line, label) %}{% if label %}{{ loc(rel, line, label) }}{% else %}<span class="muted">&mdash;</span>{% endif %}{% endmacro %}
 {% macro class_method(rel, line, class_name, method) %}{% set cn = class_name|string %}{% if cn|length > 70 %}<span class="mono" title="{{ cn }}">{{ loc(rel, line, cn[:30] ~ '...' ~ cn[-40:]) }} <button type="button" class="copy-btn" onclick="navigator.clipboard.writeText('{{ cn }}')">copy</button></span>{% else %}<span class="mono" title="{{ cn }}">{{ loc(rel, line, cn) }}</span>{% endif %}<br><span class="muted mono">{{ loc(rel, line, method) }}</span>{% endmacro %}
 {#- Evidence always shows class AND method next to the link, so identical
@@ -187,10 +197,10 @@
   <tr><th>Name</th><th>Type</th><th>Permission guard</th><th>Source</th></tr>
   {% for component in guarded_components %}
   <tr>
-    <td>{{ manifest_link(component.name) }}</td>
+    <td>{{ manifest_link(component.name, component.manifest_line) }}</td>
     <td>{{ component.type }}{% if component.exported_implicit %}<br><span class="muted">implicit export</span>{% endif %}</td>
-    <td class="mono">{{ component.permission }}</td>
-    <td>{{ manifest_link() }}</td>
+    <td class="mono">{{ component.permission }}{% if component.manifest_line %} <span class="muted">(line {{ component.manifest_line }})</span>{% endif %}</td>
+    <td>{{ manifest_link("manifest.xml", component.manifest_line) }}</td>
   </tr>
   {% endfor %}
 </table>
@@ -241,21 +251,25 @@
 </table>
 {% endif %}
 
-{% if report.payload_inventory %}
+{% if payload and payload.total %}
 <h2>Payload inventory</h2>
-<p class="section-note">Every packed, inflated, native or high-entropy payload the extractor followed.</p>
+<p class="section-note">Every packed, inflated, native or high-entropy payload the extractor followed. report.json keeps the complete list.</p>
+<p class="mono">Payload inventory: {{ payload.counts.total }} entries ({{ payload.counts.dex }} DEX, {{ payload.counts.native }} native, {{ payload.counts.encrypted }} encrypted/unknown, {{ payload.counts.resources }} resources)</p>
 <table>
   <tr><th>Payload</th><th>Kind</th><th>Size</th><th>Entropy</th><th>Outcome</th></tr>
-  {% for item in report.payload_inventory %}
-  <tr>
-    <td class="mono">{{ item.layers or item.path }}</td>
-    <td>{{ item.kind }}</td>
-    <td>{{ item.size }}</td>
-    <td>{{ item.entropy }}</td>
-    <td><span class="badge {{ 'detected' if item.outcome == 'unpacked_valid_dex' else '' }}">{{ item.outcome }}</span></td>
-  </tr>
-  {% endfor %}
+  {% for item in payload.rows %}{{ payload_row(item) }}{% endfor %}
 </table>
+{% if payload.omitted %}
+<p><a class="button" href="viewer/payload-inventory.html">Show all {{ payload.total }} payloads</a></p>
+{% if payload.details %}
+<details><summary>All {{ payload.total }} payloads</summary><div class="body">
+<table>
+  <tr><th>Payload</th><th>Kind</th><th>Size</th><th>Entropy</th><th>Outcome</th></tr>
+  {% for item in payload.all %}{{ payload_row(item) }}{% endfor %}
+</table>
+</div></details>
+{% endif %}
+{% endif %}
 {% endif %}
 
 {% set behaviours = report.behavior_findings or {} %}
@@ -350,23 +364,22 @@
 </div></details>
 {% endif %}
 
-{% if report.payload_inventory %}
+{% if payload and payload.total %}
 <h2>Payload analysis</h2>
-<p class="section-note">One row per payload entry followed into the sample. DEX count, classes and features are reported in report.json.</p>
+<p class="section-note">One row per payload entry followed into the sample. Resource files inside a container are summarised; report.json keeps every row.</p>
 <table>
-  <tr><th>Path</th><th>Layers</th><th>Outcome</th><th>DEX count</th><th>Classes</th><th>Features found</th></tr>
-  {% for item in report.payload_inventory[:50] %}
+  <tr><th>Path</th><th>Layers</th><th>Outcome</th></tr>
+  {% for item in payload.rows %}
   <tr>
-    <td class="mono" title="{{ item.path }}">{{ (item.path or '')|replace('!', ' -> ') }}</td>
-    <td class="mono">{{ item.layers or item.path }}</td>
-    <td>{% if item.outcome == 'encrypted_or_unknown' %}encrypted - not analysed (use --try-static-decrypt for literal-key cases){% elif item.outcome == 'unpacked_valid_dex' %}analysed{% elif item.outcome == 'unpacked_other' %}analysed{% elif item.outcome == 'failed' %}invalid{% elif item.outcome == 'not_unpacked' %}not unpacked{% else %}{{ item.outcome }}{% endif %}</td>
-    <td>{{ item.dex_count if item.dex_count is not none else '—' }}</td>
-    <td>{{ item.classes if item.classes is not none else '—' }}</td>
-    <td>{{ item.features if item.features is not none else '—' }}</td>
+    <td class="mono">{{ payload_path(item.path) }}{% if item.summary %}: {{ item.summary }}{% endif %}</td>
+    <td class="mono">{{ payload_path(item.layers or item.path) }}</td>
+    <td>{% if item.outcome == 'encrypted_or_unknown' %}encrypted - not analysed (use --try-static-decrypt for literal-key cases){% elif item.outcome == 'unpacked_valid_dex' %}analysed{% elif item.outcome == 'unpacked_other' %}analysed{% elif item.outcome == 'failed' %}invalid{% elif item.outcome == 'not_unpacked' %}not unpacked{% elif item.outcome == 'resources_collapsed' %}resource files (not listed){% else %}{{ item.outcome }}{% endif %}</td>
   </tr>
   {% endfor %}
 </table>
-{% if report.payload_inventory|length > 50 %}<p class="muted">showing 50 of {{ report.payload_inventory|length }}; full list in report.json</p>{% endif %}
+{% if payload.omitted %}
+<p><a class="button" href="viewer/payload-analysis.html">Show all {{ payload.total }} payloads</a></p>
+{% endif %}
 {% endif %}
 
 {% if behaviours.get("static_decrypt") %}
@@ -408,7 +421,7 @@
         <td class="mono">{{ row.technique_id }}</td>
         <td>{{ row.technique_name }}</td>
         <td><span class="badge {{ row.api_status }}">{{ row.api_status }}</span></td>
-        <td class="muted">{{ row.manifest_evidence_satisfied|join("; ") }}</td>
+        <td class="muted">{% for item in row.manifest_evidence or [] %}{{ manifest_link(item.shows or item.detail, item.line) }}{% if item.line %} <span class="muted">line {{ item.line }}</span>{% endif %}{% if not loop.last %}<br>{% endif %}{% else %}{{ row.manifest_evidence_satisfied|join("; ") }}{% endfor %}</td>
       </tr>
       {% endfor %}
     </table>
@@ -426,10 +439,58 @@
   <tr>
     <td><strong>{{ signal.name }}</strong><br><span class="mono muted">{{ signal.signal_id }}</span>{% if signal.mitre %}<br><span class="muted">MITRE {{ signal.mitre|join(", ") }}</span>{% endif %}</td>
     <td>{{ signal.severity }}</td>
-    <td class="mono muted">{{ signal.matched[:3]|join("; ") }}{% if signal.matched|length > 3 %}<br><span class="muted">+{{ signal.matched|length - 3 }} more</span>{% endif %}</td>
+    <td class="mono muted">{% for item in signal.matched[:3] %}{{ manifest_item_link(item) }}{% if not loop.last %}; {% endif %}{% endfor %}{% if signal.matched|length > 3 %}<br><span class="muted">+{{ signal.matched|length - 3 }} more</span>{% endif %}</td>
   </tr>
   {% endfor %}
 </table>
+{% endif %}
+
+{% if intent_type_rows or intent_internal or intent_summary %}
+<h2>Intent destinations (F10)</h2>
+<p class="section-note">Each row is an Intent that reaches a start, bind or send call. The destination is the package, component or action the Intent really carries. The intent type groups the findings. An Intent the resolver could not follow is counted, never listed as a finding, and never detects a technique. An Intent to the app itself is context only.</p>
+{% if intent_summary %}<div class="notice">{{ intent_summary }}</div>{% endif %}
+{% if intent_type_rows %}
+<div class="subhead">Intent type summary</div>
+<table>
+  <tr><th>Intent type</th><th>Count</th><th>Destinations</th></tr>
+  {% for row in intent_type_rows %}
+  <tr>
+    <td class="mono">{{ row.type }}</td>
+    <td>{{ row.count }}</td>
+    <td>{% for value in row.destinations %}{{ value }}{% if not loop.last %}; {% endif %}{% else %}&mdash;{% endfor %}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% for group in intent_groups %}
+<div class="subhead">Intent type: {{ group.type }}</div>
+<table>
+  <tr><th>Destination</th><th>Action / Data</th><th>Kind</th><th>Locations</th></tr>
+  {% for row in group.rows %}
+  <tr>
+    <td><strong>{{ row.label }}</strong><br><span class="muted mono">{{ row.scope }}</span></td>
+    <td class="mono">{% if row.action_data %}{% for value in row.action_data %}{{ value }}{% if not loop.last %}<br>{% endif %}{% endfor %}{% else %}&mdash;{% endif %}</td>
+    <td>{{ row.kinds|join(", ") }}</td>
+    <td>{% for item in row.findings %}<div>{% if item.destination %}{{ loc(item.destination[0], item.destination[1], "destination: line " ~ item.destination[1]) }}{% else %}<span class="muted">destination: unknown</span>{% endif %} &middot; {% if item.built %}{{ loc(item.built[0], item.built[1], "built: line " ~ item.built[1]) }}{% else %}<span class="muted">built: unknown</span>{% endif %} &middot; {% if item.call %}{{ loc(item.call[0], item.call[1], "call: line " ~ item.call[1]) }}{% else %}<span class="muted">call: unknown</span>{% endif %}{% if item.explicitness %} <span class="muted">({{ item.explicitness }})</span>{% endif %}</div>{% endfor %}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endfor %}
+{% if intent_internal %}
+<details><summary><strong>Internal intents ({{ intent_internal|length }})</strong></summary>
+<p class="section-note">These intents target the app's own components. They are listed for context and never count as findings.</p>
+<table>
+  <tr><th>Destination</th><th>Kind</th><th>Locations</th></tr>
+  {% for item in intent_internal %}
+  <tr>
+    <td><strong>{{ item.label }}</strong></td>
+    <td>{{ item.kind }}</td>
+    <td>{% if item.destination %}{{ loc(item.destination[0], item.destination[1], "destination: line " ~ item.destination[1]) }}{% else %}<span class="muted">destination: unknown</span>{% endif %} &middot; {% if item.built %}{{ loc(item.built[0], item.built[1], "built: line " ~ item.built[1]) }}{% else %}<span class="muted">built: unknown</span>{% endif %} &middot; {% if item.call %}{{ loc(item.call[0], item.call[1], "call: line " ~ item.call[1]) }}{% else %}<span class="muted">call: unknown</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+</details>
+{% endif %}
 {% endif %}
 
 <h2>Features ({{ features|length }})</h2>
@@ -550,7 +611,7 @@
         <table>
           <tr><th>Manifest evidence</th><th>Strength</th><th>State</th><th>Detail</th><th>Source</th></tr>
           {% for item in technique.manifest %}
-          <tr><td>{{ item.kind }}</td><td>{{ item.strength }}</td><td>{{ "yes" if item.satisfied else "no" }}</td><td class="muted">{{ item.detail }}</td><td>{{ manifest_link("manifest.xml") }}</td></tr>
+          <tr><td>{{ item.kind }}</td><td>{{ item.strength }}</td><td>{{ "yes" if item.satisfied else "no" }}</td><td class="muted">{{ item.detail }}</td><td>{{ manifest_link("manifest.xml", item.manifest_line) }}</td></tr>
           {% endfor %}
         </table>
         {% endif %}
@@ -725,7 +786,7 @@
       <tr>
         <td>{{ finding.severity }}</td>
         <td class="mono">{{ finding.code }}</td>
-        <td class="mono" title="{{ finding.path }}">{{ (finding.path or '')|replace('!', ' -> ') }}</td>
+        <td class="mono">{{ payload_path(finding.path) }}</td>
         <td class="muted">{{ finding.message }}</td>
         <td>{{ finding.detail.size if finding.detail and finding.detail.size is not none else '—' }}</td>
         <td>{{ finding.detail.entropy if finding.detail and finding.detail.entropy is not none else '—' }}</td>
@@ -740,7 +801,7 @@
       <tr>
         <td>{{ finding.severity }}</td>
         <td class="mono">{{ finding.code }}</td>
-        <td class="mono" title="{{ finding.path }}">{{ (finding.path or '')|replace('!', ' -> ') }}</td>
+        <td class="mono">{{ payload_path(finding.path) }}</td>
         <td class="muted">{{ finding.message }}</td>
         <td>{{ finding.detail.size if finding.detail and finding.detail.size is not none else '—' }}</td>
         <td>{{ finding.detail.entropy if finding.detail and finding.detail.entropy is not none else '—' }}</td>

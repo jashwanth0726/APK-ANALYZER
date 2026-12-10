@@ -11,6 +11,7 @@ from pathlib import Path
 #: byte-identical to the ones at the project root.
 API_REGISTRY_NAME = "api_registry_v3.json"
 FEATURE_REGISTRY_NAME = "feature_registry_v3.json"
+INTENT_DESTINATIONS_NAME = "intent_destinations.json"
 MANIFEST_SIGNALS_NAME = "manifest_signals.json"
 LIBRARY_FINGERPRINTS_NAME = "library_fingerprints.json"
 PACKER_FINGERPRINTS_NAME = "packer_fingerprints.json"
@@ -165,6 +166,11 @@ class Config:
     #: FIX 7, opt-in and experimental: apply a literal key found by the dropper
     #: locator to its candidate asset and analyze validated output as a child.
     try_static_decrypt: bool = False
+    #: Payload viewer budget: save a raw blob only when it is at most this
+    #: large, and stop saving after this many bytes in total.  A blob outside
+    #: the budget still gets a page (with its first 512 bytes) but no .bin file.
+    payload_save_max_bytes: int = 20 * 1024 * 1024
+    payload_save_total_bytes: int = 200 * 1024 * 1024
     nested_max_depth: int = 3
     nested_max_unpacked_bytes: int = 64 * 1024 * 1024
     nested_max_entries: int = 5_000

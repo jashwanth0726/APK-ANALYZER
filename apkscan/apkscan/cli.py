@@ -42,6 +42,7 @@ from .p5_manifest.signals import evaluate_signals
 from .p6_indicators.indicators import evaluate_indicators
 from .p7_args.args import analyze_arguments
 from .p7_args.droppers import analyze_behaviors, dropper_verdict
+from .p7_intent.intent import analyze_intent
 from .p7_uri.uri import analyze_provider_access
 from .p8_primitives.primitives import evaluate_primitives
 from .p11_reach.reach import analyze_reachability, annotate_hits
@@ -71,9 +72,16 @@ def _pipelines(
     depth: int = 0,
 ) -> int:
     registries = load_registries(registries_dir)
-    # Provider sinks are matched like API signatures (same origin, contract and
-    # reachability annotation); phase 7b adds the Uri argument resolution.
-    api_index = ApiIndex([*registries.api_entries, *registries.sink_entries])
+    # Provider and intent sinks are matched like API signatures (same origin,
+    # contract and reachability annotation); phase 7b/7c add the argument
+    # resolution on top of the resulting hit.
+    api_index = ApiIndex(
+        [
+            *registries.api_entries,
+            *registries.sink_entries,
+            *registries.intent_sink_entries,
+        ]
+    )
     feature_index = FeatureIndex(registries)
     issues = validate(registries, feature_index)
     # B4: only write the issues file when there is something to say; the
@@ -102,6 +110,7 @@ def _pipelines(
     click.echo(
         f"registry: {len(registries.api_entries)} APIs, "
         f"{len(registries.provider_sinks)} provider sinks, "
+        f"{len(registries.intent_sinks)} intent sinks, "
         f"{len(registries.features)} features, "
         f"{len(registries.techniques)} techniques ({len(errors)} errors, {len(issues) - len(errors)} notes)"
     )
@@ -134,9 +143,10 @@ def _pipelines(
             "duplicate_class_across_dex",
             f"{dup['class']}: defined in {dup['first_source']} and {dup['duplicate_source']}",
             path=dup.get("duplicate_dex", ""),
-            severity="medium",
+            severity="info",
             first_source=dup.get("first_source", ""),
             duplicate_source=dup.get("duplicate_source", ""),
+            duplicate_smali_file=dup.get("duplicate_smali_file", ""),
         )
     if getattr(disasm, "duplicate_classes", None):
         write_extraction_report(extracted, outdir)
@@ -362,6 +372,18 @@ def _pipelines(
     provider_access.write(outdir / "provider_access.json")
     click.echo("  " + provider_access.summary())
 
+    click.echo("phase 7c: intent destination resolution")
+    intent_result = analyze_intent(
+        disasm.hits_path,
+        extracted,
+        registries,
+        config,
+        package=package,
+        own_components=declared_names,
+    )
+    intent_result.write(outdir / "intent_findings.json")
+    click.echo("  " + intent_result.summary())
+
     click.echo("phase 8: shared primitives")
     primitives = evaluate_primitives(disasm.hits_path, registries, manifest)
     primitives.write(outdir / "primitives.json")
@@ -400,6 +422,7 @@ def _pipelines(
         payload_unresolved=bool(encrypted_payloads) and verdict != "complete",
         reachability=reach,
         provider_access=provider_access,
+        intent_result=intent_result,
     )
     features, techniques = engine.run()
     consistency_problems = check_declared_unverified_consistency(techniques, manifest)
@@ -433,6 +456,7 @@ def _pipelines(
         config,
         consistency=consistency,
         manifest_signals=signals,
+        intent_result=intent_result,
         analysis_completeness=verdict,
         completeness_reasons=verdict_reasons,
         declared_unverified=declared_unverified(techniques, manifest),
@@ -450,7 +474,15 @@ def _pipelines(
         registry_issue_summary=registry_issue_summary,
         disasm_error_summary=disasm_error_summary,
     )
-    write_reports(outdir, report, disasm, config, json_only=json_only)
+    write_reports(
+        outdir,
+        report,
+        disasm,
+        config,
+        json_only=json_only,
+        intent_findings=[finding.model_dump() for finding in intent_result.findings],
+        payload_blobs=extracted.payload_blobs,
+    )
     if config.try_static_decrypt and not behaviors.empty:
         children =     _static_decrypt(
             extracted,
@@ -465,7 +497,15 @@ def _pipelines(
         # Rewrite even when nothing decrypted: the failure entries and the
         # extraction finding are part of the report.
         report.children = children
-        write_reports(outdir, report, disasm, config, json_only=json_only)
+        write_reports(
+        outdir,
+        report,
+        disasm,
+        config,
+        json_only=json_only,
+        intent_findings=[finding.model_dump() for finding in intent_result.findings],
+        payload_blobs=extracted.payload_blobs,
+    )
     _prune_debug_outputs(outdir, config)
     click.echo(f"report: {outdir / 'report.json'}")
     if not json_only:
@@ -689,6 +729,20 @@ def main(verbose: bool) -> None:
 )
 @click.option("--max-class-errors", type=int, default=50, show_default=True)
 @click.option("--json-only", is_flag=True, help="Skip HTML and the smali viewer.")
+@click.option(
+    "--payload-save-max-bytes",
+    type=int,
+    default=20 * 1024 * 1024,
+    show_default=True,
+    help="Save a raw payload blob only when it is at most this many bytes.",
+)
+@click.option(
+    "--payload-save-total-bytes",
+    type=int,
+    default=200 * 1024 * 1024,
+    show_default=True,
+    help="Stop saving raw payload blobs after this many bytes in total.",
+)
 @click.option("--full", "full_report", is_flag=True, help="Report every technique.")
 @click.option(
     "--index-mode",
@@ -713,7 +767,7 @@ def main(verbose: bool) -> None:
     ),
 )
 @click.option("--verbose", is_flag=True, help="Debug logging.")
-def analyze(apk, outdir, no_manifest, call_graph, no_reachability, debug, max_class_errors, json_only, full_report, index_mode, registry_dir, extra_dex, try_static_decrypt, verbose):
+def analyze(apk, outdir, no_manifest, call_graph, no_reachability, debug, max_class_errors, json_only, full_report, index_mode, registry_dir, extra_dex, try_static_decrypt, payload_save_max_bytes, payload_save_total_bytes, verbose):
     """Analyze an APK and write per-sample output under OUTDIR/<sha256>/."""
     configure(verbose)
     config = Config.from_cli(
@@ -725,6 +779,8 @@ def analyze(apk, outdir, no_manifest, call_graph, no_reachability, debug, max_cl
         full_report=full_report,
         verbose=verbose,
         index_mode=index_mode,
+        payload_save_max_bytes=payload_save_max_bytes,
+        payload_save_total_bytes=payload_save_total_bytes,
     )
     config.try_static_decrypt = bool(try_static_decrypt)
     from .p1_extract.extract import hashes

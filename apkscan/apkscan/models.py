@@ -20,9 +20,33 @@ MatchVia = str
 ArgState = Literal["resolved", "partial", "unresolved"]
 
 
-def method_node(class_name: str, method: str, descriptor: str) -> str:
-    """Canonical call-graph node key: ``Lcls;->name(desc)``."""
-    return f"{class_name}->{method}{descriptor}"
+_NODE_SOURCE = "\x1f"
+
+
+def method_node(
+    class_name: str, method: str, descriptor: str, source: str = ""
+) -> str:
+    """Canonical call-graph node key: ``Lcls;->name(desc)``.
+
+    ``source`` namespaces the node when it is not base code.  The base DEX
+    keeps the historical key, so existing reports and tests stay readable;
+    payload DEXes get a source prefix.  Android loads a payload in its own
+    class loader, so the same descriptor can be two real classes there.
+    """
+    prefix = "" if source in ("", "base", "dex") else f"{source}{_NODE_SOURCE}"
+    return f"{prefix}{class_name}->{method}{descriptor}"
+
+
+def node_source(node: str) -> str:
+    """The DEX source encoded in a node key, or ``base``."""
+    if _NODE_SOURCE in node:
+        return node.split(_NODE_SOURCE, 1)[0]
+    return "base"
+
+
+def node_label(node: str) -> str:
+    """A node key without its internal source prefix, for display."""
+    return node.split(_NODE_SOURCE, 1)[1] if _NODE_SOURCE in node else node
 
 
 class Location(BaseModel):
@@ -123,6 +147,8 @@ class ProviderAccessHit(BaseModel):
     reach_class: str = ""
     reach_entry: str = ""
     detail: str = ""
+    #: Provenance of the DEX that contains the sink call.
+    dex_source: str = ""
     #: Where the Uri's decisive authority/path literal is defined.  This can be
     #: a different method -- or a different class -- than the sink call.
     feature_location: Location | None = None
@@ -135,6 +161,69 @@ class ProviderAccessHit(BaseModel):
     feature_shows: str = ""
     #: The other literals that compose the Uri (appended path, builder, concat).
     origin_parts: list[Location] = Field(default_factory=list)
+
+
+class IntentData(BaseModel):
+    """The data Uri of an intent: the full value and its scheme."""
+
+    uri: str = ""
+    scheme: str = ""
+
+
+class IntentFinding(BaseModel):
+    """One Intent sink call and the destination it really reaches.
+
+    ``explicitness`` is ``explicit`` when a package or component names the
+    destination (including a package-specific launch-intent factory),
+    ``implicit`` when only an action/data pair decides it, and ``unresolved``
+    when the Intent argument could not be followed.  Only resolved findings
+    with a non-``own_app`` scope can detect a technique.
+    """
+
+    sink_id: str
+    sink_api: str = ""
+    kind: Literal["activity", "service", "broadcast"] = "activity"
+    explicitness: Literal["explicit", "implicit", "unresolved"] = "unresolved"
+    action: str = ""
+    target_package: str = ""
+    target_component: str = ""
+    data: IntentData = Field(default_factory=IntentData)
+    mime: str = ""
+    categories: list[str] = Field(default_factory=list)
+    extras_keys: list[str] = Field(default_factory=list)
+    destination_scope: Literal[
+        "own_app", "external_app", "system_capability", "system_settings", "unknown"
+    ] = "unknown"
+    destination_label: str = ""
+    #: One of the fixed type names in ``registries/intent_destinations.json``
+    #: (``camera``, ``dialer_call``, ``internal``, ``unresolved``, ...).
+    intent_type: str = "unresolved"
+    #: The data is a ``tel:`` Uri that starts with a call-forwarding USSD code
+    #: from ``IND_USSD_FORWARDING``.  F11_T03 uses it as evidence.
+    ussd_forwarding: bool = False
+    resolution: Literal["resolved", "partial", "unresolved"] = "unresolved"
+    #: True when the destination is a resolved intent that is not the app itself.
+    is_finding: bool = False
+    caller_class: str = ""
+    caller_method: str = ""
+    descriptor: str = ""
+    smali_file: str = ""
+    line: int = 0
+    offset: int = 0
+    origin: Origin = "unknown"
+    origin_reason: str = ""
+    reachable: bool | None = None
+    reach_class: str = ""
+    reach_entry: str = ""
+    dex_source: str = ""
+    detail: str = ""
+    candidates: list[str] = Field(default_factory=list)
+    #: The literal/field that names the package, component or action.
+    destination_location: Location | None = None
+    #: The ``new Intent(...)`` (or factory call) that built the Intent.
+    construction_location: Location | None = None
+    #: The sink call itself.
+    sink_location: Location | None = None
 
 
 class IndicatorHit(BaseModel):
@@ -157,6 +246,12 @@ class ManifestEvidence(BaseModel):
     satisfied: bool
     detail: str = ""
     values: list[str] = Field(default_factory=list)
+    #: Physical line of the decoded ``manifest.xml`` that carries this item
+    #: (the permission, component, intent-filter action, or meta-data).  ``0``
+    #: means the line could not be located, so the report shows plain text.
+    manifest_line: int = 0
+    #: What that line shows, for the link label.
+    manifest_shows: str = ""
 
 
 class EvidenceItem(BaseModel):
@@ -243,6 +338,15 @@ class TechniqueResult(BaseModel):
     #: Provider sink calls whose Uri argument resolves to this technique's
     #: resource (``provider_access`` evidence).
     provider_access: list[dict[str, Any]] = Field(default_factory=list)
+    #: Intent sink calls whose Intent argument resolves to this technique's
+    #: destination (``intent_destination`` evidence).
+    intent_findings: list[dict[str, Any]] = Field(default_factory=list)
+    #: ``{intent_type: {count, destinations[]}}`` over this technique's findings.
+    intent_summary: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    #: Intents that target the app itself.  Report context only, never a finding.
+    intent_internal: list[dict[str, Any]] = Field(default_factory=list)
+    #: ``N`` for the F10 section's "N intents could not be resolved" line.
+    intent_unresolved: int = 0
 
 
 class FeatureResult(BaseModel):
@@ -337,6 +441,9 @@ class Report(BaseModel):
     consistency: dict[str, Any] = Field(default_factory=dict)
     declared_unverified: list[dict[str, Any]] = Field(default_factory=list)
     manifest_signals: list[dict[str, Any]] = Field(default_factory=list)
+    #: ``{intent_type: {count, destinations[]}}`` over every intent sink call
+    #: of the phase 7c result (the same content as ``intent_findings.json``).
+    intent_summary: dict[str, dict[str, Any]] = Field(default_factory=dict)
     extraction: dict[str, Any] = Field(default_factory=dict)
     manifest: dict[str, Any] = Field(default_factory=dict)
     features: list[FeatureResult] = Field(default_factory=list)

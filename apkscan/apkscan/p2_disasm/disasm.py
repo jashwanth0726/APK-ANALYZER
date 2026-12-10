@@ -68,14 +68,23 @@ class LineBuffer:
         return "\n".join(self.lines) + "\n"
 
 
-def class_rel_path(descriptor: str) -> str:
-    """Short, collision-free smali path for a class descriptor.
+def class_key(source: str, descriptor: str) -> tuple[str, str]:
+    """The namespace of one class: its DEX source plus its descriptor."""
+    return (source or "base", descriptor)
+
+
+def class_rel_path(descriptor: str, source: str = "base") -> str:
+    """Short, collision-free smali path for a class descriptor and DEX.
 
     ``<first 2 hex of hash>/<sanitized last component truncated to 40>.<hash10>.smali``,
-    where ``hash = sha1(full descriptor)``.  The full descriptor is kept in
-    the file header and in ``disasm/index.json``.
+    where ``hash = sha1(full descriptor and source)``.  Two DEX files can define
+    the same descriptor in separate class loaders, so the source is part of the
+    hash and neither file is overwritten.  The full descriptor is kept in the
+    file header and in ``disasm/index.json``.
     """
-    digest = hashlib.sha1(descriptor.encode("utf-8", "surrogatepass")).hexdigest()
+    digest = hashlib.sha1(
+        f"{source or 'base'}\x00{descriptor}".encode("utf-8", "surrogatepass")
+    ).hexdigest()
     inner = descriptor
     if inner.startswith("L") and inner.endswith(";"):
         inner = inner[1:-1]
@@ -148,10 +157,12 @@ class DisasmResult:
     #: Class descriptor -> a bounded sample of its string constants, used as
     #: characteristic-string library evidence by ``OriginClassifier``.
     class_strings: dict[str, set[str]] = field(default_factory=dict)
-    #: Class descriptor -> the short smali path it was written to.
-    class_rel_paths: dict[str, str] = field(default_factory=dict)
-    #: Class descriptor -> the source layer of the DEX that first defined it.
-    class_sources: dict[str, str] = field(default_factory=dict)
+    #: ``(dex source, class descriptor)`` -> the short smali path it was written to.
+    class_rel_paths: dict[tuple[str, str], str] = field(default_factory=dict)
+    #: ``(dex source, class descriptor)`` -> the source layer of that DEX.
+    class_sources: dict[tuple[str, str], str] = field(default_factory=dict)
+    #: ``(dex source, class descriptor)`` -> the DEX file name that defined it.
+    class_dex_names: dict[tuple[str, str], str] = field(default_factory=dict)
     #: Class descriptors seen across DEX files, for duplicate detection.
     duplicate_classes: list[dict[str, Any]] = field(default_factory=list)
     #: Raw dynamic-code-loading call sites recorded while disassembling.  The
@@ -308,8 +319,12 @@ class Disassembly:
         try:
             import json as _json
             index_path = self.disasm_dir / "index.json"
+            payload = {
+                f"{source}\x1f{descriptor}": rel
+                for (source, descriptor), rel in result.class_rel_paths.items()
+            }
             index_path.write_text(
-                _json.dumps(result.class_rel_paths, indent=2, sort_keys=True) + "\n",
+                _json.dumps(payload, indent=2, sort_keys=True) + "\n",
                 encoding="utf-8",
             )
         except OSError:
@@ -367,20 +382,32 @@ class Disassembly:
         strings_fh: Any,
     ) -> None:
         owner = klass.name
-        rel = class_rel_path(owner)
-        if owner in result.class_rel_paths:
+        key = class_key(source, owner)
+        rel = class_rel_path(owner, source)
+        # Base-APK multidex keeps Android's first-wins rule.  Payload DEXes are
+        # separate class loaders, so each source keeps its own namespace and
+        # both copies are written and analysed.
+        first_key = next(
+            (item for item in result.class_rel_paths if item[1] == owner), None
+        )
+        if first_key is not None:
             result.duplicate_classes.append(
                 {
                     "class": owner,
-                    "first_source": result.class_sources.get(owner, ""),
-                    "first_smali_file": result.class_rel_paths.get(owner, ""),
+                    "first_source": result.class_sources.get(first_key, ""),
+                    "first_smali_file": result.class_rel_paths.get(first_key, ""),
                     "duplicate_source": source,
                     "duplicate_dex": dex_name,
+                    "duplicate_smali_file": rel,
                 }
             )
-        if owner not in result.class_rel_paths:
-            result.class_rel_paths[owner] = rel
-            result.class_sources[owner] = source
+            if source == "base" and first_key[0] == "base":
+                return
+        if key in result.class_rel_paths:
+            return
+        result.class_rel_paths[key] = rel
+        result.class_sources[key] = source
+        result.class_dex_names[key] = dex_name
         buffer = LineBuffer()
         class_hits: list[ApiHit] = []
         try:
@@ -399,9 +426,9 @@ class Disassembly:
             # Method signatures must be known before any hit in this class is
             # classified: a library method signature is origin evidence.
             try:
-                result.class_signatures[owner] = {
+                result.class_signatures.setdefault(owner, set()).update(
                     f"{item.name}{item.descriptor}" for item in klass.methods()
-                }
+                )
             except Exception:
                 pass
 
@@ -426,12 +453,14 @@ class Disassembly:
             if klass.superclass and super_line:
                 class_hits.extend(
                     matcher.match_class_header(
-                        owner, klass.superclass, [], super_line, rel, dex_name
+                        owner, klass.superclass, [], super_line, rel, dex_name, source
                     )
                 )
             for interface, line in interface_lines:
                 class_hits.extend(
-                    matcher.match_class_header(owner, None, [interface], line, rel, dex_name)
+                    matcher.match_class_header(
+                        owner, None, [interface], line, rel, dex_name, source
+                    )
                 )
         finally:
             # A failure in a later method must not drop the file or the hits
@@ -480,12 +509,13 @@ class Disassembly:
                 "source": source,
             },
         )
-        node = method_node(owner, name, descriptor)
+        node = method_node(owner, name, descriptor, source)
         if self.config.call_graph:
             result.method_nodes[node] = {
                 "class": owner,
                 "method": name,
                 "descriptor": descriptor,
+                "source": source,
                 "smali_file": rel,
                 "line": header,
             }

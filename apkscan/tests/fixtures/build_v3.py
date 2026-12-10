@@ -6,6 +6,8 @@ written in ``tests/test_registry_v3.py``.
 """
 from __future__ import annotations
 
+import io
+import os
 import zipfile
 from pathlib import Path
 from typing import Any, Iterable
@@ -240,7 +242,17 @@ def write_apk(path: Path, spec: dict[str, Any]) -> Path:
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("classes.dex", dex(spec))
         archive.writestr("AndroidManifest.xml", manifest(**spec))
+        for name, data in (spec.get("extra_files") or {}).items():
+            archive.writestr(name, data)
     return path
+
+
+def zip_bytes(files: dict[str, bytes]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, data in files.items():
+            archive.writestr(name, data)
+    return buffer.getvalue()
 
 
 # ---------------------------------------------------------------------------
@@ -628,17 +640,25 @@ def _api_scenarios() -> dict[str, dict[str, Any]]:
             "Landroid/telephony/TelephonyManager;->getSimSerialNumber()Ljava/lang/String;"
         ),
     }
+    # A real Intent that carries the settings action to the sink: F10_T01 rests
+    # on the resolved destination, not on a co-occurring string.
     scenarios["api_intent_access"] = {
         "main_code": [
-            *string(1, "android.settings.ACCESSIBILITY_SETTINGS"),
-            *string(1, "android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"),
-            ("invoke-virtual", [0, 1], "Landroid/content/Context;->startActivity(Landroid/content/Intent;)V"),
+            ("new-instance", 1, INTENT),
+            ("invoke-direct", [1], INTENT_CTOR),
+            *string(2, "android.settings.ACCESSIBILITY_SETTINGS"),
+            *intent_set_chain(1, 2, SET_ACTION),
+            ("invoke-virtual", [0, 1], CONTEXT_START),
         ],
     }
+    # VIEW with no data: the destination cannot be decided, so nothing detects.
     scenarios["api_intent_access_near"] = {
         "main_code": [
-            *string(1, "android.intent.action.VIEW"),
-            ("invoke-virtual", [0, 1], "Landroid/content/Context;->startActivity(Landroid/content/Intent;)V"),
+            ("new-instance", 1, INTENT),
+            ("invoke-direct", [1], INTENT_CTOR),
+            *string(2, "android.intent.action.VIEW"),
+            *intent_set_chain(1, 2, SET_ACTION),
+            ("invoke-virtual", [0, 1], CONTEXT_START),
         ],
     }
     scenarios["api_call_place"] = {
@@ -851,7 +871,346 @@ def _api_scenarios() -> dict[str, dict[str, Any]]:
     return scenarios
 
 
-SCENARIOS: dict[str, dict[str, Any]] = {**_provider_scenarios(), **_api_scenarios()}
+INTENT = "Landroid/content/Intent;"
+INTENT_CTOR = "Landroid/content/Intent;-><init>()V"
+INTENT_CTOR_ACTION = "Landroid/content/Intent;-><init>(Ljava/lang/String;)V"
+INTENT_CTOR_CONTEXT_CLASS = (
+    "Landroid/content/Intent;-><init>(Landroid/content/Context;Ljava/lang/Class;)V"
+)
+SET_ACTION = "Landroid/content/Intent;->setAction(Ljava/lang/String;)Landroid/content/Intent;"
+SET_DATA = "Landroid/content/Intent;->setData(Landroid/net/Uri;)Landroid/content/Intent;"
+SET_TYPE = "Landroid/content/Intent;->setType(Ljava/lang/String;)Landroid/content/Intent;"
+SET_CLASS_NAME = (
+    "Landroid/content/Intent;->setClassName(Ljava/lang/String;Ljava/lang/String;)"
+    "Landroid/content/Intent;"
+)
+SET_COMPONENT = (
+    "Landroid/content/Intent;->setComponent(Landroid/content/ComponentName;)"
+    "Landroid/content/Intent;"
+)
+ADD_FLAGS = "Landroid/content/Intent;->addFlags(I)Landroid/content/Intent;"
+CONTEXT_START = "Landroid/content/Context;->startActivity(Landroid/content/Intent;)V"
+ACTIVITY_START_FOR_RESULT = (
+    "Landroid/app/Activity;->startActivityForResult(Landroid/content/Intent;I)V"
+)
+LAUNCH_INTENT = (
+    "Landroid/content/pm/PackageManager;->getLaunchIntentForPackage(Ljava/lang/String;)"
+    "Landroid/content/Intent;"
+)
+COMPONENT_CTOR = (
+    "Landroid/content/ComponentName;-><init>(Ljava/lang/String;Ljava/lang/String;)V"
+)
+ACTION_IMAGE_CAPTURE = (
+    "Landroid/provider/MediaStore;->ACTION_IMAGE_CAPTURE:Ljava/lang/String;"
+)
+
+
+def intent_set_chain(register: int, argument: int, reference: str) -> list[tuple]:
+    """``register = register.reference(argument)``: the chained setter idiom."""
+    return [("invoke-virtual", [register, argument], reference), ("move-result-object", register)]
+
+
+def intent_set_chain2(register: int, first: int, second: int, reference: str) -> list[tuple]:
+    """The same chained idiom for a two-argument setter."""
+    return [
+        ("invoke-virtual", [register, first, second], reference),
+        ("move-result-object", register),
+    ]
+
+
+def _intent_scenarios() -> dict[str, dict[str, Any]]:
+    scenarios: dict[str, dict[str, Any]] = {}
+
+    # (i) The sample: getLaunchIntentForPackage("com.whatsapp") -> addFlags ->
+    # startActivity(Intent).  The package comes from a package-specific factory.
+    scenarios["intent_whatsapp_launch"] = {
+        "main_code": [
+            *string(1, "com.whatsapp"),
+            ("invoke-virtual", [0, 1], LAUNCH_INTENT),
+            ("move-result-object", 1),
+            ("const/4", 2, 0),
+            *intent_set_chain(1, 2, ADD_FLAGS),
+            ("invoke-virtual", [0, 1], CONTEXT_START),
+        ],
+    }
+    # (ii) MediaStore.ACTION_IMAGE_CAPTURE via sget-object -> camera.
+    scenarios["intent_camera_capture"] = {
+        "main_code": [
+            ("sget-object", 1, ACTION_IMAGE_CAPTURE),
+            ("new-instance", 2, INTENT),
+            ("invoke-direct", [2], INTENT_CTOR),
+            *intent_set_chain(2, 1, SET_ACTION),
+            ("const/4", 3, 0),
+            ("invoke-virtual", [0, 2, 3], ACTIVITY_START_FOR_RESULT),
+        ],
+    }
+    # (iii) setClassName(package, class).
+    scenarios["intent_gmail_explicit"] = {
+        "main_code": [
+            *string(1, "com.google.android.gm"),
+            *string(2, "com.google.android.gm.ComposeActivity"),
+            ("new-instance", 3, INTENT),
+            ("invoke-direct", [3], INTENT_CTOR),
+            *intent_set_chain2(3, 1, 2, SET_CLASS_NAME),
+            ("invoke-virtual", [0, 3], CONTEXT_START),
+        ],
+    }
+    # (iv) new ComponentName(pkg, cls) + setComponent.
+    scenarios["intent_component"] = {
+        "main_code": [
+            ("new-instance", 1, "Landroid/content/ComponentName;"),
+            *string(2, "org.telegram.messenger"),
+            *string(3, "org.telegram.messenger.LaunchActivity"),
+            ("invoke-direct", [1, 2, 3], COMPONENT_CTOR),
+            ("new-instance", 4, INTENT),
+            ("invoke-direct", [4], INTENT_CTOR),
+            *intent_set_chain(4, 1, SET_COMPONENT),
+            ("invoke-virtual", [0, 4], CONTEXT_START),
+        ],
+    }
+    # (v) Intent(Context, Class) to the app's own component: not a finding.
+    scenarios["intent_own_app"] = {
+        "main_code": [
+            ("const-class", 1, MAIN),
+            ("new-instance", 2, INTENT),
+            ("invoke-direct", [2, 0, 1], INTENT_CTOR_CONTEXT_CLASS),
+            ("invoke-virtual", [0, 2], CONTEXT_START),
+        ],
+    }
+    # (vi) ACTION_VIEW + Uri.parse("https://example.com") -> browser.
+    scenarios["intent_view_browser"] = {
+        "main_code": [
+            ("new-instance", 1, INTENT),
+            ("invoke-direct", [1], INTENT_CTOR),
+            *string(2, "android.intent.action.VIEW"),
+            *intent_set_chain(1, 2, SET_ACTION),
+            *parse(2, "https://example.com"),
+            *intent_set_chain(1, 2, SET_DATA),
+            ("invoke-virtual", [0, 1], CONTEXT_START),
+        ],
+    }
+    # (vii) The Intent is built by a helper that returns it.
+    scenarios["intent_helper_return"] = {
+        "main_code": [
+            ("invoke-virtual", [0], f"{MAIN}->buildIntent()Landroid/content/Intent;"),
+            ("move-result-object", 1),
+            ("invoke-virtual", [0, 1], CONTEXT_START),
+        ],
+        "main_methods": [
+            {
+                "name": "buildIntent",
+                "proto": "()Landroid/content/Intent;",
+                "code": [
+                    *string(0, "com.whatsapp"),
+                    ("invoke-virtual", [0, 0], LAUNCH_INTENT),
+                    ("move-result-object", 0),
+                    ("return-object", 0),
+                ],
+            }
+        ],
+    }
+    # (viii) The Intent is passed as a parameter from the caller.
+    scenarios["intent_parameter"] = {
+        "main_code": [
+            ("new-instance", 1, INTENT),
+            ("invoke-direct", [1], INTENT_CTOR),
+            *string(2, "android.settings.ACCESSIBILITY_SETTINGS"),
+            *intent_set_chain(1, 2, SET_ACTION),
+            ("invoke-virtual", [0, 1], f"{MAIN}->launch(Landroid/content/Intent;)V"),
+        ],
+        "main_methods": [
+            {
+                "name": "launch",
+                "proto": "(Landroid/content/Intent;)V",
+                # v5 is the Intent parameter (registers_size 6, one more for this).
+                "code": [("invoke-virtual", [0, 5], CONTEXT_START)],
+            }
+        ],
+    }
+    # (ix) The Intent register is never written: unresolved, never detected.
+    scenarios["intent_unresolved"] = {
+        "main_code": [("invoke-virtual", [0, 1], CONTEXT_START)],
+    }
+    # (x) A sensitive settings string that never reaches a sink.
+    scenarios["intent_settings_no_sink"] = {
+        "main_code": [
+            *string(1, "android.settings.ACCESSIBILITY_SETTINGS"),
+            ("new-instance", 2, INTENT),
+            ("invoke-direct", [2], INTENT_CTOR),
+        ],
+    }
+    # (xi) Six different intent types in one APK: the report groups by type.
+    # Each block gets its own registers, so no Intent can inherit an earlier
+    # block's action or data.
+    scenarios["intent_multi_type"] = {
+        "main_code": [
+            # camera: v1/v2
+            ("sget-object", 1, ACTION_IMAGE_CAPTURE),
+            ("new-instance", 2, INTENT),
+            ("invoke-direct", [2], INTENT_CTOR),
+            *intent_set_chain(2, 1, SET_ACTION),
+            ("invoke-virtual", [0, 2], CONTEXT_START),
+            # browser: v3/v4
+            ("new-instance", 3, INTENT),
+            ("invoke-direct", [3], INTENT_CTOR),
+            *string(4, "android.intent.action.VIEW"),
+            *intent_set_chain(3, 4, SET_ACTION),
+            *parse(4, "https://example.com"),
+            *intent_set_chain(3, 4, SET_DATA),
+            ("invoke-virtual", [0, 3], CONTEXT_START),
+            # dialer: v5/v6
+            ("new-instance", 5, INTENT),
+            ("invoke-direct", [5], INTENT_CTOR),
+            *string(6, "android.intent.action.DIAL"),
+            *intent_set_chain(5, 6, SET_ACTION),
+            *parse(6, "tel:12345"),
+            *intent_set_chain(5, 6, SET_DATA),
+            ("invoke-virtual", [0, 5], CONTEXT_START),
+            # share: v7/v8
+            ("new-instance", 7, INTENT),
+            ("invoke-direct", [7], INTENT_CTOR),
+            *string(8, "android.intent.action.SEND"),
+            *intent_set_chain(7, 8, SET_ACTION),
+            *string(8, "text/plain"),
+            *intent_set_chain(7, 8, SET_TYPE),
+            ("invoke-virtual", [0, 7], CONTEXT_START),
+            # system settings: v9/v10
+            ("new-instance", 9, INTENT),
+            ("invoke-direct", [9], INTENT_CTOR),
+            *string(10, "android.settings.ACCESSIBILITY_SETTINGS"),
+            *intent_set_chain(9, 10, SET_ACTION),
+            ("invoke-virtual", [0, 9], CONTEXT_START),
+            # market: v11/v12
+            ("new-instance", 11, INTENT),
+            ("invoke-direct", [11], INTENT_CTOR),
+            *string(12, "android.intent.action.VIEW"),
+            *intent_set_chain(11, 12, SET_ACTION),
+            *parse(12, "market://details?id=com.example"),
+            *intent_set_chain(11, 12, SET_DATA),
+            ("invoke-virtual", [0, 11], CONTEXT_START),
+        ],
+    }
+    # (xii) A call-forwarding code reaches the dialer through a real Intent.
+    scenarios["intent_ussd_forwarding"] = {
+        "permissions": ["android.permission.CALL_PHONE"],
+        "main_code": [
+            ("new-instance", 2, INTENT),
+            ("invoke-direct", [2], INTENT_CTOR),
+            *string(1, "android.intent.action.DIAL"),
+            *intent_set_chain(2, 1, SET_ACTION),
+            *parse(1, "tel:*61*1234567890#"),
+            *intent_set_chain(2, 1, SET_DATA),
+            ("invoke-virtual", [0, 2], CONTEXT_START),
+        ],
+    }
+    # (xiii) The same intent without CALL_PHONE: intent evidence, no detection.
+    scenarios["intent_ussd_no_permission"] = {
+        "main_code": [
+            ("new-instance", 2, INTENT),
+            ("invoke-direct", [2], INTENT_CTOR),
+            *string(1, "android.intent.action.DIAL"),
+            *intent_set_chain(2, 1, SET_ACTION),
+            *parse(1, "tel:*21*1234567890#"),
+            *intent_set_chain(2, 1, SET_DATA),
+            ("invoke-virtual", [0, 2], CONTEXT_START),
+        ],
+    }
+    # (xiv) One forwarding dial and one plain dial: both are dialer_call, but
+    # each sink call is listed once even though the forwarding one also
+    # satisfies F11_T03.
+    scenarios["intent_dial_two"] = {
+        "permissions": ["android.permission.CALL_PHONE"],
+        "main_code": [
+            # forwarding: v1/v2
+            ("new-instance", 2, INTENT),
+            ("invoke-direct", [2], INTENT_CTOR),
+            *string(1, "android.intent.action.DIAL"),
+            *intent_set_chain(2, 1, SET_ACTION),
+            *parse(1, "tel:*21*1234567890#"),
+            *intent_set_chain(2, 1, SET_DATA),
+            ("invoke-virtual", [0, 2], CONTEXT_START),
+            # plain: v3/v4
+            ("new-instance", 4, INTENT),
+            ("invoke-direct", [4], INTENT_CTOR),
+            *string(3, "android.intent.action.DIAL"),
+            *intent_set_chain(4, 3, SET_ACTION),
+            *parse(3, "tel:12345"),
+            *intent_set_chain(4, 3, SET_DATA),
+            ("invoke-virtual", [0, 4], CONTEXT_START),
+        ],
+    }
+    # (xv) A plain number is a dialer call, not a call-forwarding code.
+    scenarios["intent_tel_plain"] = {
+        "permissions": ["android.permission.CALL_PHONE"],
+        "main_code": [
+            ("new-instance", 2, INTENT),
+            ("invoke-direct", [2], INTENT_CTOR),
+            *string(1, "android.intent.action.DIAL"),
+            *intent_set_chain(2, 1, SET_ACTION),
+            *parse(1, "tel:12345"),
+            *intent_set_chain(2, 1, SET_DATA),
+            ("invoke-virtual", [0, 2], CONTEXT_START),
+        ],
+    }
+    return scenarios
+
+
+PNG_HEADER = b"\x89PNG\r\n\x1a\n"
+WEBP_HEADER = b"RIFF\x00\x00\x00\x00WEBP"
+AXML_HEADER = b"\x03\x00\x08\x00"
+
+
+def _payload_scenarios() -> dict[str, dict[str, Any]]:
+    """Payload fixtures: media magic, a large inventory and a 300-char path."""
+    scenarios: dict[str, dict[str, Any]] = {}
+    icons = {
+        "res/mipmap-hdpi/ic_launcher.png": PNG_HEADER + os.urandom(1200),
+        "res/mipmap-hdpi/ic_launcher.webp": WEBP_HEADER + os.urandom(900),
+        # No extension: only the PNG magic says it is an image.
+        "res/mipmap-hdpi/ic_launcher_foreground": PNG_HEADER + os.urandom(1100),
+    }
+    # The leading 0x13 keeps the blob from starting with a recognised magic
+    # (``{`` is one), so the fixture is deterministic.
+    blob_prefix = b"\x13"
+    scenarios["payload_nested_media"] = {
+        "extra_files": {
+            "assets/apk/target.apk": zip_bytes(icons),
+            # Random bytes with a .png name stay an encrypted or unknown blob.
+            "assets/logo.png": blob_prefix + os.urandom(300 * 1024 - 1),
+        }
+    }
+    long_container = "assets/apk/" + "a" * 60 + ".apk"
+    long_entry = "assets/dat/" + "b" * 220 + ".bin"
+    target = {
+        "res/mipmap-hdpi/ic_launcher.png": PNG_HEADER + os.urandom(1400),
+        "res/values/strings.xml": b"<?xml version=\"1.0\"?><resources/>",
+        "AndroidManifest.xml": AXML_HEADER + os.urandom(64),
+        "META-INF/MANIFEST.MF": b"Manifest-Version: 1.0\n",
+        "classes.dex": dex({}),
+    }
+    blobs = {
+        f"assets/blob{index:02d}.bin": blob_prefix
+        + os.urandom(300 * 1024 + index * 4096 - 1)
+        for index in range(1, 12)
+    }
+    scenarios["payload_inventory_large"] = {
+        "extra_files": {
+            "assets/apk/target.apk": zip_bytes(target),
+            long_container: zip_bytes(
+                {long_entry: blob_prefix + os.urandom(64 * 1024 - 1)}
+            ),
+            **blobs,
+        }
+    }
+    return scenarios
+
+
+SCENARIOS: dict[str, dict[str, Any]] = {
+    **_provider_scenarios(),
+    **_api_scenarios(),
+    **_intent_scenarios(),
+    **_payload_scenarios(),
+}
 
 
 def build(tmp: Path, name: str) -> Path:

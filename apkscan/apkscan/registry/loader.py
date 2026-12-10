@@ -9,6 +9,7 @@ from typing import Any, Iterator
 from ..config import (
     API_REGISTRY_NAME,
     FEATURE_REGISTRY_NAME,
+    INTENT_DESTINATIONS_NAME,
     LIBRARY_FINGERPRINTS_NAME,
     MANIFEST_SIGNALS_NAME,
     PACKER_FINGERPRINTS_NAME,
@@ -67,6 +68,32 @@ class ProviderSinkDef:
         reachability annotation are shared with API hits; the URI phase only
         adds the argument resolution on top of the resulting hit.
         """
+        return ApiEntry(
+            api_id=self.sink_id,
+            class_descriptor=self.class_descriptor,
+            member_name=self.method_name,
+            member_type="method",
+            match_type=self.match_type,
+            match_mode=self.match_mode,
+            descriptors=self.descriptors,
+            api_source="android_sdk",
+        )
+
+
+@dataclass(slots=True)
+class IntentSinkDef:
+    """One Intent entry point and the argument that carries the Intent."""
+
+    sink_id: str
+    class_descriptor: str
+    method_name: str
+    match_type: str
+    match_mode: str
+    intent_index: int
+    kind: str
+    descriptors: tuple[str, ...] = ()
+
+    def as_api_entry(self) -> ApiEntry:
         return ApiEntry(
             api_id=self.sink_id,
             class_descriptor=self.class_descriptor,
@@ -181,6 +208,18 @@ class Registries:
     provider_sinks: list[ProviderSinkDef] = field(default_factory=list)
     provider_sink_by_id: dict[str, ProviderSinkDef] = field(default_factory=dict)
     sink_entries: list[ApiEntry] = field(default_factory=list)
+    #: ``intent_sinks`` from the API registry, plus matcher-facing entries.
+    intent_sinks: list[IntentSinkDef] = field(default_factory=list)
+    intent_sink_by_id: dict[str, IntentSinkDef] = field(default_factory=dict)
+    intent_sink_entries: list[ApiEntry] = field(default_factory=list)
+    #: ``intent_destinations.json``: action/package/data labels and scopes.
+    #: The fixed intent-type vocabulary the findings are classified with.
+    intent_types: list[str] = field(default_factory=list)
+    intent_actions: dict[str, dict[str, str]] = field(default_factory=dict)
+    intent_action_prefixes: list[dict[str, str]] = field(default_factory=list)
+    intent_data_rules: list[dict[str, str]] = field(default_factory=list)
+    intent_packages: dict[str, str] = field(default_factory=dict)
+    intent_constants: dict[str, str] = field(default_factory=dict)
     #: Provider authority -> resource id (``other`` for providers the registry
     #: deliberately does not model).
     uri_authorities: dict[str, str] = field(default_factory=dict)
@@ -534,6 +573,146 @@ def _load_provider_sinks(
     return sinks, by_id
 
 
+INTENT_SINK_KINDS = ("activity", "service", "broadcast")
+#: Intent resolution levels a clause may accept.
+INTENT_RESOLUTIONS = ("resolved", "partial")  # noqa: F841 - documented contract
+
+
+def _load_intent_sinks(
+    payload: dict[str, Any], issues: list[RegistryIssue]
+) -> tuple[list[IntentSinkDef], dict[str, IntentSinkDef]]:
+    """Parse ``intent_sinks``; a malformed sink is reported, never fatal."""
+    sinks: list[IntentSinkDef] = []
+    by_id: dict[str, IntentSinkDef] = {}
+    for index, raw in enumerate(payload.get("intent_sinks") or []):
+        if not isinstance(raw, dict):
+            issues.append(
+                RegistryIssue(
+                    code="intent_sink_invalid",
+                    severity="error",
+                    message=f"intent sink entry {index} is not an object",
+                )
+            )
+            continue
+        sink_id = str(raw.get("sink_id") or "")
+        descriptor = str(raw.get("class_descriptor") or "")
+        method_name = str(raw.get("method_name") or "")
+        kind = str(raw.get("kind") or "")
+        intent_arg = raw.get("intent_arg") if isinstance(raw.get("intent_arg"), dict) else {}
+        try:
+            intent_index = int(intent_arg.get("index") or 0)
+        except (TypeError, ValueError):
+            intent_index = -1
+        problems: list[str] = []
+        if not sink_id:
+            problems.append("missing sink_id")
+        if not (descriptor.startswith("L") and descriptor.endswith(";")):
+            problems.append(f"bad class_descriptor {descriptor!r}")
+        if not method_name:
+            problems.append("missing method_name")
+        if kind not in INTENT_SINK_KINDS:
+            problems.append(f"unknown kind {kind!r}")
+        if intent_index < 0:
+            problems.append("intent_arg index must be a non-negative integer")
+        if problems:
+            issues.append(
+                RegistryIssue(
+                    code="intent_sink_invalid",
+                    severity="error",
+                    message=f"intent sink {sink_id or index}: " + "; ".join(problems),
+                    context={"sink_id": sink_id, "index": index},
+                )
+            )
+            continue
+        if sink_id in by_id:
+            issues.append(
+                RegistryIssue(
+                    code="duplicate_intent_sink_id",
+                    severity="error",
+                    message=f"duplicate intent sink id {sink_id}",
+                    context={"sink_id": sink_id},
+                )
+            )
+            continue
+        sink_def = IntentSinkDef(
+            sink_id=sink_id,
+            class_descriptor=descriptor,
+            method_name=method_name,
+            match_type=str(raw.get("match_type") or "method_invocation"),
+            match_mode=str(raw.get("match_mode") or "all_overloads"),
+            intent_index=intent_index,
+            kind=kind,
+            descriptors=tuple(raw.get("descriptors") or ()),
+        )
+        sinks.append(sink_def)
+        by_id[sink_id] = sink_def
+    return sinks, by_id
+
+
+def _load_intent_destinations(
+    path: Path, issues: list[RegistryIssue]
+) -> tuple[
+    list[str],
+    dict[str, dict[str, str]],
+    list[dict[str, str]],
+    list[dict[str, str]],
+    dict[str, str],
+    dict[str, str],
+]:
+    """Parse ``intent_destinations.json``; a bad row is reported, never fatal."""
+    if not path.is_file():
+        return [], {}, [], [], {}, {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        issues.append(
+            RegistryIssue(
+                code="intent_destinations_unreadable",
+                severity="error",
+                message=f"cannot read {path.name}: {exc}",
+            )
+        )
+        return [], {}, [], [], {}, {}
+    intent_types = [
+        str(value) for value in payload.get("intent_types") or [] if str(value or "")
+    ]
+    actions: dict[str, dict[str, str]] = {}
+    for action, row in (payload.get("actions") or {}).items():
+        if not isinstance(row, dict) or not row.get("label"):
+            issues.append(
+                RegistryIssue(
+                    code="intent_destination_invalid",
+                    severity="error",
+                    message=f"action {action!r} needs a label",
+                )
+            )
+            continue
+        actions[str(action)] = {
+            "label": str(row.get("label")),
+            "scope": str(row.get("scope") or "unknown"),
+            "type": str(row.get("type") or ""),
+        }
+    prefixes = [
+        {str(key): str(value) for key, value in row.items()}
+        for row in payload.get("action_prefixes") or []
+        if isinstance(row, dict) and row.get("prefix")
+    ]
+    data_rules = [
+        {str(key): str(value) for key, value in row.items()}
+        for row in payload.get("data_rules") or []
+        if isinstance(row, dict) and row.get("prefix")
+    ]
+    packages = {
+        str(key): str(value)
+        for key, value in (payload.get("packages") or {}).items()
+    }
+    constants = {
+        str(key): str(value)
+        for key, value in (payload.get("constants") or {}).items()
+    }
+    return intent_types, actions, prefixes, data_rules, packages, constants
+
+
 def _load_uri_resources(
     payload: dict[str, Any], issues: list[RegistryIssue]
 ) -> tuple[dict[str, str], dict[tuple[str, str], str], dict[str, str], str]:
@@ -686,6 +865,15 @@ def load_registries(registry_dir: Path | str) -> Registries:
         features.append(feature)
 
     provider_sinks, provider_sink_by_id = _load_provider_sinks(api_meta, issues)
+    intent_sinks, intent_sink_by_id = _load_intent_sinks(api_meta, issues)
+    (
+        intent_types,
+        intent_actions,
+        intent_action_prefixes,
+        intent_data_rules,
+        intent_packages,
+        intent_constants,
+    ) = _load_intent_destinations(root / INTENT_DESTINATIONS_NAME, issues)
     uri_authorities, uri_fields, uri_resource_names, uri_default_resource = (
         _load_uri_resources(api_meta, issues)
     )
@@ -730,6 +918,15 @@ def load_registries(registry_dir: Path | str) -> Registries:
         provider_sinks=provider_sinks,
         provider_sink_by_id=provider_sink_by_id,
         sink_entries=[sink.as_api_entry() for sink in provider_sinks],
+        intent_sinks=intent_sinks,
+        intent_sink_by_id=intent_sink_by_id,
+        intent_sink_entries=[sink.as_api_entry() for sink in intent_sinks],
+        intent_types=intent_types,
+        intent_actions=intent_actions,
+        intent_action_prefixes=intent_action_prefixes,
+        intent_data_rules=intent_data_rules,
+        intent_packages=intent_packages,
+        intent_constants=intent_constants,
         uri_authorities=uri_authorities,
         uri_fields=uri_fields,
         uri_resource_names=uri_resource_names,

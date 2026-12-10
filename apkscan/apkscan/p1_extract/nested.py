@@ -22,7 +22,7 @@ from typing import Any
 from ..config import Config
 from ..logging_util import get_logger
 from ..models import ExtractionFinding
-from .extract import entropy, validate_dex
+from .extract import entropy, markup_kind, media_kind, validate_dex
 
 log = get_logger(__name__)
 
@@ -70,6 +70,31 @@ class NestedReport:
     entries: list[dict[str, Any]] = field(default_factory=list)
     #: One row per payload candidate for the report's payload inventory.
     payloads: list[dict[str, Any]] = field(default_factory=list)
+    #: Encrypted or unknown blobs the payload viewer needs the bytes for.
+    blobs: list[dict[str, Any]] = field(default_factory=list)
+
+    def blob(
+        self,
+        path: str,
+        data: bytes,
+        score: float,
+        outcome: str,
+        layers: str = "",
+        reason: str = "",
+    ) -> None:
+        if any(row["path"] == path for row in self.blobs):
+            return
+        self.blobs.append(
+            {
+                "path": path,
+                "layers": layers or path,
+                "size": len(data),
+                "entropy": round(score, 2),
+                "outcome": outcome,
+                "reason": reason,
+                "data": data,
+            }
+        )
 
     def payload(
         self, path: str, kind: str, size: int, score: float, outcome: str
@@ -262,7 +287,17 @@ def inspect_payload(
         )
     else:
         score = entropy(data[:65536])
-        outcome = "encrypted_or_unknown" if score >= _ENCRYPTED_ENTROPY else "unpacked_other"
+        # A valid image/audio/video/font header makes the entry media, not an
+        # encrypted blob, whatever its name or entropy.
+        media = media_kind(data)
+        markup = markup_kind(data)
+        if media:
+            kind = "media"
+        elif markup:
+            kind = markup
+        outcome = "unpacked_other"
+        if not media and not markup and score >= _ENCRYPTED_ENTROPY:
+            outcome = "encrypted_or_unknown"
         report.entries.append(
             {
                 "path": path,
@@ -272,6 +307,8 @@ def inspect_payload(
             }
         )
         report.payload(path, kind, len(data), score, outcome)
+        if outcome == "encrypted_or_unknown":
+            report.blob(path, data, score, outcome, path)
     return report
 
 
@@ -510,6 +547,14 @@ def _inspect_inner(
 ) -> None:
     kind = _kind(data)
     score = entropy(data[:65536])
+    # Magic decides, never the name or extension: an extension-less launcher
+    # icon with a PNG header is media, and a resource document is not a blob.
+    media = media_kind(data)
+    markup = markup_kind(data)
+    if media:
+        kind = "media"
+    elif markup:
+        kind = markup
     report.entries.append(
         {
             "path": inner_path,
@@ -518,6 +563,9 @@ def _inspect_inner(
             "entropy": round(score, 2),
         }
     )
+    if media or markup:
+        report.payload(inner_path, kind, len(data), score, "unpacked_other")
+        return
     is_dex_name = bool(name and _DEX_NAME.match(name))
     if kind == "dex":
         if validate_dex(data)[0]:
@@ -551,6 +599,8 @@ def _inspect_inner(
             return
     outcome = "encrypted_or_unknown" if score >= _ENCRYPTED_ENTROPY else "unpacked_other"
     report.payload(inner_path, kind, len(data), score, outcome)
+    if outcome == "encrypted_or_unknown":
+        report.blob(inner_path, data, score, outcome, inner_path)
 
 
 def _encrypted_payload(
@@ -571,6 +621,14 @@ def _encrypted_payload(
         reason="invalid dex name with high entropy",
     )
     report.payload(path, "blob", len(data), entropy_value, "encrypted_or_unknown")
+    report.blob(
+        path,
+        data,
+        entropy_value,
+        "encrypted_or_unknown",
+        path,
+        "named like a DEX but invalid, high entropy",
+    )
 
 
 def _inspect_dex_candidate(name: str, path: str, data: bytes, report: NestedReport) -> None:

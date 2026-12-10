@@ -92,8 +92,13 @@ def test_registry_loads_and_validates_with_declared_counts():
     assert problems == [], [(issue.code, issue.message) for issue in problems]
     assert len(REGISTRIES.api_entries) == 55
     assert len(REGISTRIES.provider_sinks) == 29
+    assert len(REGISTRIES.intent_sinks) == 26
     assert len(REGISTRIES.features) == 15
-    assert len(REGISTRIES.techniques) == 26
+    assert len(REGISTRIES.techniques) == 28
+    assert REGISTRIES.intent_actions["android.settings.ACCESSIBILITY_SETTINGS"]["scope"] == (
+        "system_settings"
+    )
+    assert REGISTRIES.intent_packages["com.whatsapp"] == "WhatsApp"
     assert REGISTRIES.uri_fields[("Landroid/provider/CallLog$Calls;", "CONTENT_URI")] == "call_log"
     assert REGISTRIES.resource_for_authority("com.android.contacts") == "contacts"
     assert REGISTRIES.resource_for_authority("com.example.unknown") == "other"
@@ -229,6 +234,35 @@ API_SCENARIOS = {
     "api_iccid": {"F08_T01": "detected"},
     "api_intent_access": {"F10_T01": "detected"},
     "api_intent_access_near": {},
+    # Intent destinations (F10): the resolved destination decides the status.
+    "intent_whatsapp_launch": {"F10_T02": "detected"},
+    "intent_camera_capture": {"F10_T03": "detected"},
+    "intent_gmail_explicit": {"F10_T02": "detected"},
+    "intent_component": {"F10_T02": "detected"},
+    "intent_own_app": {},
+    "intent_view_browser": {"F10_T03": "detected"},
+    "intent_helper_return": {"F10_T02": "detected"},
+    "intent_parameter": {"F10_T01": "detected"},
+    "intent_unresolved": {},
+    "intent_settings_no_sink": {},
+    # Intent types: a settings screen and a camera in one APK.
+    "intent_multi_type": {
+        "F10_T01": "detected",
+        "F10_T03": "detected",
+        "F11_T01": "context_required",
+    },
+    # A call-forwarding Intent is F11_T03 evidence when CALL_PHONE is declared.
+    "intent_ussd_forwarding": {
+        "F10_T03": "detected",
+        "F11_T01": "context_required",
+        "F11_T03": "detected",
+    },
+    "intent_ussd_no_permission": {
+        "F10_T03": "detected",
+        "F11_T01": "context_required",
+        "F11_T03": "partial_evidence",
+    },
+    "intent_tel_plain": {"F10_T03": "detected", "F11_T01": "context_required"},
     "api_call_place": {"F11_T01": "detected"},
     "api_call_dial_only": {"F11_T01": "context_required"},
     "api_call_ussd": {"F11_T02": "detected"},

@@ -81,6 +81,7 @@ class _Origin:
     instruction: str
     shows: str
     kind: str
+    source: str = "base"
 
     def location(self) -> Location:
         return Location(
@@ -91,6 +92,7 @@ class _Origin:
             offset=self.offset,
             smali_file=self.smali_file,
             line=self.line,
+            source=self.source,
         )
 
 
@@ -323,11 +325,14 @@ class UriResolver:
         self.disasm_dir = Path(disasm_dir) if disasm_dir is not None else None
         #: ``smali_file`` -> ``(method name, descriptor, offset) -> line``.
         self._line_indexes: dict[str, dict[tuple[str, str, int], int]] = {}
+        #: DEX source -> parsed DEX.  A base and a payload can both be named
+        #: ``classes.dex``, so the source, never the file name, is the key.
         self._dex_cache: dict[str, Any] = {}
+        self._dex_names: dict[str, str] = {}
         self._methods: dict[tuple[str, str, str, str], Any] = {}
         self._insns: dict[tuple[str, str, str, str], _Method] = {}
-        self._field_writes: dict[tuple[str, str], list[tuple[tuple[str, str, str, str], int]]] = {}
-        self._call_sites: dict[tuple[str, str, str], list[tuple[tuple[str, str, str, str], int]]] = {}
+        self._field_writes: dict[tuple[str, str, str], list[tuple[tuple[str, str, str, str], int]]] = {}
+        self._call_sites: dict[tuple[str, str, str, str], list[tuple[tuple[str, str, str, str], int]]] = {}
         self.limitations: list[str] = []
         self.index_truncated = False
         self._indexed = False
@@ -335,10 +340,10 @@ class UriResolver:
         self._expired = False
 
     # -- indexing ----------------------------------------------------------
-    def _dex(self, name: str, data: bytes) -> Any:
-        if name not in self._dex_cache:
-            self._dex_cache[name] = parse_dex(data, name)
-        return self._dex_cache[name]
+    def _dex(self, source: str, name: str, data: bytes) -> Any:
+        if source not in self._dex_cache:
+            self._dex_cache[source] = parse_dex(data, name)
+        return self._dex_cache[source]
 
     def _build_index(self) -> None:
         if self._indexed:
@@ -346,8 +351,10 @@ class UriResolver:
         self._indexed = True
         entries = 0
         for dex_input in self.extracted.dex_files:
+            source = dex_input.source or "base"
+            self._dex_names.setdefault(source, dex_input.name)
             try:
-                dex = self._dex(dex_input.name, dex_input.data)
+                dex = self._dex(source, dex_input.name, dex_input.data)
                 classes = list(dex.classes())
             except Exception as exc:  # pragma: no cover - defensive
                 self._note(f"provider URI index skipped {dex_input.name}: {exc}")
@@ -359,7 +366,7 @@ class UriResolver:
                 except Exception:
                     continue
                 for method in methods:
-                    key = (dex_input.name, owner, method.name, method.descriptor)
+                    key = (source, owner, method.name, method.descriptor)
                     self._methods.setdefault(key, method)
                     try:
                         for position, insn in enumerate(method.instructions()):
@@ -367,15 +374,16 @@ class UriResolver:
                             if name in ("sput-object", "iput-object"):
                                 ref = _field_reference(insn)
                                 if ref:
-                                    self._field_writes.setdefault(ref, []).append(
-                                        (key, position)
-                                    )
+                                    self._field_writes.setdefault(
+                                        (source, ref[0], ref[1]), []
+                                    ).append((key, position))
                                 entries += 1
                             elif name.startswith("invoke-"):
                                 owner_class = insn.class_descriptor or ""
                                 member = insn.member_name or ""
                                 if owner_class and member:
                                     ref = (
+                                        source,
                                         owner_class,
                                         member,
                                         (insn.descriptor or "").replace(" ", ""),
@@ -400,10 +408,12 @@ class UriResolver:
         method = self._methods.get(key)
         if method is None:
             for dex_input in self.extracted.dex_files:
-                if dex_input.name != key[0]:
+                if (dex_input.source or "base") != key[0]:
                     continue
                 try:
-                    klass = self._dex(dex_input.name, dex_input.data).find_class(key[1])
+                    klass = self._dex(
+                        key[0], dex_input.name, dex_input.data
+                    ).find_class(key[1])
                 except Exception:
                     klass = None
                 if klass is None:
@@ -489,12 +499,12 @@ class UriResolver:
         kind: str,
     ) -> _Origin:
         """Where an instruction that supplies a Uri component was written."""
-        rel = class_rel_path(key[1])
+        rel = class_rel_path(key[1], key[0])
         line = self._line_index(rel).get(
             (key[2], (key[3] or "").replace(" ", ""), insn.offset), 0
         )
         return _Origin(
-            dex=key[0],
+            dex=self._dex_names.get(key[0], key[0]),
             smali_file=rel,
             line=line,
             offset=insn.offset,
@@ -504,6 +514,7 @@ class UriResolver:
             instruction=escape_control_characters(safe_text(insn.text or "")),
             shows=_short(shows),
             kind=kind,
+            source=key[0],
         )
 
     # -- resolution --------------------------------------------------------
@@ -675,7 +686,7 @@ class UriResolver:
             simple = owner[1:-1].rsplit("/", 1)[-1] if owner.startswith("L") else owner
             shows = f"{simple}->{reference[1]}"
             origin = self._origin(key, insn, shows, "field")
-            return self._field_value(reference, depth, seen, origin)
+            return self._field_value(reference, key[0], depth, seen, origin)
         if name.startswith("new-instance"):
             if (insn.class_descriptor or "") in _URI_CLASSES:
                 # A builder becomes meaningful only when build() is called; the
@@ -828,6 +839,7 @@ class UriResolver:
     def _field_value(
         self,
         reference: tuple[str, str],
+        source: str,
         depth: int,
         seen: frozenset[tuple[str, str]],
         origin: _Origin | None = None,
@@ -837,10 +849,11 @@ class UriResolver:
             return Candidates(
                 values=[_Value("authority", known, origin, [origin] if origin else [])]
             )
-        if reference in seen or depth >= MAX_DEPTH:
+        seen_key = (source, f"{reference[0]}->{reference[1]}")
+        if seen_key in seen or depth >= MAX_DEPTH:
             return Candidates(unknown=True)
         self._build_index()
-        writes = self._field_writes.get(reference, [])
+        writes = self._field_writes.get((source, *reference), [])
         if not writes:
             return Candidates(unknown=True)
         result = Candidates(unknown=False)
@@ -852,7 +865,7 @@ class UriResolver:
             if register is None:
                 continue
             result.merge(
-                self._resolve(key, method, position, register, depth + 1, seen | {reference})
+                self._resolve(key, method, position, register, depth + 1, seen | {seen_key})
             )
         if not result.values and not result.unknown:
             result.unknown = True
@@ -890,7 +903,7 @@ class UriResolver:
         if not (0 <= slot < len(method.params)):
             return None
         self._build_index()
-        reference = (key[1], key[2], (key[3] or "").replace(" ", ""))
+        reference = (key[0], key[1], key[2], (key[3] or "").replace(" ", ""))
         sites = self._call_sites.get(reference, [])
         if not sites:
             return None
@@ -987,7 +1000,7 @@ class UriResolver:
         self, hit: ApiHit, sink: ProviderSinkDef
     ) -> ProviderAccessHit:
         key = (
-            hit.location.dex,
+            hit.location.source or "base",
             hit.location.class_name,
             hit.location.method,
             hit.location.descriptor,
@@ -1006,6 +1019,7 @@ class UriResolver:
             reachable=hit.reachable_from_entry,
             reach_class=hit.reach_class,
             reach_entry=hit.reach_entry,
+            dex_source=hit.location.source or "base",
         )
         self._deadline = time.monotonic() + _TIME_BUDGET
         self._expired = False

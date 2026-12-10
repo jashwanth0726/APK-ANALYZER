@@ -13,10 +13,11 @@ question was asked; each item below is implemented as described.
    provider sink and indicator set a technique references exists, that no API
    signature or sink is unreferenced, and that all ids are unique.
 
-2. **What v3 contains.** 55 API signatures, 29 provider sinks, 3 URI resources
-   (contacts, call_log, sms) reachable through 33 static `Uri` fields, 15
-   features, 26 techniques and 4 indicator sets. No primitives and no composite
-   rules.
+2. **What v3 contains.** 55 API signatures, 29 provider sinks, 26 intent
+   sinks, 3 URI resources (contacts, call_log, sms) reachable through 33 static
+   `Uri` fields, 15 features, 28 techniques and 4 indicator sets. The generated
+   `registries/intent_destinations.json` adds the action, data and package
+   labels the intent techniques print. No primitives and no composite rules.
 
 3. **The deleted registry is gone on purpose.** Items 2–7 of this file used to
    describe it (API000344 `Builder` normalisation, the `F10_T01`/`API000201`
@@ -799,7 +800,7 @@ question was asked; each item below is implemented as described.
 84. Reachability is computed once per root category (app, manifest-library,
     heuristic) and classification reads the whole set of categories that reach
     a method. BFS discovery order is never used to decide app versus library
-    (Round 9 labelled an app path library_driven when a library component was
+    (An earlier implementation labelled an app path library_driven when a library component was
     closer).
 85. A heuristic root (ordinary lifecycle method, static initializer, thread or
     listener target) yields `possibly_reachable`, not `app_reachable`, and never
@@ -840,7 +841,7 @@ question was asked; each item below is implemented as described.
     requirements, the acyclic dependency graph and the registry counts) stay in
     a collapsed section and in `report.json`.
 
-## Round 10 (v3 registry, provider access)
+## v3 registry and provider access
 
 97. **Contacts, call log and the SMS database are detected by URI, not by API.**
     A `ContentResolver` call means nothing on its own, so the sink method decides
@@ -909,16 +910,20 @@ question was asked; each item below is implemented as described.
      `not_detected` for F12_T01, no crash, and F12_T01 is not listed in
      `declared_unverified` (its required component clause failed).
 
-106. **"Intent access" (F10_T01) is an assumption.** It means *the app can open
-     a sensitive system screen by an implicit intent* — accessibility settings,
-     notification-listener access, overlay permission, device-admin activation,
-     battery-optimisation exemption, all-files access, package install/uninstall,
-     usage access, app-details. It is **not** a claim that the settings change
-     happens, nor that data is exfiltrated: the technique requires an intent
-     action from `IND_SENSITIVE_SETTINGS_ACTIONS` *and* a supporting
-     `startActivity`/`Context.startActivity` call. A bare action string with no
-     `startActivity` in app code is not a detection, and `startActivity` alone
-     never is either.
+106. **"Intent access" (F10) rests on the resolved destination.** The three
+     techniques are: F10_T01 *launch a sensitive system settings action* — the
+     action of the Intent that really reaches a sink is in
+     `IND_SENSITIVE_SETTINGS_ACTIONS`; F10_T02 *start another app or component
+     by package/class* — an explicit `external_app` destination; F10_T03
+     *invoke a system capability through an implicit intent* — a
+     `system_capability` destination (camera, dialer, messaging, browser, share
+     sheet, picker). It is **not** a claim that the settings change happens, nor
+     that data is exfiltrated. A settings string with no sink call is not a
+     detection, and a `startActivity` call whose Intent cannot be followed never
+     is either: unresolved intents are counted, not reported as findings. An
+     Intent that targets the app's own package or a declared component is
+     `own_app` and never a finding. A package-specific factory
+     (`getLaunchIntentForPackage`) counts as explicit because it pins the app.
 
 107. **Call intent strengths.** `android.intent.action.CALL` is `strong` and can
      satisfy F11_T01 on its own (it dials immediately);
@@ -1139,3 +1144,134 @@ question was asked; each item below is implemented as described.
 128. **Renamed features.** F01 is "Read incoming SMS" (was "Incoming SMS";
      F01_T01 keeps "Receive incoming SMS (broadcast)") and F13 is
      "Contacts Access" (was "Contacts provider access"). Ids are unchanged.
+
+129. **A class lookup is namespaced by `(dex_source, descriptor)`.** The
+     disassembly index, trace, URI resolver, caller/field resolution and
+     reachability all keep the source with the descriptor. Base-APK multidex
+     keeps Android's first-wins rule: a second base DEX copy of the same
+     descriptor is recorded and skipped. Payload DEXes are separate class
+     loaders, so the same descriptor is analysed in each payload namespace and
+     both copies are written. `duplicate_class_across_dex` is informational.
+
+130. **Smali and viewer paths are short and hashed.** The path is
+     `<2 hex>/<sanitized last class name, at most 40 chars>.<10 hex>.smali`
+     (and `.smali.html` for the viewer), with the hash over the DEX source and
+     the full descriptor. Two DEX files with the same descriptor therefore
+     never overwrite each other. On Windows the output root is checked against
+     a 255-character budget (`len(str(outdir.resolve())) + 150`); a too-deep
+     root falls back to `out/<sha256[:12]>/`. Writes use the `\\?\`
+     extended-length prefix. A file that still cannot be written is shown as
+     plain text with `(file not written)` and counted in Limitations.
+
+131. **`extraction.dex_sources` is keyed by the written DEX file name.** The
+     base `classes.dex` keeps its name; a payload copy gets a hash suffix
+     (`classes_1ce72a7a.dex`), so both entries remain distinct in
+     `report.json` and `extraction_report.json`.
+
+132. **Payload analysis is a report section, not a new status input.** It
+     follows Behaviour findings and Dynamic code loading and shows Path,
+     Layers, Outcome, DEX count, Classes and Features found. Recognised
+     containers are ZIP/JAR/APK, gzip, bzip2, xz/lzma, tar, zlib, raw DEX and
+     ELF; 7z, odex and vdex are recorded only. Encrypted payloads say
+     `encrypted - not analysed (use --try-static-decrypt for literal-key
+     cases)`. HTML shows 50 rows; `report.json` keeps all rows.
+
+133. **Report layout is fixed.** Tables use `table-layout: fixed`, wrap long
+     class names with `word-break: break-all` and `overflow-wrap: anywhere`,
+     and never scroll sideways. The component section lists exported
+     components that also declare a permission guard. Extraction findings are
+     grouped by kind, sorted by severity then entropy, with the first 10 rows
+     per kind visible and the rest in a collapsed block.
+
+134. **Intent destinations are resolved over register state.** The resolver
+     (`p7_intent/intent.py`) mirrors the URI resolver: reaching definitions,
+     setters applied in program order, parameters, fields and helper return
+     values followed to depth 3, the same time and size budgets, and the same
+     `(dex_source, descriptor)` namespace. It recognises the constructors,
+     setters and factories listed in `docs/REGISTRY_CONTRACT.md`, plus
+     `const-string` and `sget-object` framework constants. A destination it
+     cannot decide is `unresolved` and never detects.
+
+135. **Manifest evidence links point at the exact line.**
+     `ManifestEvidence.manifest_line` comes from lxml's `sourceline` over the
+     same decoded text the report writes as `manifest.xml`, so the link is
+     `viewer/manifest.xml.html#L<n>`: the `uses-permission` element for a
+     permission, the owning `<action>` for an intent-filter action, and the
+     component's opening tag for a component or its `android:permission`. The
+     heading and the highlighted band name the line, and the page scrolls to
+     centre it. The "Manifest signals" and "Declared in manifest, not
+     confirmed" sections use the same anchors. A binary AXML manifest has no
+     viewer page, so the evidence is plain text instead of a link to bytes the
+     reader cannot open.
+
+136. **F10 is a table, not an API list.** The report prints one row per
+     destination (`WhatsApp (com.whatsapp)`, `Camera app (image capture)`, …)
+     with the action/data, the sink kind and three links per finding:
+     `destination: line N`, `built: line N`, `call: line N`. The generic
+     `startActivity` API rows are no longer listed under F10, because the start
+     call alone is not evidence for this feature.
+
+137. **Every intent finding has one type from a fixed list.** The list lives in
+     `registries/intent_destinations.json` (`intent_types`) and has 19 names,
+     from `launch_other_app` and `camera` to `internal` and `unresolved`. The
+     action decides the type first, then the data rule, then an explicit
+     package (`launch_other_app`); a resolved intent that no row covers is
+     `other_implicit`. `internal` and `unresolved` are never findings. The
+     report starts the F10 section with `Intent type | count | destinations`
+     and groups the detail rows by type; internal intents sit in a collapsed
+     `<details>` block.
+
+138. **A call-forwarding MMI code in a `tel:` intent is F11_T03 evidence.** The
+     prefixes are read from `IND_USSD_FORWARDING` itself (`tel:*21*`, `*61*`,
+     `*62*`, `*67*`, `*002*`), so the resolver and the rule cannot disagree. A
+     match gets the label `Dialer: call forwarding code`, the type
+     `dialer_call` and `ussd_forwarding: true`. F11_T03 accepts either the old
+     indicator string or this intent evidence (`any_of`) and still requires a
+     manifest permission (`all_of`), which CALL_PHONE must be for `detected`.
+     A plain `tel:12345` stays `dialer_call` but is not forwarding evidence.
+
+139. **The type summary is a count, not new evidence.** `intent_summary` only
+     sums rows the technique already consumed (`intent_findings`), so it can
+     never change a status. The unresolved count stays a separate field
+     (`intent_unresolved`) and a separate report line.
+
+140. **One sink call is one row.** An Intent can satisfy two techniques, for
+     example a `tel:*21*...` dial that is both F10_T03 and F11_T03. The F10
+     table and the grouped rows come from the single `intent_findings.json`
+     list, deduplicated by `(sink_id, line, dex_source)`, so the count is the
+     number of sink calls, not the number of technique attachments. The same
+     summary is written at the top level of `report.json` for tooling.
+
+141. **The payload tables are bounded views of `payload_inventory`.**
+     `report.html` shows the first 10 rows of each payload table, ordered by
+     relevance (encrypted/unknown blobs, then DEX, ELF, nested containers, then
+     the rest; by size descending inside a group). The buttons
+     `Show all N payloads` open `viewer/payload-inventory.html` and
+     `viewer/payload-analysis.html`, which hold the same columns and the full
+     list; a `<details>` block repeats the list inside `report.html` only while
+     it is under 200 rows. Resource entries inside a nested archive (`res/**`,
+     `resources.arsc`, `AndroidManifest.xml`, `META-INF/**`, and any entry whose
+     magic is PNG/WebP/JPEG/GIF/XML/AXML) collapse into one
+     `N resource files (not listed)` row per container. Every row stays in
+     `report.json`.
+
+142. **Media magic decides, never the name.** A payload with a valid PNG,
+     JPEG, WebP, GIF, ICO, OGG, MP3, MP4, TTF/OTF, WOFF or PDF header is
+     classified `media` / `unpacked_other` and is never reported as
+     `encrypted_or_unknown` or `possible_packed_payload`, whatever its entropy
+     or extension. An extension-less `ic_launcher_foreground` is a PNG; random
+     bytes named `logo.png` are still an encrypted or unknown blob.
+
+143. **Every encrypted or suspicious payload has a viewer page.**
+     `viewer/payload/<hash10>.html` shows the full path, size, entropy, first
+     16 magic bytes, SHA-256, container layers, outcome and a numbered hex and
+     ASCII dump of the first 512 bytes. The page name is a 10-character hash of
+     the payload path, so a 300-character nested path never approaches the
+     Windows path limit. The raw blob is also written to `payloads/<hash10>.bin`
+     when it is at most `--payload-save-max-bytes` (20 MB) and the running total
+     stays under `--payload-save-total-bytes` (200 MB); outside the budget the
+     page says `raw bytes not saved` and has no `.bin` link. Path cells in the
+     extraction findings and both payload tables link to the page (long paths
+     are shortened in the cell, and the `title` attribute stops at 300
+     characters). A page is linked only after it was written. Nothing is
+     decrypted or executed.

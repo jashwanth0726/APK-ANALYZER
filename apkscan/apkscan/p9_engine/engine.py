@@ -26,6 +26,7 @@ from ..p4_mapping.mapping import PreliminaryMapping, TechniqueHits
 from ..p5_manifest.manifest import ManifestInfo
 from ..p6_indicators.indicators import IndicatorResult
 from ..p7_args.args import ArgAnalysis
+from ..p7_intent.intent import IntentResult, summarize_intent_types
 from ..p7_uri.uri import ProviderAccessResult
 from ..p8_primitives.primitives import PrimitiveResult
 from ..p11_reach.reach import ReachResult
@@ -76,6 +77,7 @@ class Engine:
         payload_unresolved: bool = False,
         reachability: ReachResult | None = None,
         provider_access: ProviderAccessResult | None = None,
+        intent_result: IntentResult | None = None,
     ) -> None:
         self.registries = registries
         self.feature_index = feature_index
@@ -95,6 +97,9 @@ class Engine:
         #: phase did not run, in which case provider_access clauses simply have
         #: no evidence (never a false negative invented as a status).
         self.provider_access = provider_access
+        #: Phase 7c: resolved intent sink calls.  ``None`` means the phase did
+        #: not run; an intent clause then has no evidence.
+        self.intent_result = intent_result
         self.results: dict[str, TechniqueResult] = {}
 
     # -- evidence access ---------------------------------------------------
@@ -258,6 +263,59 @@ class Engine:
                 len(strong),
                 len(weak),
                 sorted(strong),
+            )
+        if src == "intent_destination":
+            # The destination of the Intent that really reaches the sink decides
+            # the technique.  A string constant with no sink, an unresolved
+            # Intent, a partial ambiguity and the app's own components never
+            # count.
+            scope = str(clause.get("scope") or "")
+            scopes = [scope] if scope else ["external_app", "system_capability", "system_settings"]
+            set_id = str(clause.get("indicator_set") or "")
+            actions: list[str] = []
+            if set_id:
+                definition = self.registries.indicator_sets.get(set_id) or {}
+                actions = [str(value) for value in definition.get("values") or []]
+            explicitness = str(clause.get("explicitness") or "")
+            intent_types = self._intent_type_filter(clause)
+            ussd = self._clause_ussd(clause)
+            minimum = int(clause.get("min") or 1)
+            rows = (
+                self.intent_result.findings_for(
+                    scopes, actions, explicitness, intent_types, ussd
+                )
+                if self.intent_result is not None
+                else []
+            )
+            qualifying = [row for row in rows if self._intent_is_evidence(row)]
+            contextual = [row for row in rows if row not in qualifying]
+            return ClauseOutcome(
+                clause,
+                src,
+                len(qualifying) >= minimum,
+                (
+                    f"{len(qualifying)} app-origin resolved intent destination(s) in "
+                    f"{','.join(scopes)}"
+                    + (f" with action in {set_id}" if set_id else "")
+                    + (f" type {'/'.join(intent_types)}" if intent_types else "")
+                    + (" with call-forwarding USSD data" if ussd else "")
+                    + (f" ({explicitness})" if explicitness else "")
+                    + f", min {minimum} (contextual {len(contextual)})"
+                ),
+                len(qualifying),
+                len(contextual),
+                sorted(
+                    {
+                        ":".join(
+                            [
+                                row.destination_label or row.destination_scope,
+                                row.action or row.target_package or "-",
+                                row.kind,
+                            ]
+                        )
+                        for row in qualifying
+                    }
+                ),
             )
         if src == "provider_access":
             # Provider evidence is typed: the sink method decides the
@@ -468,6 +526,67 @@ class Engine:
             and hit.reach_class in ("", "app_reachable")
         )
 
+    @staticmethod
+    def _intent_is_evidence(row: Any) -> bool:
+        """An intent finding is capability evidence only from app code."""
+        return bool(
+            getattr(row, "is_finding", False)
+            and getattr(row, "origin", "") == "app"
+            and getattr(row, "reachable", None) is not False
+            and getattr(row, "reach_class", "") in ("", "app_reachable")
+        )
+
+    @staticmethod
+    def _intent_type_filter(clause: dict[str, Any]) -> list[str]:
+        value = clause.get("intent_type")
+        if not value:
+            return []
+        if isinstance(value, list):
+            return [str(item) for item in value if str(item)]
+        return [str(value)]
+
+    @staticmethod
+    def _clause_ussd(clause: dict[str, Any]) -> bool | None:
+        if "ussd_forwarding" not in clause:
+            return None
+        return bool(clause.get("ussd_forwarding"))
+
+    def _intent_clauses(self, technique: TechniqueDef) -> list[dict[str, Any]]:
+        rule = technique.evidence_rule
+        return [
+            clause
+            for key in ("all_of", "any_of")
+            for clause in rule.get(key) or []
+            if clause.get("src") == "intent_destination"
+        ]
+
+    def _intent_findings(self, technique: TechniqueDef) -> list[Any]:
+        """Every intent finding relevant to this technique's clauses."""
+        if self.intent_result is None:
+            return []
+        rows: list[Any] = []
+        seen: set[int] = set()
+        for clause in self._intent_clauses(technique):
+            scope = str(clause.get("scope") or "")
+            scopes = [scope] if scope else ["external_app", "system_capability", "system_settings"]
+            set_id = str(clause.get("indicator_set") or "")
+            actions: list[str] = []
+            if set_id:
+                definition = self.registries.indicator_sets.get(set_id) or {}
+                actions = [str(value) for value in definition.get("values") or []]
+            for row in self.intent_result.findings_for(
+                scopes,
+                actions,
+                str(clause.get("explicitness") or ""),
+                self._intent_type_filter(clause),
+                self._clause_ussd(clause),
+            ):
+                if id(row) in seen:
+                    continue
+                seen.add(id(row))
+                rows.append(row)
+        return rows
+
     def _provider_clauses(self, technique: TechniqueDef) -> list[dict[str, Any]]:
         rule = technique.evidence_rule
         return [
@@ -663,6 +782,8 @@ class Engine:
                 components.add("manifest")
             elif outcome.src == "provider_access":
                 components.add("provider_access")
+            elif outcome.src == "intent_destination":
+                components.add("intent_destination")
             elif outcome.src == "api_pair_same_method":
                 components.add("primary")
             elif outcome.src == "primitive":
@@ -687,6 +808,8 @@ class Engine:
             basis = "technique_chain"
         elif others == {"provider_access"} and not api_tiers:
             basis = "provider_access"
+        elif others == {"intent_destination"} and not api_tiers:
+            basis = "intent_destination"
         elif others == {"indicator"} and api_tiers:
             basis = "indicator_plus_api"
         elif components:
@@ -794,6 +917,7 @@ class Engine:
                     "manifest.",
                     "technique",
                     "provider_access",
+                    "intent_destination",
                     "api_pair_same_method",
                 )
             )
@@ -1179,6 +1303,24 @@ class Engine:
         result.provider_access = [
             hit.model_dump() for hit in self._provider_hits(technique)[:20]
         ]
+        intent_rows = self._intent_findings(technique)
+        result.intent_findings = [row.model_dump() for row in intent_rows[:20]]
+        if self._intent_clauses(technique) and self.intent_result is not None:
+            # The type summary counts what the rows show; one extra line counts
+            # the Intents the resolver could not follow (never evidence).
+            result.intent_summary = summarize_intent_types(intent_rows)
+            result.intent_internal = [
+                finding.model_dump()
+                for finding in self.intent_result.findings
+                if not finding.is_finding and finding.intent_type == "internal"
+            ][:20]
+            unresolved = self.intent_result.unresolved_count()
+            result.intent_unresolved = unresolved
+            if unresolved and result.status == "not_detected":
+                result.reasons.append(
+                    f"[INFO] {unresolved} intents could not be resolved; an "
+                    "unresolved intent never detects a technique"
+                )
         result.library_evidence = self._library_evidence(technique)
         result.dead_code_evidence = self._dead_code_evidence(technique)
         return result
@@ -1208,6 +1350,21 @@ class Engine:
         if "app" in origins:
             return "mixed"
         return "library_only"
+
+    @staticmethod
+    def _uses_api_clauses(technique: TechniqueDef) -> bool:
+        """True when the rule rests on API tiers (so API rows are evidence).
+
+        A technique whose rule is decided by intent destinations or provider
+        access does not list its incidental ``startActivity`` / provider hits
+        as evidence: a bare start call is not what the technique means.
+        """
+        rule = technique.evidence_rule
+        for key in ("all_of", "any_of", "apis_corroboration"):
+            for clause in rule.get(key) or []:
+                if str(clause.get("src") or "").startswith("apis"):
+                    return True
+        return False
 
     @staticmethod
     def _is_paired_technique(technique: TechniqueDef) -> bool:
@@ -1278,7 +1435,10 @@ class Engine:
                     )
                 )
             bucket = self._technique_hits(technique.technique_id)
-        for tier, hits in ({} if self._is_paired_technique(technique) else bucket.tiers).items():
+        skip_tiers = self._is_paired_technique(technique) or not self._uses_api_clauses(
+            technique
+        )
+        for tier, hits in ({} if skip_tiers else bucket.tiers).items():
             if tier == "dead_code":
                 continue
             for hit in hits[:10]:
@@ -1343,6 +1503,15 @@ class Engine:
                     method=hit.caller_method,
                     caller_method=hit.caller_method,
                     line=hit.line,
+                    dex_source=(
+                        hit.dex_source
+                        or (
+                            hit.sink_location.source
+                            if hit.sink_location is not None
+                            else ""
+                        )
+                        or "base"
+                    ),
                     reachable=hit.reachable,
                     reach_entry=hit.reach_entry,
                     reach_class=hit.reach_class,
@@ -1438,6 +1607,8 @@ class Engine:
         return rows[:40]
 
     def _related_hits(self, technique: TechniqueDef) -> list[ApiHit]:
+        if not self._uses_api_clauses(technique):
+            return []
         bucket = self._technique_hits(technique.technique_id)
         hits: list[ApiHit] = []
         for tier, tier_hits in bucket.tiers.items():

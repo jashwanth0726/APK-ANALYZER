@@ -250,26 +250,37 @@ def analyze_arguments(
     config: Config,
 ) -> ArgAnalysis:
     analysis = ArgAnalysis()
-    sites: dict[tuple[str, str, str, str], list[tuple[str, ApiHit]]] = {}
+    sites: dict[tuple[str, str, str, str, str], list[tuple[str, ApiHit]]] = {}
     for technique_id, technique_hits in mapping.techniques.items():
         for tier_hits in technique_hits.tiers.values():
             for hit in tier_hits:
                 if not eligible_api(hit):
                     continue
-                key = (hit.location.dex, hit.location.class_name, hit.location.method, hit.location.descriptor)
+                key = (
+                    hit.location.source or "base",
+                    hit.location.dex,
+                    hit.location.class_name,
+                    hit.location.method,
+                    hit.location.descriptor,
+                )
                 sites.setdefault(key, []).append((technique_id, hit))
 
     dex_cache: dict[str, Any] = {}
-    for (dex_name, class_name, method_name, descriptor), hits in sorted(sites.items()):
+    for (source, dex_name, class_name, method_name, descriptor), hits in sorted(sites.items()):
         try:
-            if dex_name not in dex_cache:
+            if source not in dex_cache:
                 data = next(
-                    (dex.data for dex in extracted.dex_files if dex.name == dex_name), None
+                    (
+                        dex.data
+                        for dex in extracted.dex_files
+                        if (dex.source or "base") == source
+                    ),
+                    None,
                 )
                 if data is None:
                     continue
-                dex_cache[dex_name] = parse_dex(data, dex_name)
-            klass = dex_cache[dex_name].find_class(class_name)
+                dex_cache[source] = parse_dex(data, dex_name)
+            klass = dex_cache[source].find_class(class_name)
             if klass is None:
                 continue
             method = next(

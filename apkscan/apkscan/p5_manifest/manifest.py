@@ -72,6 +72,30 @@ def read_package(xml: bytes | None) -> str | None:
 
 
 @dataclass
+class ManifestLineIndex:
+    """Physical lines of the decoded ``manifest.xml``, for evidence links.
+
+    The report writes the same decoded text the parser reads, so an element's
+    ``sourceline`` is the line the viewer numbers.
+    """
+
+    permissions: dict[str, int] = field(default_factory=dict)
+    components: dict[str, int] = field(default_factory=dict)
+    actions: dict[tuple[str, str], int] = field(default_factory=dict)
+    categories: dict[tuple[str, str], int] = field(default_factory=dict)
+    meta: dict[tuple[str, str], int] = field(default_factory=dict)
+    root: int = 0
+    launcher: int = 0
+
+
+def _line_of(element: Any) -> int:
+    try:
+        return int(getattr(element, "sourceline", 0) or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+@dataclass
 class ManifestInfo:
     available: bool = False
     package: str | None = None
@@ -95,6 +119,8 @@ class ManifestInfo:
     uses_cleartext_traffic: bool | None = None
     shared_user_id: str | None = None
     evidence: dict[str, list[ManifestEvidence]] = field(default_factory=dict)
+    #: Line numbers of the decoded manifest, used for evidence links.
+    lines: ManifestLineIndex = field(default_factory=ManifestLineIndex)
     error: str = ""
 
     def to_json(self) -> dict[str, Any]:
@@ -448,6 +474,7 @@ def parse_manifest(
 
     info.available = True
     info.package = root.get("package")
+    info.lines.root = _line_of(root)
     info.version_name = _attr(root, "versionName") or ""
     info.version_code = _attr(root, "versionCode") or ""
     info.shared_user_id = _attr(root, "sharedUserId")
@@ -459,6 +486,7 @@ def parse_manifest(
             name = _attr(element, "name")
             if name:
                 info.permissions.append(name)
+                info.lines.permissions.setdefault(name, _line_of(element))
         elif tag == "uses-feature":
             name = _attr(element, "name")
             if name:
@@ -493,16 +521,31 @@ def parse_manifest(
                 foreground_raw, FOREGROUND_SERVICE_TYPE_BITS
             )
             meta = []
+            component_line = _line_of(component)
+            info.lines.components.setdefault(name, component_line)
             for child in component:
                 if _local(child.tag) != "meta-data":
                     continue
+                meta_name = _attr(child, "name") or ""
+                info.lines.meta.setdefault((name, meta_name), _line_of(child))
                 meta.append(
                     {
-                        "name": _attr(child, "name") or "",
+                        "name": meta_name,
                         "value": _attr(child, "value") or "",
                         "resource": _attr(child, "resource") or "",
+                        "line": _line_of(child),
                     }
                 )
+            for intent_filter in component:
+                if _local(intent_filter.tag) != "intent-filter":
+                    continue
+                for node in intent_filter:
+                    tag_name = _local(node.tag)
+                    value = _attr(node, "name") or ""
+                    if tag_name == "action" and value:
+                        info.lines.actions.setdefault((name, value), _line_of(node))
+                    elif tag_name == "category" and value:
+                        info.lines.categories.setdefault((name, value), _line_of(node))
             exported_attr = _attr(component, "exported")
             exported_bool = _bool_attr(exported_attr)
             #: Effective visibility: the explicit attribute when present,
@@ -530,6 +573,7 @@ def parse_manifest(
                 "foreground_service_type": foreground_raw,
                 "foreground_service_types": foreground_names,
                 "meta": meta,
+                "manifest_line": component_line,
                 "config": "",
             }
             info.components.append(entry)
@@ -545,6 +589,8 @@ def parse_manifest(
                     if category not in categories:
                         continue
                     info.launcher_present = True
+                    if not info.lines.launcher:
+                        info.lines.launcher = info.lines.components.get(name, 0)
                     if LAUNCHER_KIND_RANK[kind] < LAUNCHER_KIND_RANK.get(
                         info.launcher_kind, LAUNCHER_KIND_RANK["none"]
                     ):
@@ -635,6 +681,52 @@ def _accessibility_satisfied(
     return bool(matched), matched
 
 
+def _evidence_location(
+    kind: str, entry: dict[str, Any], values: list[str], info: ManifestInfo
+) -> tuple[int, str]:
+    """The manifest line that carries one evidence item, and what it shows.
+
+    The line belongs to the item itself, not to a lookalike elsewhere: a
+    permission links to its ``<uses-permission>``, an intent-filter action to
+    that ``<action>`` and a component (or its binding permission) to its
+    opening tag.
+    """
+    lines = info.lines
+    if kind == "permission":
+        for value in values:
+            line = lines.permissions.get(value, 0)
+            if line:
+                return line, value
+    elif kind == "component":
+        action = str(entry.get("intent_filter_action") or "")
+        for value in values:
+            if action:
+                line = lines.actions.get((value, action), 0)
+                if line:
+                    return line, action
+            line = lines.components.get(value, 0)
+            if line:
+                # The manifest usually writes a relative name (".Guarded");
+                # the simple name is what the line really contains.
+                return line, value.rsplit(".", 1)[-1] or value
+    elif kind == "accessibility_config":
+        for service in info.accessibility_services:
+            line = lines.components.get(str(service.get("name") or ""), 0)
+            if line:
+                return line, str(service.get("name") or "")
+    elif kind == "launcher_present":
+        if lines.launcher:
+            return lines.launcher, "launcher activity"
+    elif kind == "shared_uid_or_privileged_permission":
+        for value in values:
+            line = lines.permissions.get(value, 0)
+            if line:
+                return line, value
+        if info.shared_user_id and lines.root:
+            return lines.root, f"sharedUserId={info.shared_user_id}"
+    return 0, ""
+
+
 def evaluate_manifest_evidence(
     entries: list[dict[str, Any]], info: ManifestInfo
 ) -> list[ManifestEvidence]:
@@ -692,6 +784,7 @@ def evaluate_manifest_evidence(
         else:
             detail = f"unknown manifest evidence kind {kind!r}"
             log.warning("unknown manifest evidence kind %r", kind)
+        manifest_line, manifest_shows = _evidence_location(kind, entry, values, info)
         results.append(
             ManifestEvidence(
                 technique_id="",
@@ -700,6 +793,8 @@ def evaluate_manifest_evidence(
                 satisfied=satisfied,
                 detail=detail,
                 values=values,
+                manifest_line=manifest_line,
+                manifest_shows=manifest_shows,
             )
         )
     return results
